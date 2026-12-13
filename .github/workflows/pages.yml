@@ -33,14 +33,14 @@ jobs:
       - run: python scripts/build.py
       - run: python scripts/test.py
       - name: Package offline and GAS editions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: gate-simulator
           path: |
             dist/改札機シミュレータ.html
             dist/gate-simulator-gas.zip
           if-no-files-found: error
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5.0.0
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: dist/site
@@ -61,7 +61,7 @@ jobs:
     steps:
       - name: Deploy GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
@@ -70,7 +70,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: gate-simulator
       - name: Attach downloads to a draft release

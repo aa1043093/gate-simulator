@@ -60,9 +60,10 @@ Google Chromeが入った環境で、Playwrightを追加すると実行できま
 ```sh
 npm install --no-save --package-lock=false playwright
 node tests/check_pages.cjs
+node tests/check_gas.cjs
 ```
 
-ローカル配信で3機種を切り替え、タッチ操作と画面回転を確認します。引数で公開URLも指定できます。
+ローカル配信で3機種を切り替え、タッチ操作と画面回転を確認します。check_pages.cjs は引数で公開URLも指定できます。check_gas.cjs はGoogleドライブとGASの応答をローカルで模擬して、データ復元、読み込み失敗からの再試行、タッチ操作、設定保存を検証します。
 
 ## 公開する仕組み
 
