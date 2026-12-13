@@ -891,7 +891,9 @@ function stepStationLane(station,now,elapsed){
   admitStationTraveler(station,now);
   stepStationQueue(station,elapsed);
   withStationLane(station,()=>{
-    finishLaneResets(now,[lane]);
+    // Shinkansen resets need this frame's occupancy, including anyone who
+    // has just left. EG40 can resume processing at its fixed deadline.
+    if(!model.extras.station_shinkansen)finishLaneResets(now,[lane]);
     advanceMagneticHandlers(now,[lane]);
     const shortTap=fare.read?.stationActor;
     if(shortTap?.slipAt!=null && now>=shortTap.slipAt){
@@ -925,6 +927,7 @@ function stepStationLane(station,now,elapsed){
       sampleStationLane(station,now);
       station.lastSample=now;
     }
+    if(lane.reset && model.extras.station_shinkansen)finishLaneResets(now,[lane]);
     advanceUnpaidAlarm(now);
     applyStandby();
     advanceFlaps(now);

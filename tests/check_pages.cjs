@@ -35,9 +35,30 @@ const {chromium}=require("playwright"),http=require("node:http"),fs=require("nod
       if(model==="eg40"){
         assert.equal(requests.length,2);
         await p.screenshot({path:"/tmp/gate-pages-landscape.png"});
+        // Exercise the native path, then an embedded browser denying fullscreen.
+        const toggle=f.locator("#fullscreen-toggle");
+        await toggle.tap();
+        await f.locator('#fullscreen-toggle[aria-pressed="true"]').waitFor();
+        assert(await f.locator("#touch-nav").isHidden());
+        await toggle.tap();
+        await f.locator('#fullscreen-toggle[aria-pressed="false"]').waitFor();
+        await toggle.evaluate(button=>{
+          Object.defineProperty(button.ownerDocument,"fullscreenEnabled",{configurable:true,value:false});
+        });
+        await toggle.tap();
+        await p.locator("body.viewer-expanded").waitFor();
+        assert(await p.locator(".model-nav").isHidden());
+        assert(await f.locator("#touch-nav").isHidden());
+        const expanded=await f.locator("#simulation-screen").boundingBox();
+        assert.deepEqual(expanded,{x:0,y:0,width:844,height:390});
+        assert((await f.locator("#touch-stick").boundingBox()).y>stick.y);
         await p.setViewportSize({width:390,height:844});
         await p.waitForTimeout(350);
         assert((await f.locator("#touch-stick").boundingBox()).y>450);
+        await toggle.tap();
+        await p.locator(".model-nav").waitFor();
+        assert(await f.locator("#touch-nav").isVisible());
+        assert(await f.locator("#touch-ic").isVisible());
         await p.setViewportSize({width:844,height:390});
       }
       await f.locator("#touch-start").tap();

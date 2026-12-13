@@ -474,7 +474,10 @@ module.exports=({context,assert,elements,advance})=>{
         move(p,-.12);
         assert(!p.stationIncident?.confirmedPassage,"通路中央だけでは通過扱いにしない");
         if(lane.reset)finishLaneResets(now+laneResetDurationMs,[lane]);
+        if(outcome==="reset")assert.equal(!!lane.reset,!!model.extras.station_shinkansen,"幹改札は通路中央の旅客が退出するまでリセットを継続");
         move(p,outcome==="retreat"?.82:-.66);
+        if(lane.reset)finishLaneResets(now+laneResetDurationMs+1,[lane]);
+        assert(!lane.reset,"退出後は次の旅客を検知できる");
         discardResetCredits(fare);
         clearFareError(fare);
         stopGateAudio(lane);

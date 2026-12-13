@@ -272,8 +272,13 @@ module.exports=({context,elements,assert})=>{
   run(`
     const other=layoutLanes.find(lane=>lane.id===byId("detection-lane").value);
     const station=stationTraffic.get(other.id);
+    if(model.extras.station_shinkansen){
+      stepStationLane(station,other.reset.endsAt,0);
+      assert(other.reset,"Keep resetting a second lane occupied by an NPC");
+    }
     station.actors.length=0;
-    stepStationLane(station,other.reset.endsAt,0);
+    stepStationLane(station,other.reset.endsAt+40,0);
+    assert.equal(other.reset,null);
     renderDetectionMonitor();
     assert.equal(other.fare.credits.length,0);
     assert(detectionSample(other));

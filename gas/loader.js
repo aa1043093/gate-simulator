@@ -55,6 +55,7 @@ function loadModel(tab){
       const frame=document.createElement("iframe");
       frame.title=tab.textContent+" シミュレータ";
       frame.allowFullscreen=true;
+      frame.allow="fullscreen";
       frame.dataset.layout=layoutChoice.value;
       const timer=setTimeout(()=>reject(new Error("3D画面の起動がタイムアウトしました。")),60000);
       frame.addEventListener("load",()=>{

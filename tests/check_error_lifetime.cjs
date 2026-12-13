@@ -1,6 +1,6 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 const api=vm.runInNewContext(fs.readFileSync(__dirname+'/../src/tickets/fare.js','utf8')+
- '\n({newFareState,beginCardRead,releaseCardRead,advanceFare,clearTrackedIcError,addFareCredit,consumeFareCredit,displayedFareCredit})',
+ '\n({newFareState,beginCardRead,releaseCardRead,advanceFare,releaseFareTraveler,addFareCredit,consumeFareCredit,displayedFareCredit})',
  {model:{extras:{}}});
 for(const side of ['tx','rx'])for(const response of ['declined','sequence','balance','unfinished']){
  function error(){
@@ -21,8 +21,8 @@ for(const side of ['tx','rx'])for(const response of ['declined','sequence','bala
   assert.equal(s.errorKind,response);
   if(response==='unfinished')api.advanceFare(s,at+2501,false);
   else{
-   assert.equal(api.clearTrackedIcError(s,2),false);
-   assert.equal(api.clearTrackedIcError(s,1),true);
+   assert.equal(api.releaseFareTraveler(s,2),false);
+   assert.equal(api.releaseFareTraveler(s,1),true);
   }
   assert.equal(s.errorKind,null);
  }
@@ -33,7 +33,7 @@ for(const side of ['tx','rx'])for(const response of ['declined','sequence','bala
    assert.equal(s.errorKind,response);api.advanceFare(s,at+2000,false);
   }else{
    s.errorTrack=1;
-   assert.equal(api.clearTrackedIcError(s,1),true);
+   assert.equal(api.releaseFareTraveler(s,1),true);
   }
   assert.equal(s.errorKind,null);
  }

@@ -222,6 +222,9 @@ function eg7000MonitorTracks(lane){
 function eg7000PassedEntranceNotice(track,side){
   const session=track?.session;
   if(!session || session.side!==side)return false;
+  // Crossing the decision beam alone is not a paid passage. A free
+  // traveler can even have a child's credit assigned to their track.
+  if(!session.paid)return false;
   if(session.decisionSeen)return true;
   const front=session.position?.frontX;
   const boundary=passageStations.get(decisionBeams[side]);
@@ -257,10 +260,11 @@ function eg7000MonitorContent(lane,side,position,time){
     if(position==="out" && !fareError && showAlarm && alarm.extinguishedResult)return null;
     if(position==="out")return eg7000ErrorContent(error,errorTicket,side,state?.errorDetail??alarm?.errorDetail);
     const tracks=eg7000MonitorTracks(lane);
-    const errorTrackId=errorTicket?.trackId??state?.errorTrack;
+    const errorTrackId=state?.errorTrack??errorTicket?.trackId;
     const track=errorTrackId!=null?tracks.find(item=>item.id===errorTrackId):
       (showAlarm?alarm.track:null)??tracks.find(item=>item.session.side===side && !item.credit);
-    if(eg7000PassedEntranceNotice(track,side))return {art:"other-lane",error:true};
+    if(!(state.errorWaitsForCredit && state.credits.length) && eg7000PassedEntranceNotice(track,side))
+      return {art:"other-lane",error:true};
     if(error.startsWith("magnetic-")){
       const returning=errorTicket?.slot!=="inlet" &&
         ["waiting-outlet","returning","ready"].includes(errorTicket?.phase);

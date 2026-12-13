@@ -1952,25 +1952,34 @@ byId("sim-status-panel").addEventListener("toggle",schedule);
 const fullscreenToggle=byId("fullscreen-toggle");
 const simulationScreen=byId("simulation-screen");
 let expandedInPage=false;
+const screenIsFullscreen=()=> (document.fullscreenElement??document.webkitFullscreenElement)===simulationScreen;
 function updateFullscreen(){
-  const expanded=expandedInPage || document.fullscreenElement===simulationScreen;
+  if(screenIsFullscreen())expandedInPage=false;
+  const expanded=expandedInPage || screenIsFullscreen();
+  // A fixed element in a frame cannot cover the model selector in its parent.
+  const host=window.frameElement;
+  if(host?.parentElement?.matches('[role="tabpanel"]') && !host.parentElement.hidden)
+    host.ownerDocument.body.classList.toggle("viewer-expanded",expandedInPage);
   simulationScreen.classList.toggle("simulator-expanded",expanded);
   simulationScreen.toggleAttribute("data-viewport-fill",expandedInPage);
   document.body.classList.toggle("simulation-viewport-lock",expandedInPage);
   byId("monitor-open-fullscreen").hidden=!expanded;
   fullscreenToggle.textContent=expanded?"全画面を終了":"全画面表示";
   fullscreenToggle.setAttribute("aria-pressed",String(expanded));
+  schedule();
 }
 fullscreenToggle.addEventListener("click",async()=>{
   if(expandedInPage){
     expandedInPage=false;
-  }else if(document.fullscreenElement===simulationScreen){
-    await document.exitFullscreen();
+  }else if(screenIsFullscreen()){
+    const exit=document.exitFullscreen??document.webkitExitFullscreen;
+    if(exit)await exit.call(document);
   }else{
-    // Embedded viewers may deny native fullscreen. Still use their full viewport.
+    const enter=simulationScreen.requestFullscreen??simulationScreen.webkitRequestFullscreen;
     try{
-      if(document.fullscreenEnabled && simulationScreen.requestFullscreen)await simulationScreen.requestFullscreen();
-      else expandedInPage=true;
+      if(enter && (document.fullscreenEnabled??document.webkitFullscreenEnabled)!==false)
+        await enter.call(simulationScreen);
+      expandedInPage=!screenIsFullscreen();
     }catch{
       expandedInPage=true;
     }
@@ -1978,6 +1987,7 @@ fullscreenToggle.addEventListener("click",async()=>{
   updateFullscreen();
 });
 document.addEventListener("fullscreenchange",updateFullscreen);
+document.addEventListener("webkitfullscreenchange",updateFullscreen);
 document.addEventListener("keydown",event=>{
   if(event.key!=="Escape" || !expandedInPage || event.defaultPrevented ||
      passenger?.fenceMotion || document.pointerLockElement || byId("gate-monitor").open ||

@@ -8,6 +8,8 @@ body.phone{
 .phone .workspace{display:block;height:100%;margin:0}
 .phone .workspace>section{height:100%;border:0;border-radius:0}
 .phone #simulation-screen{height:100%;display:flex;flex-direction:column;position:relative}
+.phone #simulation-screen[data-viewport-fill]{position:fixed;inset:0}
+.phone #simulation-screen.simulator-expanded{padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
 .phone #view-toolbar{flex:none;min-height:0;gap:4px;padding:4px 6px;flex-wrap:nowrap;justify-content:space-between;font-size:12px;border-bottom:1px solid var(--line)}
 .phone #view-toolbar>label{font-size:0;gap:0}
 .phone #view-toolbar :is(select,summary,button){font-size:12px;padding:0 7px;height:36px;white-space:nowrap;line-height:34px}
@@ -98,7 +100,7 @@ body.phone{
  .phone #touch-bar{position:absolute;top:0;right:0;height:44px;z-index:2;background:white;padding:3px 6px}
  .phone #touch-state{display:none}
  .phone #touch-pad{position:absolute;z-index:2;bottom:calc(var(--dock) + 9px);left:0;right:0;background:none;pointer-events:none;padding:0 16px}
- .phone .simulator-expanded #touch-pad{bottom:10px}
+ .phone .simulator-expanded #touch-pad{bottom:max(10px,env(safe-area-inset-bottom,0px));padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
  .phone #touch-stick,.phone #touch-keys{pointer-events:auto;opacity:.92}
  .phone #touch-keys{width:170px;gap:4px}
  .phone #touch-keys button{font-size:12px}

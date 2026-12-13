@@ -222,10 +222,21 @@ function beginLaneReset(lane,now,source){
   refreshGateMonitor();
   schedule();
 }
+function resetAisleOccupied(lane){
+  // Tracking is suspended during reset, but raw beams continue to update.
+  const station=stationTraffic.get(lane.id);
+  const live=lane===activeLane();
+  const blocked=live?blockedThrough:station?.blocked;
+  if(blocked?.size)return true;
+  const inside=p=>p && insideGateHousing(p,lane);
+  if(station?.actors.some(inside))return true;
+  if(station?stationPlayer?.station!==station:!live)return false;
+  return inside(station?stationPlayer:passenger) || followingPassengers.some(inside);
+}
 function finishLaneResets(now,lanes=layoutLanes){
   for(const lane of lanes){
     if(!lane.reset)continue;
-    if(now<lane.reset.endsAt){
+    if(now<lane.reset.endsAt || model.extras.station_shinkansen && resetAisleOccupied(lane)){
       schedule();
       continue;
     }
@@ -458,7 +469,7 @@ function handleFareClock(now){
     }
   }
   if(events.includes("expired")){
-    logEvent("正券",`通路が空いて${surplusTimeoutMs/1000}秒経過`,{creditsBefore:before,creditsAfter:0});
+    logEvent("正券",`通路が空いて${fare.surplusDelayMs/1000}秒経過`,{creditsBefore:before,creditsAfter:0});
   }
   if(events.includes("unfinished-started")){
     if(unfinished.stationActor)stationFareFeedback(unfinished.stationActor,"error",now,"unfinished");
@@ -525,7 +536,7 @@ function handleFareClock(now){
       creditsBefore:before,creditsAfter:fare.credits.length,surplus:fare.surplus});
     passengerMessage(fareErrors[fare.errorKind]+"。カードの状態を確認してください。");
   } else if(events.includes("expired")){
-    passengerMessage(`通路が空いて${surplusTimeoutMs/1000}秒経過。残っていた正券クレジットを消去しました。`);
+    passengerMessage(`通路が空いて${fare.surplusDelayMs/1000}秒経過。残っていた正券クレジットを消去しました。`);
   }
   if(events.length){
     if(events.includes("read"))advanceUnpaidAlarm(now);

@@ -247,8 +247,7 @@ function insertMagnetic(now=performance.now()){
   if(stationLaneContext && p!==stationPlayer)
     stationBeginFareAttempt(p,now,returnsMagneticTicket(media,side,stationIsTransfer()),media.count);
   lane.ticketHandler={phase:"reading",side,slot:"inlet",startedAt:p.cardAt+85,readyAt:p.cardAt+totalMs-magneticReturnMs,transfer:stationIsTransfer(),
-    media,owner:p.magneticOwner,trackId:media.type==="admission" && model.extras.admission_return_sensor?
-      readerTrackedTraveler(side)?.id:null};
+    media,owner:p.magneticOwner,trackId:readerTrackedTraveler(side)?.id??null};
   lane.ticketHandler.classifyAt=Math.max(lane.ticketHandler.startedAt,lane.ticketHandler.readyAt-180);
   if(lane.returnTicketGate){
     lane.returnTicketFlapSide=side;
@@ -402,7 +401,10 @@ function magneticReadResult(lane,ticket,now){
       rainbow=null;
       if(passenger){passenger.noTicket=false;passenger.directionError=null;}
     }
-    startFareError(state,ticket.side,errorKind,now);
+    const track=live?(ticket.trackId==null?readerTrackedTraveler(ticket.side):
+      liveSensorTravelers().find(t=>t.id===ticket.trackId)):null;
+    startFareError(state,ticket.side,errorKind,now,track?.id??null);
+    state.errorTravelerLeft=live && ticket.trackId!=null && !track;
     ticket.errorKind=state.errorKind;
     state.magneticErrorTicket=ticket;
     if(traveler)noteStationGateFareError(traveler,lane,ticket.side,now,ticket.errorKind);
@@ -468,11 +470,11 @@ function magneticReadResult(lane,ticket,now){
 }
 
 function magneticErrorTravelerPresent(lane,ticket){
-  if(!ticket?.owner)return false;
+  if(!ticket?.owner || lane.fare.errorTravelerLeft)return false;
   const runtime=stationTraffic.get(lane.id);
   const people=runtime?[...runtime.actors,stationPlayer?.station===runtime?stationPlayer:null]:[passenger];
   const owner=people.find(person=>person?.magneticOwner===ticket.owner);
-  return !!owner && inLane(owner.z,lane) && Math.abs(owner.x)<stationGateMouth;
+  return !!owner && insideGateHousing(owner,lane);
 }
 
 function startMagneticReturn(ticket,now){

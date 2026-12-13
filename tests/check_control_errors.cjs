@@ -165,6 +165,9 @@ module.exports=({context,assert,assertRecording,advance})=>{
     track.session.position={frontX:beam+dir*.08};
     assert.equal(screen("in"),"advance");
     track.session.position.frontX=beam-dir*.02;
+    track.session.decided=true;
+    assert.equal(screen("in"),"advance","Free passage keeps the entrance instruction");
+    track.session.paid=true;
     assert.equal(screen("in"),"insert-fare-and-express");
     assert.equal(screen("out"),"balance-only");
     const lead=track.credit;
@@ -201,6 +204,9 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(screen("in"),"take-ticket");
     assert.equal(screen("out"),"ticket-1");
     track.credit=ticket.credit;
+    track.session.paid=false;
+    assert.equal(screen("in"),"take-ticket");
+    track.session.paid=true;
     assert.equal(screen("in"),"insert-fare-and-express");
     assert.equal(screen("out"),"ticket-1");
     advanceMagneticHandlers(ticket.readyAt,[lane]);

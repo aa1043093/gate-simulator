@@ -129,6 +129,7 @@ module.exports=({context,assert,advance})=>{
         assert.equal(passenger.noTicket,false);assert.equal(activeLane().unpaidAlarm,null);
         exit(opposite);
         assert.equal(passenger.noTicket,false);assert.equal(activeLane().unpaidAlarm,null);
+        assert.equal(fare.errorKind,null,"Free passage must also release a tracked IC error");
         assert.equal(simulationLog.filter(e=>e.message==="突破検知"||e.message==="突破警報開始").length,0);
         assert(simulationLog.some(e=>e.category==="通路"&&e.message==="通過"&&e.details.paid===false));
       }
@@ -139,6 +140,88 @@ module.exports=({context,assert,advance})=>{
       assert.equal(fare.repeatCard,null,"A completed human passage releases repeat suppression even when its credit remains unused");
       handleFareClock(fare.surplusAt+1);
       assert.equal(fare.credits.length,0);assert.equal(fare.repeatCard,null);
+
+      fixture(side);
+      const exterior=activeLane();
+      const returned=exterior.ticketHandler={side,phase:"reading",owner:passenger.magneticOwner,
+        media:{type:"expired",kind:"adult",count:1}};
+      magneticReadResult(exterior,returned,now());
+      advanceMagneticHandlers(returned.readyAt,[exterior]);
+      assert(fare.errorKind);
+      exterior.ticketPickup={traveler:passenger};
+      finishMagneticTake(exterior,returned);
+      assert.equal(fare.errorKind,null,"Taking the ticket outside releases the error immediately");
+
+      for(const takeFirst of [true,false])for(const enteredFirst of [true,false]){
+        fixture(side);
+        const lane=activeLane();
+        fare.side=side;
+        const prior=addFareCredit(fare,"adult","ICカード");
+        markFareSurplus(fare);
+        if(enteredFirst)step([boundaryBeams[side],lowerPassageBeams[side]]);
+        const bad=lane.ticketHandler={side,phase:"reading",owner:passenger.magneticOwner,
+          media:{type:"expired",kind:"adult",count:1}};
+        magneticReadResult(lane,bad,now());
+        advanceMagneticHandlers(bad.readyAt,[lane]);
+        assert.equal(bad.phase,"ready");
+        const error=fare.errorKind;
+        assert(error?.startsWith("magnetic-"));
+        const front=()=>eg7000MonitorContent(lane,side,"in",now()).art;
+        if(eg)assert.equal(front(),"take-and-check");
+        measured(side,false);
+        assert.equal(fare.errorTrack,passage.traveler.id);
+        const lamps=()=>[side,opposite].flatMap(face=>["window-led-high","window-led-low"].map(
+          part=>windowIndicator(fare,face,part,now())));
+        if(!eg)assert.deepEqual(lamps(),["red","blue","blue","red"]);
+        if(eg)assert.equal(front(),"take-and-check");
+        if(takeFirst){
+          assert(removeReadyMagneticFromOutlet(lane,bad));
+          handleFareClock(now());
+        }
+        assert.equal(fare.errorKind,error);
+        assert.equal(fare.surplusAt,null);
+        exit(opposite);
+        if(!takeFirst){
+          assert.equal(fare.errorKind,error);
+          assert.equal(fare.surplusAt,null);
+          assert(removeReadyMagneticFromOutlet(lane,bad));
+          handleFareClock(now());
+        }
+        assert.equal(fare.errorKind,null);
+        assert.equal(fare.credits[0],prior);
+        if(!eg)assert.deepEqual(lamps(),["off","blue","blue","off"]);
+        assert.equal(activeLane().unpaidAlarm,null);
+        const deadline=now()+(eg?5000:3000);
+        assert.equal(fare.surplusAt,deadline);
+        handleFareClock(deadline-1);assert.equal(fare.credits.length,1);
+        handleFareClock(deadline);assert.equal(fare.credits.length,0);
+      }
+      if(eg){
+        fixture(side);
+        const lane=activeLane();
+        fare.side=side;
+        addFareCredit(fare,"adult","ICカード");
+        markFareSurplus(fare);
+        const bad=lane.ticketHandler={side,phase:"reading",owner:passenger.magneticOwner,
+          media:{type:"expired",kind:"adult",count:1}};
+        magneticReadResult(lane,bad,now());
+        advanceMagneticHandlers(bad.readyAt,[lane]);
+        measured(side,true);
+        assert.equal(eg7000MonitorContent(lane,side,"in",now()).art,"take-and-check");
+        assert.equal(eg7000MonitorContent(lane,side,"out",now()).art,"expired-ticket");
+        fixture(side);
+        beginLaneReset(lane,now(),"試験");
+        blockedThrough=new Set([lowerPassageBeams[side]]);
+        finishLaneResets(now()+2100,[lane]);
+        assert(lane.reset,"Raw beams must hold the reset while the tracker is suspended");
+        blockedThrough.clear();
+        passenger.x=0; passenger.z=0;
+        finishLaneResets(now()+2500,[lane]);
+        assert(lane.reset,"A body between beams still occupies the lane");
+        passenger.x=.8;
+        finishLaneResets(now()+2501,[lane]);
+        assert.equal(lane.reset,null);
+      }
     }
   `);
   // Reproduce the EG-7000 report's real through-beam trace after the unfinished read.

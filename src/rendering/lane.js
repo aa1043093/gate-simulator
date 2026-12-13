@@ -37,7 +37,7 @@ function finishSensorTraveler(event,now){
   }
   if(fare.read?.trackId===traveler.id)fare.read.trackId=null;
   const errorKind=fare.errorKind;
-  if(clearTrackedIcError(fare,traveler.id)){
+  if(releaseFareTraveler(fare,traveler.id)){
     logEvent("IC","退出でエラー解除",{error:errorKind,track:traveler.id});
     passengerMessage("もう一度ICカードをタッチできます。");
   }
@@ -79,7 +79,7 @@ function recoverUnobservedPassage(now){
   for(const traveler of liveSensorTravelers()){
     if(traveler.breakthroughReturn?.track===traveler)traveler.breakthroughReturn.track=null;
     if(fare.read?.trackId===traveler.id)fare.read.trackId=null;
-    clearTrackedIcError(fare,traveler.id);
+    releaseFareTraveler(fare,traveler.id);
     if(fare.repeatTrack===traveler.id && !fare.repeatCredit)clearCardRepeat(fare);
   }
   if(lane.unpaidAlarm && !lane.unpaidAlarm.breached){
@@ -89,6 +89,7 @@ function recoverUnobservedPassage(now){
   // reporting a completed passage or consuming anyone's fare credit.
   passage=newPassage();
   updateFareOccupancy(fare,now,false);
+  if(hasMagneticFareError(fare))handleFareClock(now);
   logEvent("通路","全光軸の受光復帰後に残った追跡を解除",{lane:laneNumber(lane)});
   applyStandby();
   syncControlAvailability();
@@ -127,7 +128,7 @@ function processSensorFrame(blocked,results,now){
       if(track.unsupportedSince==null || now-track.unsupportedSince<350)continue;
       track.done=true;
       if(fare.read?.trackId===track.id)fare.read.trackId=null;
-      clearTrackedIcError(fare,track.id);
+      releaseFareTraveler(fare,track.id);
       if(fare.repeatTrack===track.id && !fare.repeatCredit)clearCardRepeat(fare);
       if(activeLane().unpaidAlarm?.track===track && !activeLane().unpaidAlarm.breached)activeLane().unpaidAlarm=null;
     }
@@ -137,7 +138,7 @@ function processSensorFrame(blocked,results,now){
   if(fare.read && fare.read.trackId==null){
     fare.read.trackId=readerTrackedTraveler(fare.read.side)?.id??null;
   }
-  if(tracksIcError(fare) && fare.errorTrack===null){
+  if((tracksIcError(fare) || hasMagneticFareError(fare)) && fare.errorTrack===null && !fare.errorTravelerLeft){
     fare.errorTrack=readerTrackedTraveler(fare.errorSide)?.id??null;
   }
   const pending=pendingUnfinished(fare);
