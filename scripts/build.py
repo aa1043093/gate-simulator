@@ -1,9 +1,10 @@
-"""Build all gate models and bundle their viewers into one offline HTML file."""
+"""Build the viewers, offline HTML, GAS bundle and public Pages downloads."""
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+import shutil
 import subprocess
 import sys
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 from common import ROOT as root, SRC, OUTPUT as outputs
@@ -32,3 +33,11 @@ print(output)
 
 for target in ("scripts/build_pages.py", "gas/build_gas.py"):
     subprocess.run([sys.executable, target], cwd=root, check=True)
+
+# Only publish the two distributable archives, never the entire build tree.
+downloads = root / "dist/site/downloads"
+downloads.mkdir(exist_ok=True)
+gas_bundle = root / "dist/gate-simulator-gas.zip"
+shutil.copyfile(gas_bundle, downloads / gas_bundle.name)
+with ZipFile(downloads / "gate-simulator-offline.zip", "w", compression=ZIP_DEFLATED) as archive:
+    archive.write(output, output.name)

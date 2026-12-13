@@ -37,6 +37,7 @@ python scripts/build.py
 | --- | --- |
 | 各機種のテスト対象 | `dist/viewers/` |
 | Pagesへ配信する4つのHTML | `dist/site/` |
+| ログイン不要の配布用ZIP（GAS版・オフライン版） | `dist/site/downloads/` |
 | 3機種を埋め込んだ単体版 | `dist/改札機シミュレータ.html` |
 | Google Apps Script用 | `dist/gate-simulator-gas.zip` |
 

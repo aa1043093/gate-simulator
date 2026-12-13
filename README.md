@@ -10,13 +10,13 @@ EG40・EG-7000・EG30 を切り替えて、きっぷの投入、ICタッチ、�
 
 ## 配布版
 
+GitHubへのログインなしでダウンロードできます。次のリンクから最新版を取得できます。
+
 | 用途 | 入手先 |
 | --- | --- |
 | そのまま遊ぶ | [GitHub Pages](https://aa1043093.github.io/gate-simulator/) |
-| オフラインで遊ぶ | 下記の成果物から `改札機シミュレータ.html` を開く |
-| 自分のGoogleアカウントで動かす | 成果物の `gate-simulator-gas.zip` を展開して[セットアップ手順](gas/README.txt)に従う |
-
-[GitHub Actions の main の実行一覧](https://github.com/aa1043093/gate-simulator/actions/workflows/pages.yml?query=branch%3Amain)で成功した実行を開き、**Artifacts → gate-simulator** をダウンロードすると、オフライン版とGAS版が入っています。取得にはGitHubへのログインが必要です。
+| 自分のGoogleアカウントで動かす | [GAS版をダウンロード（ZIP）](https://aa1043093.github.io/gate-simulator/downloads/gate-simulator-gas.zip) を展開して[セットアップ手順](gas/README.txt)に従う |
+| オフラインで遊ぶ | [オフライン版をダウンロード（ZIP）](https://aa1043093.github.io/gate-simulator/downloads/gate-simulator-offline.zip) を展開して `改札機シミュレータ.html` を開く |
 
 ## 開発を始める
 
