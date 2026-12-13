@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.wav binary
+*.svg text -diff
+assets/lcd/*.json text -diff

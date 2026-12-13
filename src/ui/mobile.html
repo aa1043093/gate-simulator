@@ -1,0 +1,28 @@
+<div id="touch-console" aria-label="タッチ操作">
+ <div id="touch-bar">
+  <button id="touch-start" type="button">旅客を操作</button>
+  <button id="touch-next" type="button">次の旅客</button>
+  <button id="touch-media" type="button" aria-controls="traveler-media" aria-pressed="false">持ち物</button>
+  <span id="touch-state"></span>
+ </div>
+ <div id="touch-pad">
+  <div id="touch-stick" role="group" aria-label="移動スティック">
+   <svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M45 12L50 6L55 12ZM45 88L50 94L55 88ZM12 45L6 50L12 55ZM88 45L94 50L88 55Z"/></svg>
+   <span id="touch-thumb"></span>
+  </div>
+  <div id="touch-keys">
+   <button id="touch-dash" type="button" aria-pressed="false">走る</button>
+   <button id="touch-ic" type="button">ICタッチ<small>長押し</small></button>
+   <button id="touch-insert" type="button">券を入れる</button>
+   <button id="touch-take" type="button">券を取る</button>
+  </div>
+  <p id="touch-tip">スティックで視点移動<br>ドラッグで回転<br>ピンチで拡大・縮小</p>
+ </div>
+</div>
+<nav id="touch-nav" aria-label="モバイルメニュー">
+ <button data-sheet="play"><svg viewBox="0 0 24 24"><path d="M4 6h16l2 12h-4l-3-3H9l-3 3H2zM6 11h4M8 9v4M15 11h.4M18 9h.4"/></svg>操作</button>
+ <button data-sheet="info"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>運転状況</button>
+ <button data-sheet="settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>通路・券</button>
+ <button data-sheet="station"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 15h1M15 15h1M8 18l-3 3m11-3 3 3"/></svg>駅運用</button>
+ <button data-sheet="more"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>その他</button>
+</nav>

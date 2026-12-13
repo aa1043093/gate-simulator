@@ -1,0 +1,10 @@
+/dist/
+.venv/
+__pycache__/
+*.py[cod]
+node_modules/
+.DS_Store
+.env
+.env.*
+.clasp*.json
+*.log

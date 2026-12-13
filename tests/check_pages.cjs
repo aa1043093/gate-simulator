@@ -1,0 +1,48 @@
+const {chromium}=require("playwright"),http=require("node:http"),fs=require("node:fs"),assert=require("node:assert/strict");
+(async()=>{
+  const browser=await chromium.launch({channel:"chrome",headless:true,args:["--enable-unsafe-swiftshader"]});
+  let server;
+  try{
+    let url=process.argv[2];
+    if(!url){
+      server=http.createServer((req,res)=>{
+        const file=req.url.split("?")[0].replace(/^\/gate-simulator\//,"")||"index.html";
+        if(!/^(index|eg40|eg7000|eg30)\.html$/.test(file)){res.writeHead(404);res.end();return;}
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});
+        fs.createReadStream(__dirname+"/../dist/site/"+file).pipe(res);
+      });
+      await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+      url="http://127.0.0.1:"+server.address().port+"/gate-simulator/";
+    }
+    const p=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:844,height:390}});
+    const errors=[],requests=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    p.on('response',r=>{if(r.request().resourceType()==="document")requests.push([r.status(),r.url()])});
+    p.setDefaultTimeout(50000);
+    await p.goto(url,{waitUntil:'domcontentloaded'});
+    for(const model of ["eg40","eg7000","eg30"]){
+      if(model!=="eg40")await p.locator("#tab-"+model).tap();
+      const panel=p.locator("#panel-"+model);
+      await panel.locator('iframe').waitFor();
+      await p.locator("#panel-"+model+":not([aria-busy])").waitFor();
+      const f=p.frameLocator("#panel-"+model+" iframe");
+      assert(await f.locator("body.phone").isVisible());
+      await f.locator("#touch-start").tap();
+      await f.locator("#touch-ic").waitFor();
+      assert(await f.locator("#scene").isVisible());
+      const stick=await f.locator("#touch-stick").boundingBox(),ic=await f.locator("#touch-ic").boundingBox();
+      assert(stick.x<120 && ic.x>600 && ic.y+ic.height<390);
+      if(model==="eg40"){
+        assert.equal(requests.length,2);
+        await p.screenshot({path:"/tmp/gate-pages-landscape.png"});
+        await p.setViewportSize({width:390,height:844});
+        await p.waitForTimeout(350);
+        assert((await f.locator("#touch-stick").boundingBox()).y>450);
+        await p.setViewportSize({width:844,height:390});
+      }
+      await f.locator("#touch-start").tap();
+      console.log(model,"OK");
+    }
+    console.log(requests,errors);assert.deepEqual(errors,[]);
+  }finally{if(server)server.close();await browser.close()}
+})();

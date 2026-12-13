@@ -1,0 +1,376 @@
+function stationLiftReservation(portal,arriving,now){
+  let trips=stationPortalTrips.get(portal.id);
+  if(!trips){trips=[];stationPortalTrips.set(portal.id,trips);}
+  while(trips.length && now>trips[0].endsAt)trips.shift();
+  const previous=trips.at(-1);
+  if(previous?.arriving===arriving && previous.riders<4 && now<=previous.moveAt-700){
+    previous.riders++;
+    return previous;
+  }
+  const reposition=previous && previous.arriving===arriving?3300:0;
+  const boardAt=Math.max(now+1100,(previous?.endsAt??now)+reposition);
+  const moveAt=boardAt+2400,exitAt=moveAt+3700;
+  const trip={arriving,boardAt,moveAt,exitAt,endsAt:exitAt+1800,riders:1};
+  trips.push(trip);
+  return trip;
+}
+
+function placeStationPortalTraveler(item,now,elapsed){
+  const {p,portalTrip:trip}=item,{portal,arriving,lift}=trip;
+  const {fixture,kind,lateral}=portal;
+  const near=portal.near;
+  const depth=stationPortalSize(kind,fixture.level)[0];
+  const rise=stationElevationKind(kind)?(fixture.level==="below"?-1:1)*stationPortalRise:0;
+  let along,y,done,moving=true,across=lateral;
+  if(lift){
+    const {boardAt,moveAt,exitAt,endsAt}=lift;
+    const {seat}=trip;
+    const cabin=-.76-(seat>>1)*.51;
+    const offset=seat*.16;
+    const queue=clamp((now-boardAt-offset*1000)/(moveAt-boardAt-630),0,1);
+    const ride=smoothWalletStep(clamp((now-moveAt)/(exitAt-moveAt),0,1));
+    const leave=clamp((now-exitAt-250-offset*1000)/(endsAt-exitAt-780),0,1);
+    along=arriving?(-depth+(cabin+depth)*queue+(near-cabin)*leave):
+      (near+(cabin-near)*queue+(-depth-cabin)*leave);
+    y=rise*(arriving?1-ride:ride);
+    const aboard=queue*(1-leave);
+    across=lateral+((seat%2===0?-.27:.27)-lateral)*aboard;
+    moving=queue>0 && queue<1 || leave>0 && leave<1;
+    done=now>=endsAt;
+  }else{
+    const escalator=trip.escalator,stairs=trip.stairs;
+    const duration=kind==="stairs"?Math.hypot(depth,rise)/clamp(p.speed/stationMeters*.72,.55,1.15):depth/1.15;
+    let progress=clamp((now-trip.at)/(duration*1000),0,1);
+    if(escalator){
+      const leader=escalator.leader?.portalTrip?.escalator;
+      const length=Math.hypot(depth+near,rise);
+      const free=escalator.distance+Math.max(0,now-escalator.at)/1000*(escalator.walks?1.24:.57);
+      const next=Math.max(escalator.distance,Math.min(free,leader?leader.distance-.57:length));
+      moving=escalator.walks && next-escalator.distance>Math.max(0,now-escalator.at)*.00069;
+      escalator.distance=next;
+      escalator.at=now;
+      progress=clamp(next/length,0,1);
+      across=escalator.lateral;
+    }else if(stairs){
+      const leader=stairs.leader?.portalTrip?.stairs;
+      const length=Math.hypot(depth+near,rise);
+      const unblocked=stairs.distance+Math.max(0,now-stairs.at)/1000*length/duration;
+      stairs.distance=Math.max(stairs.distance,Math.min(unblocked,length,leader?leader.distance-.54:length));
+      stairs.at=now;
+      progress=stairs.distance/length;
+    }
+    const fromFar=arriving?1-progress:progress;
+    along=near-(depth+near)*fromFar;
+    y=rise*clamp(-along/depth,0,1);
+    done=progress===1;
+  }
+  const [x,height,z]=stationFixturePoint(fixture,[along*stationMeters,y*stationMeters,across*stationMeters]);
+  const distance=moving?Math.hypot(x-p.x,z-p.z):0;
+  Object.assign(p,{x,z,sceneLift:height,facing:(fixture.yaw+(arriving?-90:90))*Math.PI/180});
+  p.baggageFacing=p.facing;
+  advancePassengerGait(p,elapsed?distance:0,elapsed);
+  if(done){
+    item.portalTrip=null;
+    p.sceneLift=0;
+    p.hallMotion=null;
+    p.moveSpeed=arriving?p.speed*.72:0;
+    if(arriving && !p.stationRole && !item.party){
+      const obstacles=stationNavigationObstacles(p);
+      const choices=[];
+      for(const [ahead,side] of [[1.34,0],[1.03,.52],[1.03,-.52],[.85,0]]){
+        const [x,,z]=stationFixturePoint(fixture,[ahead*stationMeters,0,(lateral+side)*stationMeters]);
+        if(stationZoneAt(x,z)===fixture.side && stationClearSegment(p.x,p.z,x,z,obstacles))choices.push({x,z});
+      }
+      if(choices.length)item.clearPortal={choices,from:{x:p.x,z:p.z},fixture};
+    }else if(!arriving)item.done=true;
+    if(stationPeopleGrid)stationPeopleGrid.dirty=true;
+  }
+}
+
+function startStationPortalTrip(item,portal,arriving,now){
+  const lift=portal.kind==="elevator"?stationLiftReservation(portal,arriving,now):null;
+  item.portalTrip={portal,arriving,lift,at:now,seat:(lift?.riders??1)-1};
+  if(portal.kind==="escalator"){
+    const ride=stationEscalatorRide(item.p,portal.fixture,arriving);
+    if(item.p.stationRole && !item.returning)ride.walks=true;
+    const leader=stationEscalatorAhead(item,portal,arriving,ride.left);
+    item.portalTrip.escalator={...ride,leader,at:now,distance:0};
+  }else if(portal.kind==="stairs"){
+    item.portalTrip.stairs={leader:stationStairAhead(item,portal,arriving),at:now,distance:0};
+  }
+  placeStationPortalTraveler(item,now,0);
+  return item;
+}
+
+function routeStationArrivals(now,elapsed){
+  releaseStationWaves(now);
+  for(const side of laneSides){
+    if(stationAccepting){
+      stationArrival[side]+=stationProfile.rates[side]*elapsed/60;
+      const arrivals=Math.floor(stationArrival[side]);
+      stationArrival[side]-=arrivals;
+      for(let i=0;i<arrivals && stationBacklog[side].length<64;i++){
+        stationBacklog[side].push(stationNextArrival(side,stationProfile));
+      }
+    }
+    const available=[...stationTraffic.values()].filter(station=>stationLaneDirection(station.lane,side) &&
+      !stationLaneReserved(station.lane) && station.lane.pendingMode==null);
+    const availableSpace=station=>stationQueueLoad(station,side)<3;
+    for(const station of stationTraffic.values()){
+      const queue=station.queues[side];
+      for(let index=0;index<queue.length;){
+        const waiting=queue[index];
+        const usable=!stationLaneReserved(station.lane) && stationLaneSupports(station.lane,waiting) && station.lane.pendingMode==null;
+        const decision=usable?stationGateDecision(station,waiting,now,{settled:true}):null;
+        const other=decision?.station??(!usable?stationAlternateRoute(station,waiting,stationPassengerScenePoint(waiting).z,now)?.station:null);
+        const unsupported=!usable && !station.lane.reset && station.lane.pendingMode==null &&
+          ![...stationTraffic.values()].some(item=>stationLaneSupports(item.lane,waiting));
+        if(other || unsupported){
+          queue.splice(index,1);
+          if(other)transferStationActor(station,other,waiting,now,"空いている改札へ移動");
+          else{
+            leaveStationLane(station,waiting);
+            stationDestinations.push({p:waiting,state:"walk"});
+          }
+        }else index++;
+      }
+    }
+    const pending=stationBacklog[side];
+    const direction=side==="tx"?1:-1;
+    let visible=stationDestinations.filter(({p,done})=>!done && p.x*direction>.54).length;
+    const visibleLimit=6+available.length*4;
+    for(let index=0;index<pending.length;){
+      if(visible>=visibleLimit)break;
+      const p=pending[index];
+      const compatible=available.filter(station=>stationLaneSupports(station.lane,p));
+      const wide=(p.seated || p.baggage==="stroller") && compatible.filter(({lane})=>laneWidthKind(lane)==="wide");
+      const preferred=wide?.length?wide:compatible;
+      const portals=stationPortalPoints(p,side,true);
+      const entry=portals.filter(({id,x,z,kind})=>
+        !stationDestinations.some(({p:other,done,portalTrip})=>!done && (portalTrip?
+          portalTrip.arriving && portalTrip.portal.id===id && now-portalTrip.at<(kind==="elevator"?550:900):
+          Math.hypot(other.x-x,other.z-z)<stationBodyClearance(p,other)+.14*stationMeters)))
+        .sort((a,b)=>Math.abs(a.z-p.originZ)-Math.abs(b.z-p.originZ));
+      if(portals.length && !entry.length){index++;continue;}
+      const origin=entry[0]??{x:direction*(stationFloorDepth()-.24),z:p.originZ};
+      const spawnX=origin.x;
+      const station=chooseStationApproach(preferred.filter(availableSpace),p,origin,now);
+      const staffed=stationAssistanceTarget(side,{p,staffedOnly:true});
+      const staffedLoad=staffed?stationDestinations.filter(item=>!item.done && item.counterId===staffed.id &&
+        ["walk","queue","service","staffed-cross"].includes(item.state)).length:0;
+      const staffedCost=staffed?2.7+staffedLoad*3+Math.abs(staffed.z-origin.z)/Math.max(.25,p.speed):Infinity;
+      const useStaffed=staffed && !p.forcedPass && !p.fareMisuse && !wide?.length &&
+        (!station && staffedLoad<3 || station && staffedCost<stationRouteCost(station,p,origin.z,now,origin));
+      if(!station && !useStaffed && (compatible.length || [...stationTraffic.values()].some(item=>item.lane.reset || item.lane.pendingMode!=null))){
+        index++;
+        continue;
+      }
+      p.queueOffset=(p.number%3-1)*.068;
+      const obstacles=stationEquipmentObstacles(p);
+      const border=stationWorldLateralBounds();
+      const spawnZ=entry.length?origin.z:[0,.16,-.16,.32,-.32].map(offset=>p.originZ+offset).find(z=>
+        z>=border[0]+.07 && z<=border[1]-.07 &&
+        stationClearSegment(spawnX,z,spawnX,z,obstacles) &&
+        !stationDestinations.some(({p:other,done})=>!done &&
+          Math.hypot(other.x-spawnX,other.z-z)<stationBodyClearance(p,other)+.035));
+      if(spawnZ==null){
+        index++;
+        continue;
+      }
+      p.x=spawnX;
+      p.z=spawnZ;
+      if(entry.length)p.originZ=spawnZ;
+      const added=(item,lateral=0)=>{
+        if(entry.length)startStationPortalTrip(item,{...origin,lateral:origin.lateral+lateral},true,now);
+        stationDestinations.push(item);
+      };
+      if(useStaffed){
+        added(staffedStationDestination(p,staffed));
+        visible++;
+        logEvent("駅運用","有人改札へ向かう",{traveler:p.number,side,window:staffed.id});
+      }else if(station){
+        if(stationStaff.size && p.number%41===0 && !p.seated && !p.forcedPass){
+          noteStationIncident(p,"question",station.lane,side,now);
+          added({p,state:"walk",resumeArrival:station.lane.id});
+          visible++;
+          pending.splice(index,1);
+          continue;
+        }
+        added({p,target:station.lane.id,state:"arrival"});
+        visible++;
+        if(p.seated && p.number%4!==0){
+          const companion=makeStationCompanion(p);
+          companion.x=p.x+direction*.035;
+          companion.z=spawnZ+(spawnZ<stationCenter()?.16:-.16);
+          added({p:companion,target:station.lane.id,state:"arrival"},.43);
+          visible++;
+        }else if(!p.seated && !p.forcedPass && p.kind==="adult" && !p.shortTap && !p.stationCard?.invalid && stationQueueLoad(station,side)<3 &&
+          stationRandom()<stationProfile.children*.90){
+          const child=makeStationChild(p);
+          child.x=spawnX+direction*.085;
+          child.z=spawnZ+(spawnZ<stationCenter()?.12:-.12);
+          child.queueOffset=p.queueOffset+.055;
+          added({p:child,target:station.lane.id,state:"arrival"},.39);
+          visible++;
+        }
+      }else if((p.magnetic || p.seated) && (available.length || stationAssistanceTarget(side))){
+        const passage=!p.forcedPass && !p.fareMisuse?staffed:null;
+        const contact=passage??stationAssistanceTarget(side,{p});
+        const staffedPass=!!passage;
+        added(passage?staffedStationDestination(p,passage):{p,state:"walk",counterId:contact?.id});
+        visible++;
+        logEvent("駅運用",staffedPass?"対応する自動改札がなく、有人改札へ移動":
+          p.seated?"車椅子で通れる通路がなく、改札列から離れる":"きっぷ対応の通路がなく、改札列から離れる",{traveler:p.number,side});
+      }else{
+        pending.splice(index,1);
+        continue;
+      }
+      pending.splice(index,1);
+    }
+  }
+}
+
+function enqueueStationActor(station,p,arriving=false){
+  if(stationPeopleGrid)stationPeopleGrid.dirty=true;
+  const queue=station.queues[p.side];
+  const direction=p.side==="tx"?1:-1;
+  p.queuedAt=stationTime??performance.now();
+  p.yieldReady=null;
+  p.yielding=false;
+  p.queueFollow=null;
+  p.hallFollow=null;
+  p.queueOffset=(p.number%3-1)*.068;
+  p.queuedIn=station;
+  if(!arriving){
+    p.x=direction*(.99+queue.length*.19);
+    p.z=p.queueOffset;
+  }
+  if(!arriving && p.hurry && queue.length>=2 && p.baggage!=="stroller"){
+    queue.splice(queue.length-1,0,p);
+    p.z=.13;
+    p.merging=true;
+    stationSceneEvent("列に割り込む旅客",station,p);
+  }else queue.push(p);
+  return p;
+}
+
+function transferStationActor(from,to,p,now,message){
+  leaveStationLane(from,p);
+  Object.assign(p,{phase:"approach",lastTransferAt:now,merging:false,
+    cardAt:null,cardUpAt:null,cardHeld:false,readResult:null,stationMedia:null,fareAdvice:null,pushedFlap:null,flapContact:null});
+  stationDestinations.push({p,target:to.lane.id,state:"transfer"});
+  stationSceneEvent(message,to,p);
+}
+
+function stationSceneEvent(text,station,p){
+  byId("station-scenario-status").textContent=text+"（"+laneNumber(station.lane)+"号機）";
+  logEvent("駅運用",text,{lane:laneNumber(station.lane),traveler:p.number,side:p.side});
+}
+
+function changeStationLaneMode(lane,mode){
+  lane.mode=mode;
+  lane.pendingMode=null;
+  updateLayoutLane(lane);
+  updateLayoutLabels();
+  if(lane===selectedLane()){
+    laneMode=mode;
+    pendingLaneMode=null;
+    byId("lane-status").value=mode;
+    updateLaneHelp();
+  }
+  logEvent("監視盤","通路設定を変更",{lane:laneNumber(lane),mode});
+}
+function requestStationLaneMode(lane,mode){
+  const station=stationTraffic.get(lane.id);
+  if(!station || !lane.valid || lane.reset)return;
+  if((lane.stationGroupReserved || station.actors.length || station.passage.side || lane.fare.read || ticketTransportBusy(lane)) && mode!==lane.mode){
+    lane.pendingMode=mode;
+    if(lane===selectedLane()){
+      pendingLaneMode=mode;
+      updateLaneHelp();
+    }
+  }else changeStationLaneMode(lane,mode);
+  refreshGateMonitor();
+  schedule();
+}
+
+function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null,worldOffset=throughFlaps?activeLane().offset:0,stopAtGoal=true,people){
+  const dx=x-p.x,dz=z-p.z,distance=Math.hypot(dx,dz);
+  const lane=throughFlaps?activeLane():p.queuedIn?.lane,depth=gateX(lane);
+  const toWorld=(x,z)=>gateStationPoint(lane,x+depth,z+worldOffset);
+  const fromWorld=(x,z)=>{
+    const point=gateStationPoint(lane,x,z,true);
+    return {x:point.x-depth,z:point.z-worldOffset};
+  };
+  const {x:worldX,z:worldZ}=toWorld(p.x,p.z);
+  if(distance<1e-6){
+    p.lookTarget=0;
+    p.steeringTurn=null;
+    if(stopAtGoal)p.moveSpeed=Math.max(0,(p.moveSpeed??0)-1.95*elapsed);
+    p.hallMotion={x:0,z:0,at:stationTime};
+    p.jogging=false;
+    advancePassengerGait(p,0,elapsed);
+    return true;
+  }
+  const [nextX,nextZ]=stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal);
+  const fraction=Math.min(1,p.moveSpeed*elapsed/distance);
+  let walkX=throughFlaps?limitAtFlaps(p.x,nextX,p.z,elapsed):nextX;
+  let walkZ=nextZ;
+  if(throughFlaps && !canWalkAt(walkX,walkZ)){
+    if(canWalkAt(walkX,p.z)){
+      walkZ=p.z;
+    }else{
+      walkX=p.x;
+      if(!canWalkAt(walkX,walkZ)){
+        // Body avoidance can leave someone inside the cabinet's clearance.
+        // Step inward even when forward speed has already fallen to zero.
+        const overlapsClearance=Math.abs(p.z)<=lane.width/2 && !canWalkAt(p.x,p.z);
+        walkZ=overlapsClearance?p.z-Math.sign(p.z)*Math.min(Math.abs(p.z),.22*elapsed):p.z;
+      }
+    }
+  }
+  if(obstacles && !stationClearSegment(p.x,p.z,walkX,walkZ,obstacles)){
+    walkX=p.steeringTurn==null?p.x+dx*fraction:p.x;
+    walkZ=p.steeringTurn==null?p.z+dz*fraction:p.z;
+    if(!stationClearSegment(p.x,p.z,walkX,walkZ,obstacles)){walkX=p.x;walkZ=p.z;}
+  }
+  if(!p.stationRole || p.forcedPass || p.crossing?.forceStaffed){
+    const next=toWorld(walkX,walkZ);
+    ({x:walkX,z:walkZ}=fromWorld(...resistStationGate(p,worldX,worldZ,next.x,next.z,elapsed)));
+  }
+  const proposed=toWorld(walkX,walkZ);
+  people??=stationPeopleInBounds(p,worldX,worldZ,proposed.x,proposed.z,1,false);
+  const equipment=obstacles?null:stationEquipmentObstacles(p);
+  const limit=obstacles && !p.stationRole?Math.max(stationDepth-.025,Math.abs(x),Math.abs(p.x)):Infinity;
+  const open=(x,z)=>{
+    const next=toWorld(x,z);
+    return Math.abs(x)<=limit+.00001 && (!obstacles || stationClearSegment(p.x,p.z,x,z,obstacles)) &&
+      (!equipment || stationClearSegment(worldX,worldZ,next.x,next.z,equipment)) &&
+      !stationGateBlocks(worldX,worldZ,next.x,next.z,p);
+  };
+  if(!open(walkX,walkZ)){
+    if(throughFlaps && open(walkX,p.z))walkZ=p.z;
+    else if(throughFlaps && open(p.x,walkZ))walkX=p.x;
+    else {walkX=p.x;walkZ=p.z;}
+  }
+  const next=toWorld(walkX,walkZ);
+  const [bodyX,bodyZ]=stationResolveBodyContact(p,worldX,worldZ,next.x,next.z,people,elapsed,
+    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);});
+  ({x:walkX,z:walkZ}=fromWorld(bodyX,bodyZ));
+  const movedX=walkX-p.x,movedZ=walkZ-p.z,moved=Math.hypot(movedX,movedZ);
+  if(elapsed && moved+geometryTolerance<Math.hypot(nextX-p.x,nextZ-p.z))p.moveSpeed=Math.min(p.moveSpeed,moved/elapsed);
+  p.jogging=!!p.running && moved>elapsed*.57;
+  if(moved>1e-6){
+    const heading=Math.atan2(p.x-walkX,p.z-walkZ);
+    p.facing+=angleDifference(heading,p.facing)*(1-Math.exp(-elapsed*9));
+  }
+  p.x=walkX;
+  p.z=walkZ;
+  indexStationMovement(p,bodyX,bodyZ);
+  trackStationFenceMovement(p,worldX,worldZ,bodyX,bodyZ,stationTime??performance.now());
+  p.hallMotion={x:elapsed?movedX/elapsed:0,z:elapsed?movedZ/elapsed:0,at:stationTime};
+  advancePassengerGait(p,moved,elapsed);
+  if(moved>1e-6)p.baggageFacing=p.facing;
+  return Math.hypot(x-walkX,z-walkZ)<1e-6;
+}
+

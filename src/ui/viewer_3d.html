@@ -1,0 +1,2051 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EG40 シミュレータ</title>
+<style>
+@font-face{
+  font-family:"Gate LCD UD";font-weight:400;
+  src:local("UDShinGoPr6N-Regular"),local("A-OTF UD Shin Go Pr6N R"),local("A-OTF UD新ゴ Pr6N R");
+  font-display:swap
+}
+@font-face{
+  font-family:"Gate LCD UD";font-weight:700;
+  src:local("UDShinGoPr6N-Bold"),local("A-OTF UD Shin Go Pr6N B"),local("A-OTF UD新ゴ Pr6N B");
+  font-display:swap
+}
+:root{font-family:Inter,"Hiragino Sans",system-ui,sans-serif;color:#17303b;background:#edf2f3;accent-color:#006957}
+*{box-sizing:border-box} body{max-width:1320px;margin:auto;padding:8px clamp(10px,2vw,26px) 14px}
+h1{font-size:clamp(16px,1.65vw,20px);margin:0;letter-spacing:-.02em}
+p{line-height:1.6;margin:0}.sub{color:#455e69;font-size:.75rem}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,365px);gap:16px;align-items:start}
+.workspace>aside{position:sticky;top:12px;height:max(320px,calc(100dvh - var(--workspace-top,150px) - 14px));display:flex;flex-direction:column}
+.workspace>aside>.settings-content{min-height:0;overflow:auto;scrollbar-gutter:stable;overflow-anchor:none;overscroll-behavior:contain}
+.workspace>aside>:is(.settings-head,.settings-nav,.inspection-banner){flex:none}
+.settings-head #lane-message{min-height:1.3em}
+.settings-head #lane-message:empty{visibility:hidden}
+#station-status,#station-scenario-status{min-height:2.65em;margin-block:4px}
+#station-status:empty,#station-scenario-status:empty{display:block;visibility:hidden}
+.station-profile-details{grid-column:1/-1}
+.media-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.media-settings-grid>section{border:1px solid #c2d3da;border-radius:10px;padding:14px;min-width:0}
+.media-settings-grid .traveler-commands{margin-top:10px}
+section,aside{background:white;border:1px solid #beced4;border-radius:14px;overflow:hidden}
+.toolbar,.legend{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;padding:12px 16px}
+fieldset{border:0;margin:0;padding:0;display:flex;gap:7px;flex-wrap:wrap}
+button{font:inherit;color:inherit;border:1px solid #aebfc5;border-radius:7px;padding:7px 12px;background:white;cursor:pointer}
+button:hover{background:#e5f3ef}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #1a8e7b;outline-offset:-3px}
+label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.dot{display:inline-block;width:.65em;height:.65em;border-radius:50%;background:var(--beam)}
+[hidden]{display:none!important}
+.viewer-heading{margin-bottom:7px}
+.viewer-title{display:flex;align-items:baseline;gap:9px;min-width:0;white-space:nowrap}
+.viewer-title .sub{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.viewer-heading .header-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:0}
+.header-actions button{font-size:.82rem;padding:5px 9px}
+.header-actions #monitor-open{margin:0}
+#standalone-settings{display:flex;position:relative;gap:5px;align-items:center}
+#settings-file-status{position:absolute;z-index:7;top:calc(100% + 7px);right:0;width:max-content;max-width:min(25rem,90vw);
+  padding:6px 9px;border:1px solid #aebfc5;border-radius:6px;background:white;font-size:.78rem}
+.header-actions button{white-space:nowrap}
+#simulation-screen{background:#fff}
+.detection-monitor{padding:0 14px 12px;border-top:1px solid #dbe5e8;background:#f8fafb}
+.detection-monitor summary{padding:10px 0;color:#153a46;font-weight:700;cursor:pointer}
+.detection-monitor[open] summary{margin-bottom:3px}
+.simulation-inspector{background:#f8fafb;border-top:1px solid #d9e5e8}
+.inspector-tabs{display:flex;align-items:center;gap:2px;overflow:auto;padding:3px 7px 0;border-bottom:1px solid #dbe5e8}
+.inspector-tabs button{flex:none;border:0;border-radius:4px 4px 0 0;padding:6px 9px 5px;font-size:.79rem;white-space:nowrap}
+.inspector-tabs button[aria-selected="true"]{background:#e2f0ed;color:#005d4d;box-shadow:inset 0 -2px #006957;font-weight:700}
+.inspector-panels{height:clamp(153px,23dvh,218px);overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable}
+.inspector-panels>details{border:0}
+.inspector-panels>details>summary{display:none}
+.inspector-panels :is(.sim-status,.sim-log,.detection-monitor){padding:7px 10px}
+.inspector-panels .sim-status{gap:10px}
+.inspector-panels .sim-status h2,.inspector-panels .sim-status h3{margin:0 0 2px}
+.inspector-panels .sim-status details{margin-top:4px}
+.inspector-panels .detection-monitor{display:none}
+.inspector-panels .detection-monitor[open]{display:block}
+.inspector-panels :is(.detection-controls,.detection-legend){font-size:.75rem;gap:3px 10px;margin:0 0 3px}
+.inspector-panels .detection-plot{margin:0;height:clamp(122px,17dvh,153px)}
+.inspector-panels .detection-plot svg{height:100%;width:100%}
+.inspector-panels #detection-status{margin-top:3px;font-size:.75rem}
+.inspector-panels #detection-last-verdict{margin:3px 0 5px;font-size:.76rem}
+.inspector-panels .tracking-details{margin-top:5px}
+.inspector-panels .tracking-details summary{padding:5px 0}
+#simulation-screen:not(.simulator-expanded) #scene{height:clamp(215px,calc(100dvh - var(--workspace-top,150px) - var(--viewer-chrome,340px) - 14px),660px)}
+@media(max-width:930px){#simulation-screen:not(.simulator-expanded) #scene{height:clamp(250px,49dvh,500px)}}
+.simulation-details{border-top:1px solid #dbe5e8;background:#f8fafb}
+.simulation-details>summary{padding:10px 14px;color:#153a46;font-weight:700;cursor:pointer}
+.tracking-details{margin-top:8px;border-top:1px solid #dbe5e8;font-size:.85rem}
+#tracking-table{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0;height:5em;overflow:auto}
+#fare-credit-detail{margin-top:4px;color:#334a54}
+#fare-credit-list{margin:4px 0 8px;padding-inline-start:1.4rem;color:#334a54}
+#fare-credit-list li+li{margin-top:3px}
+.detection-controls,.detection-legend{display:flex;flex-wrap:wrap;align-items:center;gap:7px 16px;font-size:.85rem}
+.detection-controls label{display:flex;align-items:center;gap:5px}
+#detection-lane{inline-size:10.5em}
+.detection-legend{margin:8px 0;color:#334a54}
+.detection-legend span{white-space:nowrap}
+.detection-plot{overflow-x:auto;border:1px solid #cbd9de;border-radius:8px;background:#fff}
+.detection-plot svg{display:block;width:100%;min-width:560px;height:auto}
+.detection-plot text{font:600 12px system-ui,sans-serif}
+.detection-track-label{paint-order:stroke;stroke:#fff;stroke-width:2.6px;stroke-linejoin:round}
+#detection-status,#detection-signals,#detection-height-signals,#detection-last-verdict,
+#passenger-height-status,#passage-sensors{
+  margin:5px 0 0;color:#334a54;font-size:.85rem;height:1.4em;line-height:1.4;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+#simulation-screen.simulator-expanded{display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden}
+#simulation-screen[data-viewport-fill]{position:fixed;inset:0;z-index:10}
+body.simulation-viewport-lock{overflow:hidden}
+.simulator-expanded .stage{flex:1;min-height:0}
+.simulator-expanded #scene{height:100%}
+.view-toolbar{font-size:.85rem;gap:7px 9px;min-height:55px}
+.view-actions{display:flex;gap:6px;margin-inline-start:auto}
+.view-actions button{white-space:nowrap}
+.view-toolbar label{font-weight:650}
+.view-toolbar select{font:inherit;color:inherit;padding:5px}
+.view-toolbar details{position:relative}
+.view-toolbar summary{list-style:none;border:1px solid #aebfc5;border-radius:7px;padding:6px 8px}
+.view-toolbar summary::after{content:" ▾";color:#526774}
+.view-toolbar summary::-webkit-details-marker{display:none}
+.view-options{display:grid;gap:7px;position:absolute;z-index:3;top:calc(100% + 6px);left:0;background:white;border:1px solid #bccdd3;border-radius:8px;padding:8px;min-width:max-content;box-shadow:0 8px 18px #112f3e22}
+.view-options button{text-align:left}
+.view-options label{padding:5px 10px;font-weight:500}
+.settings-head{padding:14px 14px 10px}
+.settings-head .fields{margin-top:0}
+.settings-head .fields select{font-weight:650}
+.settings-head .model-note:empty{display:none}
+.settings-head details{font-size:.78rem;margin-top:7px}
+.settings-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px 10px 0;border-bottom:1px solid #dce8ea}
+.settings-nav button{padding:8px 3px;border:0;border-bottom:3px solid transparent;border-radius:6px 6px 0 0;font-size:.8rem;white-space:nowrap}
+.settings-nav button[aria-pressed="true"]{background:#e5f3ef;color:#005d4d;border-bottom-color:#006957;font-weight:700}
+.inspection-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 14px;background:#fff2d8;color:#634b1c;font-size:.83rem}
+.inspection-banner button{padding:4px 7px}
+.settings-content{padding:14px}
+.settings-content h2{margin:0 0 6px;font-size:1rem}
+.settings-content .fields{margin-top:8px}
+.settings-content details{padding:9px 0;margin-top:9px;border-top:1px solid #e2e9ec;border-bottom:0}
+.settings-content button.start{font-weight:700}
+.settings-hint{font-size:.8rem;color:#45616d;margin-bottom:8px}
+#layout-editor{width:min(1140px,calc(100% - 24px));max-width:none;border:1px solid #9eb7bd;border-radius:14px;padding:0;color:#17303b}
+#layout-editor[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 24px);overflow:hidden}
+#layout-editor>header,.layout-tools,.layout-footer{flex:none}
+#layout-editor::backdrop{background:#0c1628ad}
+#layout-editor>header{padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #dce7ea}
+#layout-editor h2{margin:0;font-size:1.25rem}
+.layout-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:12px 20px;border-bottom:1px solid #dce7ea}
+.layout-tools span{font-size:.83rem;font-weight:700;margin-right:6px}
+.layout-tools button{font-size:.8rem;padding:6px 10px}
+.layout-content{display:grid;grid-template-columns:minmax(0,1fr) 245px;min-height:0;overflow:auto}
+.layout-drawing{min-width:0;background:#f1f6f6;padding:16px}
+.layout-scroll{overflow:auto}
+.layout-plan{width:max-content;min-width:100%;border:1px solid #cedddf;border-radius:9px;overflow:hidden}
+.layout-orientation{text-align:center;padding:8px;background:#dcece5;color:#34594e;font-size:.76rem;font-weight:700}
+.layout-orientation:last-child{background:#e5ecef;color:#465f6a}
+.layout-blocks{display:flex;justify-content:safe center;align-items:center;min-height:225px;padding:12px;background:linear-gradient(#ecf4ef 50%,#f7fafb 50%)}
+.layout-blocks button{padding:0;outline-offset:2px}
+.layout-blocks button[aria-pressed="true"]{outline:3px solid #087965}
+.layout-gap,.layout-edge-slot{position:relative;align-self:stretch;flex:none;display:grid;place-items:center}
+.layout-edge-slot{width:18px}
+.layout-insertion{position:absolute;inset:0 auto 0 50%;z-index:1;width:100%;min-width:12px;transform:translateX(-50%);border:0;background:transparent;visibility:hidden}
+.layout-blocks[data-inserting="drag"] .layout-insertion:not(:disabled),
+.layout-blocks[data-inserting="palette"] .layout-insertion{visibility:visible;cursor:crosshair}
+.layout-blocks .layout-insertion:hover,.layout-blocks .layout-insertion:active{background:transparent}
+.layout-insertion::after{content:"";position:absolute;left:50%;top:12px;bottom:12px;width:3px;transform:translateX(-50%);border-radius:8px;background:#0d958277;opacity:0;pointer-events:none}
+.layout-blocks[data-inserting="palette"] .layout-insertion::after{opacity:1}
+.layout-insertion[data-drop="over"]::after,.layout-blocks[data-inserting="palette"] .layout-insertion:hover::after,.layout-insertion:focus-visible::after{top:3px;bottom:3px;width:6px;background:#007966;box-shadow:0 0 0 2px white;opacity:1}
+.layout-tools button[aria-pressed="true"]{background:#006957;color:white}
+.layout-tools [id^="layout-cabinet-"]:not(:disabled){cursor:grab;touch-action:none;user-select:none}
+.layout-lane-label{display:grid;gap:2px;justify-items:center;text-align:center;color:#264f45;font-size:.84rem;line-height:1.5;user-select:none;border:0;background:transparent;padding:8px 2px!important;width:76px;cursor:pointer}
+.layout-lane-label:hover{background:#dcece5}
+.layout-lane-label .layout-wide{background:#dce8f4;color:#31516e}
+.layout-lane-label strong{font-size:1rem}
+.layout-gap:has([data-drop="over"]) .layout-lane-label{visibility:hidden}
+.layout-lane-label small{border-radius:4px;padding:1px 5px;font-size:.7rem;font-weight:700}
+.layout-lane-label[data-status="error"] small{background:#fbe6e8;color:#8d2538}
+.layout-blocks .layout-cabinet[data-related="true"]{border:2px solid #bc8a55}
+.layout-cabinet-id{display:block;font-size:.65rem;font-weight:600;margin-top:3px;position:absolute;top:32px;left:0;width:100%;color:#eef7fa}
+.layout-scroll{scrollbar-gutter:stable}
+.layout-replace input{font:inherit;width:100%;padding:4px}
+.layout-cabinet,.layout-center{position:relative;flex:none;height:191px;border:1px solid #2b404b;border-radius:17px;background:#536a73;box-shadow:inset 0 0 0 4px #b5c5c9;color:#fff}
+.layout-cabinet[data-front="tx"]{border-radius:17px 2px 2px 17px}
+.layout-cabinet[data-front="rx"]{border-radius:2px 17px 17px 2px}
+.layout-flap{position:absolute;width:40px;height:5px;background:#239267;border:1px solid #164e3a;pointer-events:none}
+.layout-flap[data-side="tx"]{right:100%;border-radius:2px 0 0 2px}
+.layout-flap[data-side="rx"]{left:100%;border-radius:0 2px 2px 0}
+.layout-flap[data-end="tx-end"]{bottom:33px}
+.layout-flap[data-end="rx-end"]{top:33px}
+.layout-flap[data-wide]:not([data-open="true"]){width:52px}
+.layout-flap[data-open="true"]{width:5px;height:24px;border-radius:2px}
+.layout-flap[data-open="true"][data-side="tx"]{right:calc(100% - 3px)}
+.layout-flap[data-open="true"][data-side="rx"]{left:calc(100% - 3px)}
+.layout-flap[data-open="true"][data-end="tx-end"]{bottom:14px}
+.layout-flap[data-open="true"][data-end="rx-end"]{top:14px}
+.layout-cabinet:hover{background:#405e68}
+.layout-cabinet{cursor:grab;touch-action:none;user-select:none}
+.layout-cabinet[data-drag-source]{opacity:.4}
+#layout-editor .layout-drag-preview{position:fixed;left:0;top:0;z-index:5;padding:0;pointer-events:none}
+.layout-drag-preview:not(.layout-cabinet){white-space:nowrap;font-size:.8rem}
+.layout-drag-count{position:absolute;top:-12px;right:-12px;min-width:28px;border-radius:12px;background:#006957;color:#fff;padding:3px 6px;font-weight:700;font-size:.75rem;white-space:nowrap}
+.layout-housing{display:block;font-size:.76rem;font-weight:700}
+.layout-reader{position:absolute;left:calc(50% - 6px);bottom:16px;width:12px;height:12px;border:1px solid #9bd5fb;border-radius:50%;background:#247db7}
+.layout-reader[data-end="inside"]{top:16px;bottom:auto}
+.layout-center{background:#445a70}
+.layout-center .layout-housing{font-size:.68rem;padding-inline:3px}
+.layout-housing{overflow-wrap:anywhere;padding:0 5px}
+.layout-face,.layout-shared{display:block;margin:6px 3px 0;font-size:.68rem;color:#e2f1f2}
+.layout-move{display:flex;gap:6px}
+#layout-errors button{border:0;padding:3px;background:transparent;text-align:left;color:inherit;font:inherit}
+#layout-errors button:hover{text-decoration:underline}
+.layout-properties{display:grid;min-width:0;align-content:start;gap:9px;padding:16px;border-left:1px solid #dce7ea;font-size:.84rem}
+.layout-properties h3{margin:0;font-size:1rem}
+.layout-properties button{padding:5px 8px;font-size:.8rem;text-align:left}
+.layout-properties details button{margin:4px 4px 0 0}
+.layout-replace{display:grid;gap:4px}
+.layout-replace select{font:inherit;width:100%;padding:4px}
+.layout-meta{font-size:.8rem;color:#45616d}
+.layout-detail{border-top:1px solid #dce7ea;padding-top:8px}
+.layout-footer{border-top:1px solid #dce7ea;padding:12px 20px;display:flex;gap:12px;justify-content:space-between;align-items:center}
+#layout-message{margin:0;color:#3c5862}
+.layout-footer-actions{display:flex;gap:6px;flex-wrap:wrap}
+#layout-apply:not(:disabled){background:#006957;border-color:#006957;color:white}
+.layout-footer-actions button:disabled{background:#edf2f3;border-color:#d6e1e4;color:#667b82;cursor:default}
+.layout-error-detail{color:#8d2538;background:#fff0f1;border-radius:6px;padding:7px 10px;font-size:.8rem}
+#layout-errors{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+@media(max-width:760px){.layout-content{grid-template-columns:1fr}.layout-properties{border-left:0;border-top:1px solid #dce7ea}.layout-drawing{padding:10px}}
+@media(max-width:480px){
+  #layout-editor>header{padding:12px;gap:8px}
+  #layout-editor h2{font-size:1.05rem;white-space:nowrap}
+  #layout-close{padding:6px 8px;font-size:.8rem;white-space:nowrap}
+  .layout-footer{align-items:start;flex-direction:column}
+}
+.stage{position:relative;background:#152630;isolation:isolate}
+#scene{position:relative}
+.station-monitor-surface{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.station-monitor-surface .gate-monitor-screen{position:absolute;top:0;left:0;transform-origin:0 0;color:#252d47}
+canvas{display:block;width:100%;height:clamp(325px,56vh,680px);touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#error{color:#fff;padding:14px}.legend{font-size:.9rem;color:#455e69}
+.sim-status{display:grid;grid-template-columns:minmax(185px,2fr) minmax(0,3fr);gap:14px;padding:12px 16px;background:#f4f8f8;border-top:1px solid #d9e5e8;font-size:.82rem}
+.sim-status h2{font-size:.79rem;color:#455e69;margin:0 0 4px}
+.sim-status h3{font-size:.79rem;color:#455e69;margin:7px 0 3px}
+.sim-status details{margin-top:8px}
+.sim-status details summary{color:#334a54}
+.gate-credit{border-top:1px solid #d9e5e8;margin-top:8px;padding-top:8px}
+.sim-status p{overflow-wrap:anywhere}
+#card-state,#fare-status,#magnetic-possession{font-weight:700}
+.traveler-media{position:absolute;z-index:4;inset:auto auto .64rem .68rem;display:grid;grid-template-columns:max-content minmax(0,max-content);
+  gap:.68rem;align-items:end;width:max-content;max-width:min(38rem,calc(100% - 1.36rem));padding:.53rem .62rem .58rem;border:1px solid #7898a475;border-radius:.72rem;
+  background:#10242deb;color:#e8f3f7;box-shadow:0 6px 20px #0005}
+.traveler-media[hidden],[data-replay] .traveler-media{display:none}
+.traveler-media-group{min-width:0}
+.traveler-media-group+.traveler-media-group{padding-left:.65rem;border-left:1px solid #526d78}
+.traveler-media-head{display:flex;align-items:baseline;justify-content:space-between;gap:.55rem;margin:0 0 .32rem}
+.traveler-media-meta{display:flex;align-items:baseline;gap:.42rem}
+#traveler-station-zone{padding:0 .25rem;border-radius:.24rem;background:#304b56;color:#dae9ed}
+.traveler-media h3{font-size:.73rem;font-weight:650;margin:0;white-space:nowrap}
+.traveler-media output{font-size:.67rem;color:#b8d5c8;white-space:nowrap;font-variant-numeric:tabular-nums}
+.traveler-media-items{display:flex;align-items:stretch;gap:.34rem}
+#traveler-media-tickets{overflow-x:auto;scrollbar-width:thin;min-height:2.7rem;align-items:stretch;padding:2px 3px 2px 2px}
+.media-ic,.media-ticket{position:relative;min-width:0;border:1px solid transparent;transition:background .12s,border-color .12s}
+.traveler-media .media-ic{display:grid;align-content:center;justify-items:start;gap:.18rem;min-width:2.85rem;
+  padding:.26rem .39rem;border-radius:.40rem;background:#dce8eb;color:#173946;font-size:.72rem;white-space:nowrap}
+.media-ic strong{display:flex;align-items:center;gap:.31rem;font-size:.77rem;line-height:1}
+.media-ic strong::before{content:"";width:.66rem;height:.47rem;border:1px solid #7d9896;border-radius:.13rem;
+  background:linear-gradient(90deg,transparent 46%,#9db4b0 47% 53%,transparent 54%),
+  linear-gradient(transparent 44%,#9db4b0 45% 54%,transparent 55%),#e4efe9}
+.media-ic small{font-size:.63rem;font-weight:500;color:#385563;line-height:1}
+.media-ticket{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:center;
+  gap:.16rem .38rem;flex:0 0 auto;min-width:7.4rem;padding:.28rem .46rem .28rem .57rem;border-radius:.35rem;
+  background:linear-gradient(90deg,#b49462 0 3px,#f5ecda 3px);color:#302b23;cursor:pointer}
+.media-ticket input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.media-ticket strong{font-size:.72rem;font-weight:650;line-height:1.2;white-space:nowrap}
+.media-ticket small{grid-column:2;font-size:.62rem;line-height:1.15;color:#6a5841}
+.media-ticket small[data-entry=true]{color:#1e5a4d}
+.media-ticket-number{grid-row:1 / 3;align-self:center;padding:.19rem .20rem;border:1px solid #cdc4ad;border-radius:.24rem;
+  font-size:.64rem;font-variant-numeric:tabular-nums;line-height:1;color:#634e30}
+.traveler-media .media-ic[aria-pressed=true],.media-ticket:has(input:checked){border-color:#4cd3a5;box-shadow:inset 0 0 0 1px #36a688}
+.media-ticket:has(input:checked){background:linear-gradient(90deg,#1f896f 0 3px,#f1f2dc 3px)}
+.media-ic[aria-pressed=true] strong::before{content:"✓";display:grid;place-items:center;height:.64rem;background:#197860;color:white;border-color:#197860;font-size:.55rem}
+.media-ticket:has(input:checked) .media-ticket-number{color:#115848;background:#e0efe2;border-color:#a5cfb8}
+.traveler-media :focus-visible,.media-ticket:has(input:focus-visible){outline:2px solid #89f4e0;outline-offset:1px}
+.traveler-media-empty{align-self:center;color:#b8cace;font-size:.72rem}
+@media(max-width:520px){.traveler-media{inset:auto auto .39rem .37rem;max-width:calc(100% - .74rem);padding:.39rem .4rem;gap:.33rem}
+  .traveler-media-group+.traveler-media-group{padding-left:.36rem}
+  .traveler-media output{font-size:.60rem}
+  .traveler-media .media-ic{min-width:2.05rem;padding:.24rem}
+  .media-ic strong{gap:.15rem}.media-ic strong::before{width:.49rem}
+  .traveler-media-items{gap:.22rem}
+}
+#gate-error[data-error="true"],#flap-interlock{color:#952434;font-weight:700}
+#flap-interlock:empty{display:none}
+.sf-scroll{height:96px;overflow:auto;overscroll-behavior:contain}
+.sf-history{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sf-history th,.sf-history td{text-align:left;padding:3px 6px;border-bottom:1px solid #d9e5e8}
+.sf-history th{position:sticky;top:0;background:#f4f8f8;color:#455e69}
+.sf-history :is(th,td):nth-child(n+3){text-align:right;white-space:nowrap}
+.sf-history th:first-child,.sf-history td:first-child{padding-left:0}
+.sf-history th:last-child,.sf-history td:last-child{padding-right:3px}
+.sf-note{color:#455e69;font-size:.75rem;margin-top:3px}
+.sim-log{padding:10px 16px;border-top:1px solid #d9e5e8;font-size:.83rem}
+.sim-log .toolbar{padding:8px 0;gap:8px}
+.sim-log textarea{width:100%;resize:vertical;padding:8px;border:1px solid #aebfc5;border-radius:6px;background:#f4f8f8;color:#17303b;font:12px/1.55 ui-monospace,monospace}
+.notes{font-size:.87rem;color:#455e69;margin-top:12px}
+summary{cursor:pointer;font-weight:700}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.fields label{display:grid;align-content:start;font-size:.83rem;gap:4px}
+.fields .full{grid-column:1/-1}
+.fields select,.fields input:not([type=checkbox]){width:100%;min-width:0;font:inherit;color:inherit;padding:6px;border:1px solid #acbec6;border-radius:5px;background:#fff}
+.fields input[type=range]{padding:0;border:0}
+.passenger-status{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.passenger-controls{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.passenger-controls button:disabled{opacity:.45;cursor:default}
+.passenger-controls button[aria-pressed="true"]{background:#e5f3ef;color:#005d4d;border-color:#006957}
+.passenger-controls .start{background:#006957;color:#fff;border-color:#006957}
+.reading{font-size:.82rem;color:#35535f;margin-top:8px;min-height:1.4em}
+.roof{display:grid;gap:6px;font-size:.83rem}.roof fieldset{display:flex;gap:4px 8px}.roof label{display:inline-flex;align-items:center;gap:2px}.roof legend{padding:0}
+.model-note{font-size:.8rem;color:#526774;margin:5px 0}
+.station-operation-head,.station-dialog-heading,.station-editor-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.station-operation-head h2{margin:0}
+.station-layout-status,.station-operation-state{font-size:.76rem;color:#48626d}
+.station-operation-state{font-weight:700;white-space:nowrap}
+.station-operation-state[data-state="running"]{color:#006957}
+.station-operation-actions,.traveler-commands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px}
+.station-operation-actions button,.traveler-commands button,.station-tool-button{padding:6px 8px;font-size:.82rem}
+.station-operation-actions button:disabled,.station-editor button:disabled,.traveler-commands button:disabled{opacity:.5;cursor:default}
+.station-operation-actions .start{background:#006957;color:white;border-color:#006957}
+#station-staff-pause[aria-pressed="true"]{background:#e5f3ef;border-color:#74a89a;color:#005d4d}
+.station-operation-actions:has(#station-finish[hidden]) .start{grid-column:1/-1}
+.station-operation-actions #station-stop:not([hidden]){background:#e5f3ef;border-color:#b3d5ca;color:#005d4d}
+.station-section{border-top:1px solid #e2e9ec;margin-top:11px;padding-top:10px}
+.station-section .station-operation-head{flex-wrap:wrap}
+#station-layout-open{background:#006957;border-color:#006957;color:#fff;font-weight:700;padding-inline:13px}
+#station-layout-open:hover{background:#005547;border-color:#005547}
+#settlement-dialog{width:min(470px,calc(100% - 24px));border:1px solid #aebfc5;border-radius:12px;padding:0;color:#17303b}
+#settlement-dialog::backdrop{background:#102836a8}
+.settlement-head,.settlement-form{padding:13px 16px}
+.settlement-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dbe5e8}
+.settlement-head h2{margin:0;font-size:1.12rem}
+.settlement-quote{display:grid;grid-template-columns:1fr auto;align-items:center;margin:9px 0;background:#e9f3f0;border-radius:7px;padding:7px 10px;font-variant-numeric:tabular-nums}
+.settlement-quote output{font-size:1.14rem;font-weight:700}
+#settlement-status{min-height:3em;margin:5px 0;font-size:.83rem}
+#settlement-pay{width:100%;background:#006957;color:white;border-color:#006957}
+#settlement-pay:disabled{opacity:.45}
+.station-section summary,.traveler-tools summary{font-size:.84rem}
+.station-section .fields,.traveler-tools .fields{margin-top:6px}
+.station-section-status:empty{display:none}
+.station-scenario-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end}
+.station-scenario-actions button{white-space:nowrap}
+.station-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0 0;font-size:.79rem;font-variant-numeric:tabular-nums}
+.station-counts div{background:#f1f6f6;padding:6px 8px;border-radius:5px}
+.station-counts dt{font-weight:650;color:#3f5a66}
+.station-counts dd{margin:1px 0 0;overflow-wrap:anywhere}
+.traveler-start-line{margin:8px 0 0}
+#station-traveler-controls .traveler-start-line{margin:0 0 0 auto}
+#traveler-controls button[aria-pressed="true"]{background:#e5f3ef;color:#005d4d;border-color:#006957}
+.traveler-commands button:first-child{grid-column:1/-1}
+.traveler-commands button{text-align:left}
+.traveler-commands kbd{float:right;margin-left:.35em;font:inherit;font-size:.76em;color:#4c6873}
+.traveler-tools .traveler-commands button:first-child{grid-column:auto}
+.traveler-tools .traveler-commands button:only-child{grid-column:1/-1}
+.traveler-tools label{font-size:.81rem}
+.traveler-tools .traveler-commands+.fields{margin-top:9px}
+.station-editor{width:min(1130px,calc(100% - 28px));max-width:none;padding:0;border:1px solid #9eb7bd;border-radius:14px;color:#17303b;box-shadow:0 20px 62px #0c26385c}
+.station-editor[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 28px);overflow:hidden}
+.station-editor::backdrop{background:#0c1628ad}
+.station-dialog-heading,.station-editor-footer{padding:12px 18px;flex:none}
+.station-dialog-heading{border-bottom:1px solid #dce7ea}
+.station-dialog-heading h2{font-size:1.18rem;margin:0}
+.station-editor-footer{border-top:1px solid #dce7ea;flex-wrap:wrap}
+.station-editor-footer .model-note{margin:0}
+#station-layout-apply{margin-inline-start:auto}
+.station-editor button{font-size:.84rem}
+#station-layout-apply{font-weight:700;background:#006957;border-color:#006957;color:white}
+.station-editor-content{display:grid;grid-template-columns:minmax(0,1fr) minmax(272px,29%);
+  grid-template-rows:minmax(0,1fr);flex:1 1 auto;overflow:hidden;min-height:0}
+.station-plan-wrap{margin:0;padding:14px;background:#edf3f4;min-width:0;overflow:auto}
+#station-plan{display:block;width:100%;height:auto;max-height:60dvh;border:1px solid #b2c6cd;border-radius:9px;background:#f7fafb;touch-action:none;cursor:default}
+#station-plan:focus-visible{outline:2px solid #007c69}
+#station-plan text{font:600 12px system-ui,sans-serif;user-select:none;pointer-events:none}
+#station-plan :is([data-fixture],[data-cabinet],[data-passage]){cursor:grab}
+#station-plan [data-fence-end]{cursor:col-resize}
+#station-plan [data-station-console]{cursor:ew-resize}
+#station-plan[data-placing],#station-plan[data-placing] *{cursor:crosshair!important}
+#station-plan[data-pan],#station-plan[data-pan] :is([data-fixture],[data-cabinet],[data-passage]){cursor:grab}
+#station-plan[data-selecting],#station-plan[data-selecting] *{cursor:crosshair!important}
+#station-plan[data-dragging],#station-plan[data-dragging] :is([data-fixture],[data-cabinet],[data-passage]){cursor:grabbing}
+#station-plan [data-plan-marquee]{fill:#087965;fill-opacity:.14;stroke:#087965;stroke-width:1.5;stroke-dasharray:5 3;pointer-events:none}
+#station-plan .station-plan-name{paint-order:stroke;stroke:#f7fafb;stroke-width:3.5px;stroke-linejoin:round;fill:#183743}
+#station-plan .station-plan-number{font-size:11px;font-weight:750;fill:white}
+.station-plan-tools,.station-plan-tools>div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.station-plan-tools{justify-content:space-between;margin-bottom:8px}
+.station-plan-tools label{display:flex;gap:5px;align-items:center;font-size:.80rem}
+.station-plan-tools :is(select,button){padding:5px 8px}
+.station-plan-tools button[aria-pressed="true"],.station-kind[aria-pressed="true"]{background:#dcefeb;border-color:#007b6a;color:#00594f}
+#station-plan-zoom{font-size:.78rem;min-width:3.5em;text-align:center;font-variant-numeric:tabular-nums}
+.station-plan-wrap figcaption{display:grid;gap:4px;margin-top:8px}
+.station-plan-wrap figcaption p{margin:0}
+#station-cabinet-state{min-height:2.8em}
+#station-plan [data-plan-rotate]{cursor:grab}
+#station-plan[data-dragging] [data-plan-rotate]{cursor:grabbing}
+#station-layout-editor{scrollbar-gutter:stable}
+.station-fixture-properties{padding:14px;border:0;border-left:1px solid #dce7ea;border-radius:0;min-width:0;min-height:0;background:#fbfdfd;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.station-fixture-properties h3{margin:0;font-size:.92rem}
+.station-fixture-properties .fields{margin-top:7px}
+.station-world-options{padding-bottom:12px;margin-bottom:12px;border:0;border-bottom:1px solid #dce7ea;border-radius:0;background:none}
+.station-fixture-properties details{margin-top:10px;border-top:1px solid #dce7ea;padding-top:9px;font-size:.84rem}
+.station-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.station-kind{display:flex;align-items:center;justify-content:space-between;gap:5px;text-align:left;padding:7px 8px;min-height:36px}
+.station-kind b{color:#526b78;background:#e7eef1;border-radius:6px;padding:0 5px;font-size:.75rem}
+.station-kind-wide{grid-column:1/-1}
+.station-inspector{margin-top:12px;padding-top:12px;border:0;border-top:1px solid #dce7ea;border-radius:0;background:transparent;overflow:visible}
+.station-inspector-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.station-inspector-head>div{display:flex;gap:3px}
+.station-inspector-head button{padding:3px 8px}
+.station-rotation{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+.station-fixture-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.station-fixture-actions button{padding:5px 8px}
+.station-gate-widths{list-style:none;margin:9px 0 0;padding:0;display:grid;gap:4px}
+.station-gate-widths li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;background:#ecf3f5;border-left:4px solid var(--lane-color);border-radius:4px;font-size:.80rem}
+@media(max-width:690px){
+  .station-editor-content{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;overflow:auto}
+  .station-plan-wrap{overflow:visible}
+  .station-fixture-properties{border-left:0;border-top:1px solid #dce7ea;overflow:visible}
+  #station-plan{max-height:47dvh}
+}
+#scene-action{position:absolute;z-index:6;transform:translate(-50%,-100%);white-space:nowrap;
+  max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;padding:5px 9px;font-size:.77rem;
+  color:#f7fbfc;background:#173542;border-color:#a2bec9;box-shadow:0 2px 9px #0007}
+#scene-action:hover,#scene-action:focus-visible{background:#265064}
+.stage[data-action-ready] #scene:not(:active){cursor:pointer}
+.stage:has(>.station-caught:not([hidden])) > :not(.station-caught){filter:grayscale(1)}
+.station-caught{position:absolute;inset:0;z-index:8;isolation:isolate;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;color:#e7f6ff}
+.station-caught::before{content:"";position:absolute;inset:0;z-index:-1;background:#111;animation:station-fade-in var(--caught-fade,2800ms) ease-in-out var(--caught-pause,1700ms) both}
+.station-caught strong{font-size:clamp(38px,8vw,84px);font-weight:850;letter-spacing:.09em;color:#68b8fb}
+.station-caught p{font-size:.9rem;color:#e7f6ff;text-shadow:0 1px 5px #000}
+.station-caught button{color:#102737;font-weight:700}
+.station-caught button[hidden]{display:block!important;visibility:hidden}
+.station-speech{position:absolute;z-index:5;left:50%;bottom:8%;width:max-content;max-width:min(68%,34rem);margin:0;
+  transform:translateX(-50%);color:#a6a6a6;text-align:center;font-size:clamp(.73rem,1.08vw,.96rem);font-weight:500;
+  line-height:1.48;line-break:strict;text-wrap:pretty;overflow-wrap:anywhere;paint-order:stroke fill;
+  -webkit-text-stroke:2px #060708;pointer-events:none}
+.stage:has(.traveler-media:not([hidden])) .station-speech{bottom:max(17%,6.45rem)}
+.station-speech[data-addressed="true"]{color:#fff}
+.station-speech[data-speaker="staff"] .station-speaker{color:#78a6bf}
+.station-speech[data-speaker="traveler"] .station-speaker{color:#b49b74}
+.station-speech[data-addressed="true"][data-speaker="staff"] .station-speaker{color:#8dd9ff}
+.station-speech[data-addressed="true"][data-speaker="traveler"] .station-speaker{color:#ffd18b}
+@keyframes station-fade-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.station-caught::before{animation-timing-function:steps(1,end)}}
+#flipped{white-space:nowrap}
+@media(max-width:930px){
+  .workspace{grid-template-columns:1fr}
+  .workspace>aside{position:static;height:auto}
+  .workspace>aside>.settings-content{max-height:52dvh}
+}
+@media(max-width:540px){
+  .viewer-title{gap:6px}
+  .viewer-heading{flex-wrap:wrap}
+  .viewer-heading .header-actions{gap:4px;justify-content:flex-start}
+  .header-actions button{font-size:.73rem;padding:4px 6px}
+  .sim-status{grid-template-columns:1fr;gap:8px}
+  .view-toolbar{padding:8px;gap:6px 9px}
+}
+.replay-controls{gap:8px;padding-block:8px;border-top:1px solid #dbe5e8;font-size:.86rem}
+.replay-controls button{padding:5px 9px}
+#replay-position{flex:1 1 140px;min-width:0}
+#replay-time{font-variant-numeric:tabular-nums;white-space:nowrap}
+#replay-record[aria-pressed="true"]{background:#a32230;color:white}
+#simulation-screen[data-replay] #scene-action{display:none}
+__MONITOR_CSS__
+__MOBILE_CSS__
+</style>
+<header id="viewer-heading" class="viewer-heading">
+<div class="viewer-title"><h1>EG40 シミュレータ</h1><p class="sub">磁気券・IC対応　／　QRなし</p></div>
+<div class="header-actions">
+<div id="standalone-settings" hidden>
+<select id="local-layout" aria-label="表示モード"><option value="auto">表示 自動</option><option value="mobile">モバイル</option><option value="desktop">PC</option></select>
+<button id="settings-import" type="button">設定を読み込む</button>
+<button id="settings-export" type="button">設定を保存</button>
+<input id="settings-file" type="file" accept=".json,application/json" hidden>
+<output id="settings-file-status" role="status" hidden></output>
+</div>
+<button id="monitor-open" type="button" aria-controls="gate-monitor" aria-expanded="false">監視盤</button>
+<button id="layout-open" type="button" aria-haspopup="dialog">改札口レイアウト</button>
+<label>ワールド <select id="station-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select></label>
+<button id="station-layout-open" type="button" aria-haspopup="dialog">駅の配置編集</button>
+</div>
+</header>
+<main id="workspace" class="workspace">
+<section aria-label="3Dモデル">
+<div id="simulation-screen">
+<div id="view-toolbar" class="toolbar view-toolbar">
+<label>カメラ <select id="view-mode" title="俯瞰視点ではドラッグで回転し、WASDでカメラを移動。旅客は矢印キーで移動。"><option value="follow">三人称</option><option value="first">一人称</option><option value="fixed">俯瞰視点</option></select></label>
+<details id="view-presets"><summary>視点プリセット</summary><div class="view-options">
+<button id="orbit">斜め</button><button id="concourse-view">改札正面・目線の高さ</button><button id="front">改札外から</button><button id="flipped">改札内から</button><button id="overhead">上から</button>
+</div></details>
+<details><summary>センサ表示</summary><div class="view-options">
+<label><input id="sensor-positions" type="checkbox" checked>位置マーカ（色付き）</label>
+<label><input id="sensor-beams" type="checkbox" checked>センサの光線</label>
+<fieldset id="sensor-beam-types" aria-label="表示する光線の種類">
+<label><input id="through" type="checkbox" checked><span class="dot" style="--beam:#008873"></span>透過形</label>
+<label><input id="reflective" type="checkbox" checked><span class="dot" style="--beam:#ca7017"></span>反射形</label>
+</fieldset>
+</div></details>
+<div class="view-actions">
+<button id="monitor-open-fullscreen" type="button" aria-controls="gate-monitor" aria-expanded="false" hidden>監視盤</button>
+<button id="fullscreen-toggle" type="button" aria-pressed="false">全画面表示</button>
+</div>
+</div>
+<div class="stage">
+<div id="station-monitor-surface" class="station-monitor-surface" aria-hidden="true" inert hidden></div>
+<canvas id="scene" tabindex="0" aria-label="EG40の対向筐体。ドラッグまたは矢印キーで回転。"></canvas>
+<button type="button" id="scene-action" hidden></button>
+<p class="station-speech" id="station-speech" role="status" hidden></p>
+<div class="station-caught" id="station-caught" role="group" aria-labelledby="station-caught-title" hidden>
+<strong id="station-caught-title">BUSTED</strong>
+<p>駅員に呼び止められました</p>
+<button type="button" id="station-respawn" hidden>シミュレーションに戻る</button>
+</div>
+
+
+
+<p id="error" hidden>このブラウザでは3D描画を開始できませんでした。WebGLが有効なブラウザで開いてください。</p>
+<section id="traveler-media" class="traveler-media" aria-label="旅客の手持ち" hidden>
+<div class="traveler-media-group">
+<div class="traveler-media-head"><h3>ICカード</h3><output id="traveler-media-card" aria-live="polite"></output></div>
+<div class="traveler-media-items">
+<button id="carry-card-A" class="media-ic" type="button" aria-pressed="false"><strong>A</strong><small id="carry-balance-A"></small></button>
+<button id="carry-card-B" class="media-ic" type="button" aria-pressed="false"><strong>B</strong><small id="carry-balance-B"></small></button>
+<button id="carry-card-C" class="media-ic" type="button" aria-pressed="false"><strong>C</strong><small id="carry-balance-C"></small></button>
+</div></div>
+<div class="traveler-media-group">
+<div class="traveler-media-head"><h3>きっぷ</h3><div class="traveler-media-meta"><output id="traveler-media-count" aria-live="polite"></output>
+<output id="traveler-station-zone" title="現在いる区域" hidden></output></div></div>
+<div id="traveler-media-tickets" class="traveler-media-items"></div>
+</div>
+</section>
+</div>
+__MOBILE_HTML__
+<div id="replay-toolbar" class="toolbar replay-controls" aria-label="3D録画とリプレイ">
+<button id="replay-record" type="button" aria-pressed="false">3D録画</button>
+<button id="replay-open" type="button" disabled>リプレイ</button>
+<button id="replay-play" type="button" hidden>再生</button>
+<input id="replay-position" type="range" min="0" max="0" step="0.001" value="0" aria-label="再生位置（秒）" hidden>
+<label id="replay-rate-label" hidden>速度 <select id="replay-rate"><option value="0.25">0.25倍</option><option value="0.5">0.5倍</option><option value="1" selected>等速</option><option value="2">2倍</option></select></label>
+<output id="replay-time" hidden></output>
+<span id="replay-status" role="status"></span>
+</div>
+<p id="passenger-status" class="passenger-status" aria-live="polite"></p>
+__MONITOR_HTML__
+</div>
+<div id="simulation-inspector" class="simulation-inspector">
+<div class="inspector-tabs" role="tablist" aria-label="シミュレーションの詳細">
+<button id="inspector-status" type="button" role="tab" aria-selected="true" aria-controls="sim-status-panel">運転状況</button>
+<button id="inspector-detection" type="button" role="tab" aria-selected="false" aria-controls="detection-monitor" tabindex="-1">人間検知</button>
+<button id="inspector-log" type="button" role="tab" aria-selected="false" aria-controls="simulation-log-panel" tabindex="-1">動作ログ <span id="simulation-log-count"></span></button>
+</div>
+<div class="inspector-panels" id="inspector-panels">
+<details id="sim-status-panel" class="simulation-details" open>
+<summary>運転状況</summary>
+<div class="sim-status">
+<div>
+<h2 id="gate-status-heading">改札機の状態</h2>
+<p id="gate-error" role="status"></p>
+<p id="flap-interlock" role="status"></p>
+<div class="gate-credit">
+<p id="fare-status" aria-live="polite"></p>
+<p id="fare-credit-detail" hidden></p>
+<ol id="fare-credit-list" aria-label="正券クレジットの受付順" hidden></ol>
+</div>
+</div>
+<div>
+<h2>旅客の所持媒体</h2>
+<h3>ICカード</h3>
+<p id="card-state" aria-live="polite"></p>
+<div id="magnetic-wallet" hidden>
+<h3>所持切符</h3>
+<p id="magnetic-possession" role="status"></p>
+<p id="magnetic-record"></p>
+</div>
+<details>
+<summary id="sf-heading">ICカードのSF履歴</summary>
+<div id="sf-scroll" class="sf-scroll" tabindex="0" role="region" aria-labelledby="sf-heading">
+<table class="sf-history" aria-labelledby="sf-heading">
+<thead><tr><th scope="col">日時</th><th scope="col">処理</th><th scope="col">SF増減</th><th scope="col">残額</th></tr></thead>
+<tbody id="card-log"></tbody>
+</table>
+</div>
+<p id="sf-fare-note" class="sf-note">試験用の金額。出場時に大人200円・小児100円を引き落とし。</p>
+</details>
+</div>
+</div>
+</details>
+<details id="detection-monitor" class="detection-monitor">
+<summary>人間検知モニタ</summary>
+<div class="detection-controls">
+<label>表示通路 <select id="detection-lane"></select></label>
+<label><input id="detection-show-signals" type="checkbox" checked>センサの検知状態</label>
+<label><input id="detection-show-tracks" type="checkbox" checked>認識範囲と旅客判定</label>
+</div>
+<div id="detection-legend" class="detection-legend"><span>○ 受光</span><span>● 遮光</span><span>◇ 身長未検知</span><span>◆ 身長検知</span><span>破線 計測対象外</span></div>
+<div id="detection-plot" class="detection-plot" tabindex="0" role="region" aria-label="透過型センサ・身長測定センサと旅客認識範囲"></div>
+<p id="detection-status"></p>
+<p id="detection-last-verdict"></p>
+<p id="detection-signals"></p>
+<p id="detection-height-signals"></p>
+<details id="tracking-details" class="tracking-details">
+<summary>人物追跡（センサ信号）</summary>
+<p id="passenger-height-status" class="reading"></p>
+<p id="passage-sensors" class="reading"></p>
+<pre id="tracking-table">追跡中の旅客はいません。</pre>
+<p class="notes">Pはセンサ配置から作成した位置状態です。機種固有の組み合わせは推定です。</p>
+</details>
+</details>
+<details id="simulation-log-panel" class="sim-log">
+<summary>動作ログ</summary>
+<div class="toolbar">
+<button id="simulation-log-copy" type="button">JSONをコピー</button>
+<button id="simulation-log-save" type="button">JSONを保存</button>
+<button id="simulation-log-clear" type="button">ログをクリア</button>
+<span id="simulation-log-note">画面に120件、JSONに直近1,000件を保存</span>
+</div>
+<p id="simulation-log-copy-status" role="status"></p>
+<textarea id="simulation-log-copy-text" rows="4" readonly hidden aria-label="コピー用のログJSON"></textarea>
+<textarea id="simulation-log-text" rows="9" readonly aria-label="動作ログ（新しい順）"></textarea>
+</details>
+</div>
+</div>
+</section>
+<aside aria-label="シミュレーション操作">
+<div class="settings-head">
+<div class="fields">
+<label>対象通路 <select id="layout-active"><option value="0">1号機</option><option value="1">2号機</option><option value="2" selected>3号機</option></select></label>
+<label>運転方向 <select id="lane-status"><option value="both">入出場</option></select></label>
+<label id="station-gate-type-field" class="full">改札の種類 <select id="station-gate-type"><option value="direct">通常改札</option><option id="gate-type-transfer-option" value="transfer">乗換改札（JR線⇔他社線）</option></select></label>
+</div>
+<p class="model-note" id="lane-message" role="status"></p>
+<p class="model-note" id="lane-help"></p>
+<details><summary>通路の構成</summary><div class="fields"><label class="full">通路の種類 <select id="lane-machine"><option value="dual">入出場兼用</option><option value="entry">入場専用</option><option value="exit">出場専用</option></select></label></div></details>
+</div>
+<div id="inspection-banner" class="inspection-banner" hidden>
+<strong>手動点検中</strong><button id="return-operation" type="button">通常運転に戻す</button>
+</div>
+<nav class="settings-nav" aria-label="操作メニュー">
+<button id="settings-run" type="button" aria-pressed="true" aria-controls="settings-panel-run">通過テスト</button>
+<button id="settings-card" type="button" aria-pressed="false" aria-controls="settings-panel-card">きっぷ・IC</button>
+<button id="settings-audio" type="button" aria-pressed="false" aria-controls="settings-panel-audio">音声</button>
+<button id="settings-sensor" type="button" aria-pressed="false" aria-controls="settings-panel-sensor">センサ</button>
+<button id="settings-inspect" type="button" aria-pressed="false" aria-controls="settings-panel-inspect">手動点検</button>
+<button id="settings-station" type="button" aria-pressed="false" aria-controls="settings-panel-station">駅運用</button>
+</nav>
+<div id="settings-panel-station" class="settings-content" hidden>
+<div class="station-operation-head"><h2>駅運用</h2><span id="station-operation-state" class="station-operation-state">停止中</span></div>
+<div class="station-operation-actions"><button id="station-start" type="button" class="start">駅運用を開始</button><button id="station-stop" type="button" disabled hidden>流入を停止</button><button id="station-finish" type="button" disabled hidden>運用を終了</button></div>
+<p class="model-note station-section-status" id="station-status" role="status"></p>
+<details><summary>流入設定</summary>
+<div class="fields">
+<label class="full">曜日・時間帯 <select id="station-clock"><option value="custom">手動で人数・割合を指定</option><option value="now">現在の日時（日本時間）</option><option value="specified">曜日と時刻を指定</option></select></label>
+<label id="station-day-field" hidden>曜日 <select id="station-day"><option value="1">月曜日</option><option value="2">火曜日</option><option value="3">水曜日</option><option value="4">木曜日</option><option value="5">金曜日</option><option value="6">土曜日</option><option value="0">日曜日</option></select></label>
+<label id="station-time-field" hidden>時刻 <input type="time" id="station-clock-time" value="08:00"></label>
+</div>
+<p class="model-note" id="station-profile"></p>
+<div class="fields">
+<label><span id="station-entry-rate-label">入場（人／分）</span> <input id="station-entry-rate" type="number" min="0" max="120" step="1" value="18"></label>
+<label><span id="station-exit-rate-label">出場（人／分）</span> <input id="station-exit-rate" type="number" min="0" max="120" step="1" value="12"></label>
+<label>磁気券の割合（%） <input id="station-ticket-rate" type="number" min="0" max="100" step="0.1" value="6"></label>
+<label><span id="station-ic-share-label">ICのうち定期券（%）</span> <input id="station-pass-rate" type="number" min="0" max="100" step="1" value="52"></label>
+<label>読取・券のエラー（%） <input id="station-error-rate" type="number" min="0" max="100" step="0.1" value="1.8"></label>
+<label class="full"><span><input id="station-wave-enabled" type="checkbox"> 電車到着に合わせて出場客が流入</span></label>
+<label>到着間隔（秒） <input id="station-wave-interval" type="number" min="15" max="900" step="1" value="120"></label>
+<label>1回の出場旅客数 <input id="station-wave-count" type="number" min="1" max="120" step="1" value="28"></label>
+<button id="station-wave-now" class="station-tool-button" type="button" disabled>出場の波を今発生</button>
+</div>
+</details>
+<div class="station-section">
+<div class="station-operation-head"><h2>旅客操作</h2><button id="station-traveler-link" class="station-tool-button" type="button">旅客の設定</button></div>
+<div id="station-traveler-controls"></div>
+<p class="model-note station-section-status" id="station-player-hint" hidden>矢印キーで旅客を移動、Shiftでダッシュ</p>
+</div>
+<details><summary>団体客</summary>
+<div class="fields">
+<label>種類 <select id="station-group-type"><option value="school">修学旅行</option><option value="sightseeing">観光ツアー</option><option value="preschool">園児の遠足</option><option value="sports">スポーツ遠征</option></select></label>
+<label>進行方向 <select id="station-group-side"><option value="tx">入場</option><option value="rx">出場</option><option value="either">入場・出場を抽選</option></select></label>
+<label>手動発生の参加者数 <input id="station-group-count" type="number" min="1" max="500" step="1" value="24" required></label>
+<label>手動発生の引率・案内役 <input id="station-group-leaders" type="number" min="0" max="50" step="1" value="2" required></label>
+<button id="station-group-now" class="station-tool-button" type="button">指定人数で呼ぶ</button>
+<button id="station-group-random" class="station-tool-button" type="button">ランダムな人数で呼ぶ</button>
+<label class="full"><span><input id="station-group-enabled" type="checkbox" checked> 運用中に団体客をまれに自動発生させる</span></label>
+</div><p class="model-note" id="station-group-status" role="status"></p>
+</details>
+<details><summary>駅の音</summary>
+<div class="fields">
+<label>音源 <input id="station-audio-file" type="file" multiple accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac"></label>
+<button type="button" class="station-tool-button" id="station-audio-add">音源を追加</button>
+</div>
+<div id="station-audio-list" class="fields"></div>
+<p class="model-note" id="station-audio-status" role="status"></p>
+</details>
+<details><summary>場面を試す</summary>
+<div class="fields station-scenario-actions">
+<label>場面<select id="station-scenario" aria-label="再現する場面"><option value="hesitate">読取エラーで立ち止まる</option><option value="retap">処理未了で同じ改札に再タッチ</option><option value="retry">別の改札でICを再タッチ</option><option value="meet">入場客と出場客が鉢合わせ</option><option value="merge">後ろから列に割り込む</option><option value="stroller">ベビーカーと荷物のある旅客</option><option value="family">幼児を連れた親子</option><option value="four-tickets" id="station-four-scenario" hidden>きっぷ4枚を入れて取出口で待つ</option><option value="local-only" id="station-local-only-scenario" hidden>在来線のきっぷだけを入れる</option><option value="run">小走りでICをタッチ</option><option value="push">読取エラー後も進む旅客</option><option value="ex" id="station-ex-scenario" hidden>EXご利用票を受け取る</option><option value="ex-forgotten" id="station-ex-forgotten-scenario" hidden>EXご利用票を取り忘れる</option><option value="wheelchair">車椅子の旅客と介助者</option><option value="staffed">有人改札で案内を受けて通過</option><option value="staffed-return">有人改札で案内を受けて引き返す</option><option value="settle">乗り越しを精算して出場</option><optgroup label="駅員の応対"><option value="staff-ticket">きっぷを受け取り、説明して返す</option><option value="staff-release">きっぷを預かり、リセットして案内</option><option value="staff-wayfinding">行き先を聞かれ、指差しで案内</option><option value="staff-forgotten">取り忘れたきっぷを駅員が追いかけて渡す</option><option value="staff-policy-cross">駅の方針に沿って駅員が反対側へ移動</option><option value="staff-cross">リセットして駅員が反対側へ移動</option><option value="staff-alarm">突破警報を駅員がリセット</option></optgroup><option value="stunt">手前から斜め横に傾いて無札で進む</option><option value="arch-back">上体を後ろに反らせて無札で進む</option><option value="force-pass">強行通過する旅客</option><optgroup label="きっぷ・ICのエラー"><option value="error-ic-balance">ICの残高不足</option><option value="error-ic-wrong-record">ICの入出場記録エラー</option><option value="error-ic-multiple-cards">ICカードの重なり</option><option value="error-paper-blank">白紙券の投入</option><option value="error-paper-unsupported">取り扱いできないきっぷ</option><option value="error-paper-wrong-record">磁気券の入出場記録エラー</option></optgroup></select></label>
+<button id="station-add-scenario" class="station-tool-button" type="button">追加</button>
+</div>
+<p id="station-scenario-status" class="model-note station-section-status" role="status"></p>
+</details>
+<details><summary>通過・待ち人数</summary><dl class="station-counts" id="station-counts">
+<div><dt>通過</dt><dd id="station-passed"></dd></div>
+<div><dt>待ち</dt><dd id="station-waiting"></dd></div>
+<div><dt>自動流入の券種</dt><dd id="station-media-counts"></dd></div>
+<div><dt>読取・引き返し</dt><dd id="station-retries"></dd></div>
+<div><dt>窓口</dt><dd id="station-assistance"></dd></div>
+<div id="station-ex-totals" hidden><dt>EXご利用票</dt><dd id="station-slips"></dd></div>
+</dl></details>
+<div class="station-section station-operation-head"><h2>駅の設備</h2></div>
+<p id="station-equipment-summary" class="model-note station-section-status"></p>
+<div class="station-equipment-actions"><button id="station-staff-pause" class="station-tool-button" type="button" aria-pressed="false">駅員の動作を一時停止</button></div>
+<div class="fields"><label>駅員の制服 <select id="station-staff-uniform"><option value="jacket">ジャケット</option><option value="summer">夏服</option></select></label></div>
+<details><summary>駅の方針</summary>
+<div class="fields"><label class="full">駅員のリセットボタン操作
+<select id="station-reset-policy"><option value="allowed">許可する</option><option value="prohibited">使用しない</option></select>
+</label>
+<label class="full">駅員の改札内外の移動
+<select id="station-crossing-policy"><option value="auto">経路を自動で選ぶ</option><option value="door">柵の扉のみ使う</option><option value="push">自動改札のフラップを押して通る</option><option value="reset">自動改札をリセットして通る</option><option value="stay">持ち場側で対応する</option></select>
+</label></div>
+</details>
+</div>
+<div id="settings-panel-run" class="settings-content">
+<h2>旅客の設定</h2>
+<div class="fields">
+<label>出発側 <select id="passenger-entry"><option value="tx" id="passenger-entry-tx">入場側（改札外）</option><option value="rx" id="passenger-entry-rx">出場側（改札内）</option></select></label>
+<label>身長（cm） <input id="passenger-height" type="number" min="60" max="230" step="1" value="148"></label>
+<label>券種 <select id="passenger-fare"><option value="adult">大人</option><option value="child">小児</option></select></label>
+<label>上半身の姿勢 <select id="passenger-posture"><option value="upright">直立（V）</option><option value="bow-right">右斜め前に傾く（Z）</option><option value="bow-left">左斜め前に傾く（C）</option><option value="arch-back">上半身を反らす（X）</option></select></label>
+<label>上着 <select id="passenger-clothing"><option value="shirt">水色の綿シャツ</option><option value="tee">白い綿Tシャツ</option><option value="leather">黒の革ジャン</option><option value="denim">デニムジャケット</option><option value="hoodie">裏毛パーカー</option><option value="wool">ウールセーター</option><option value="nylon">ナイロンのウィンドブレーカー</option></select><span class="model-note">試験モデルの反射特性は仮の値</span></label>
+</div>
+<div id="test-traveler-controls"><div id="traveler-controls">
+<div class="passenger-controls traveler-start-line">
+<button id="passenger-start" class="start station-tool-button" type="button">旅客を操作</button>
+</div>
+<div id="traveler-actions" hidden>
+<div class="traveler-commands">
+<button id="passenger-tap" type="button" aria-keyshortcuts="E" disabled>ICをタッチ（長押し）<kbd>E</kbd></button>
+<button id="magnetic-insert" type="button" aria-keyshortcuts="F">きっぷを入れる<kbd>F</kbd></button>
+<button id="magnetic-take" type="button" aria-keyshortcuts="T">きっぷを取る<kbd>T</kbd></button>
+</div>
+<details class="traveler-tools"><summary>持ち物の動作・ダッシュ</summary>
+<div class="traveler-commands">
+<button id="passenger-wallet" type="button" aria-pressed="false" title="手が届く位置に来たら、体の向きに合わせて財布を窓に添えます"><span id="passenger-wallet-label">財布を窓に沿わせる</span><kbd>G</kbd></button>
+<button id="passenger-wallet-points" type="button" aria-pressed="false" title="センサ間の境界を越えると、財布を次の点へ移します">財布をセンサに吸着<kbd>H</kbd></button>
+<button id="passenger-bag" type="button" aria-pressed="false" hidden>鞄を掲げる</button>
+<button id="passenger-dash" type="button" aria-pressed="false" hidden>ダッシュ</button>
+</div></details>
+
+<details class="traveler-tools" id="traveler-test-tools"><summary>通過テストの操作</summary>
+<div class="traveler-commands">
+<button id="passenger-next" type="button" disabled>次の旅客<kbd>N</kbd></button>
+<button id="passenger-reset" type="button" disabled>やり直す<kbd>R</kbd></button>
+</div>
+<div class="fields"><label>後続との間隔（cm） <input id="follower-gap" type="number" min="0" max="150" step="1" value="15"></label></div>
+<div class="traveler-commands"><button id="passenger-follow" type="button">後続旅客を追加</button></div>
+</details>
+</div>
+</div></div>
+
+<details><summary>キー操作</summary>
+<p class="model-note">旅客は矢印キーで移動し、Shiftでダッシュ。WASDは俯瞰視点でカメラ、三人称・一人称で旅客を移動します。Z・Cで右・左斜めに傾き、Xで上半身を反らす、Vで直立。Gで財布を窓に沿わせ、Hで窓に沿わせながら身長測定センサの位置に吸着させる。E長押しでICタッチ、Fできっぷを投入、Tで受け取り。Nで次の旅客へ。</p>
+</details>
+</div>
+<div id="settings-panel-card" class="settings-content" hidden>
+<div class="media-settings-grid">
+<section aria-labelledby="ticket-settings-heading">
+<h2 id="ticket-settings-heading">きっぷを発行</h2>
+<div class="fields">
+<label>発行する磁気券 <select id="magnetic-kind"><option value="single">普通乗車券</option><option value="pass">磁気定期券</option><option id="local-transfer-ticket" value="local-transfer" hidden>連絡乗車券（JR線⇔他社線）</option><option value="admission">入場券</option><option value="invalid">無効券</option><option id="test-blank-ticket" value="blank">白紙券</option><option value="short">乗り越しのきっぷ</option><option value="unsupported">他社きっぷ</option><option value="receipt">マルスの領収書</option><option value="jam">搬送詰まりを再現</option><option value="none">なし</option></select></label>
+<label>発行するきっぷの入場記録 <select id="magnetic-entry-record"><option value="auto">出発側に合わせる</option><option value="none">なし</option><option value="entered">あり</option></select></label>
+<label id="magnetic-shortfall-field" hidden>乗り越し不足額（試験用・円） <input id="magnetic-shortfall" type="number" min="10" max="20000" step="10" value="300"></label>
+<label class="full">投入する面 <select id="magnetic-face"><option value="front">表向き</option><option value="back">裏向き</option></select></label>
+</div>
+<div class="traveler-commands">
+<button id="magnetic-add" type="button" title="選んだきっぷを操作中の旅客に追加">きっぷを追加</button>
+<button id="magnetic-regenerate" type="button">きっぷを再発行</button>
+</div>
+<p class="model-note">発行内容は旅客操作の開始時にも使われます。</p>
+</section>
+<section aria-labelledby="card-settings-heading">
+<h2 id="card-settings-heading">ICカード</h2>
+<div class="fields">
+<label>カードID <select id="card-id"><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></label>
+<label>選択中のカードの残高モード <select id="card-balance-mode"><option value="normal">通常のSF残高</option><option value="infinite">残高無限</option><option value="free">SF残高不要（運賃0円）</option></select></label>
+<label>金額（円） <input id="card-amount" type="number" min="0" max="20000" step="1" value="1000"></label>
+<label id="local-card-entry-field" class="full" hidden>カードの入場記録 <select id="local-card-entry"><option value="">なし</option><option value="tx">JR線</option><option value="rx">他社線</option></select></label>
+<div class="fields full" id="shinkansen-card-settings" hidden>
+<label class="full">カードの新幹線利用条件 <select id="shinkansen-card-product"></select></label>
+<label>出場精算額（試験用・大人） <input id="shinkansen-test-fare" type="number" min="0" max="20000" step="1" value="1700"></label>
+<label><span><input id="card-conventional-entry" type="checkbox"> 在来線の入場記録あり</span></label>
+</div>
+</div>
+<div class="passenger-controls"><button id="charge-card">チャージ</button><button id="set-card-balance">残高を指定</button></div>
+<p class="model-note">カードIDごとに保存。残高無限は運賃を履歴に記録し、SF残高不要は運賃0円で記録します。</p>
+<p class="model-note" id="card-settings-status" role="status"></p>
+<div class="passenger-controls"><button id="reset-cards">試験カードを初期化</button></div>
+<details><summary>試験用のタッチ結果</summary>
+<div class="fields">
+<label class="full">タッチ音 <select id="card-response"><option value="sf">通常（ピピッ）</option><option value="pass">定期区間内（ピッ）</option><option value="low">残額注意（ピピピッ）</option><option value="declined">利用不可（ピー）</option></select></label>
+</div>
+</details>
+</section></div></div>
+<div id="settings-panel-audio" class="settings-content" hidden><h2>音声</h2><div class="fields">
+<label>共通のタッチ音の周波数（Hz） <input id="beep-frequency" type="number" min="300" max="4500" step="0.1" value="2998.1"></label>
+<label><span id="lane-frequency-label">この号機のタッチ音の周波数（Hz）</span> <input id="lane-frequency" type="number" min="300" max="4500" step="0.1" placeholder="共通の値"></label>
+</div>
+<p class="model-note">号機の欄を空にすると共通の周波数を使います。処理未了は短い5連音です。</p>
+<div class="fields">
+<label>改札機の共通音量（%） <input id="gate-volume" type="number" min="0" max="100" value="100"></label>
+<label><span id="lane-volume-label">この号機の音量（%）</span> <input id="lane-volume" type="number" min="0" max="100" placeholder="共通の値"></label>
+<label>監視盤の音量（%） <input id="monitor-volume" type="number" min="0" max="100" value="100"></label>
+</div>
+<fieldset id="ticket-voice-settings" hidden><legend>きっぷ取出し案内</legend><div class="fields" id="ticket-voice-fields"></div></fieldset>
+<label><input id="beep-enabled" type="checkbox" checked> タッチ音・チャイム音・警報音を鳴らす</label>
+<p class="model-note" id="beep-status" role="status"></p>
+</div>
+<div id="settings-panel-sensor" class="settings-content" hidden><h2>センサの状態と調整</h2><details open>
+<summary>透過形センサ</summary>
+<p class="model-note" id="through-direction"></p>
+<p class="reading" id="through-result"></p>
+</details><details open>
+<summary>反射形センサ</summary>
+<div class="fields"><label class="full">有償判定 <select id="height-rule"><option value="and">両側検知（AND）</option><option value="or">片側でも検知（OR）</option></select></label>
+<label class="full">光学モデル <select id="reflect-model"><option value="legacy">標準（従来の近似）</option><option value="limited">限定反射（試験モデル）</option><option value="triangulation">距離設定・2分割受光（試験モデル）</option></select></label>
+<label id="reflect-axes-field" hidden>光軸構成 <select id="reflect-axes"><option value="model">機種別の仮設定</option><option value="single">全点を単光軸で比較</option></select></label>
+<label class="full">設定対象 <select id="beam-choice"></select></label>
+<label>受光しきい値（%） <input id="threshold" type="number" min="1" max="99" step="1" value="25"></label>
+<label>投光の上下角（°） <input id="pitch" type="number" min="-20" max="70" step=".5" value="37"></label>
+<label class="full">投光の水平角（°） <input id="yaw" type="number" min="-25" max="25" step=".5" value="0"></label>
+<label id="reflect-min-field">近距離の不感距離（%） <input id="reflect-min" type="number" min="0" max="30" step="1" value="10"></label>
+<label id="reflect-max-field">最大検知距離（%） <input id="reflect-max" type="number" min="1" max="60" step="1" value="40"></label>
+<label id="reflect-split-field" hidden>遠側との切替位置（筐体長の%） <input id="reflect-split" type="number" min="1" max="60" step="1" value="40"></label>
+</div>
+<p class="model-note" id="reflect-model-note">反射光がしきい値以上で検知。距離は筐体全長に対する割合。薄い橙色が不感範囲。</p>
+<p class="reading" id="reflect-result"></p>
+</details><details open>
+<summary>テスト物体</summary>
+<div class="fields">
+<label class="full"><span><input id="object-on" type="checkbox"> 物体を置く</span></label>
+<label class="full">長手位置（%） <input id="object-x" type="range" min="-50" max="50" value="0"></label>
+<label class="full">横位置（%） <input id="object-z" type="range" min="-17" max="17" value="0"></label>
+<label>高さ（%） <input id="object-height" type="number" min="5" max="85" value="72"></label>
+<label>透過形での透過率（%） <input id="object-transmission" type="number" min="0" max="100" value="0"></label>
+<label>反射形での反射率（%） <input id="object-reflectance" type="number" min="0" max="100" value="65"></label>
+<label id="object-gloss-field" hidden>鏡面反射の割合（%） <input id="object-gloss" type="number" min="0" max="100" value="0"></label>
+<label id="object-rotation-field" hidden>物体の水平角（°） <input id="object-rotation" type="number" min="-90" max="90" value="0"></label>
+<label id="object-tilt-field" hidden>物体の傾き（°） <input id="object-tilt" type="number" min="-75" max="75" value="0"></label>
+</div>
+</details></div>
+<div id="settings-panel-inspect" class="settings-content" hidden>
+<h2>改札機の手動点検</h2>
+<label>動作モード <select id="operation-mode"><option value="operate">通常運転</option><option value="inspect">手動点検</option></select></label>
+<p class="settings-hint">手動点検に切り替えると、進行中の旅客操作は終了します。</p>
+<details open>
+<summary>フラップ</summary>
+<div class="fields">
+<label>入場側（改札外） <select id="flap-tx-end"><option value="open">開</option><option value="closed">閉</option></select></label>
+<label>出場側（改札内） <select id="flap-rx-end"><option value="open">開</option><option value="closed">閉</option></select></label>
+</div>
+</details><details open>
+<summary>窓内LED・上部ランプ</summary>
+<div class="fields">
+<label>右側筐体 窓内LED <select id="tx-window"><option value="off">消灯</option><option value="red">赤</option><option value="blue">青</option><option value="both">赤＋青（紫）</option></select></label>
+<label>左側筐体 窓内LED <select id="rx-window"><option value="off">消灯</option><option value="red">赤</option><option value="blue">青</option><option value="both">赤＋青（紫）</option></select></label>
+<div class="full roof" id="roof-lamps"></div>
+</div>
+</details><details open>
+<summary>通路案内LED・IC表示</summary>
+<div class="fields">
+<label>右側筐体 案内LED <select id="tx-led"><option value="arrow">緑の矢印</option><option value="stop">進入禁止（赤丸・白横棒）</option><option value="off">消灯</option></select></label>
+<label>左側筐体 案内LED <select id="rx-led"><option value="arrow">緑の矢印</option><option value="stop">進入禁止（赤丸・白横棒）</option><option value="off">消灯</option></select></label>
+<label>右側筐体 IC <select id="tx-ic"><option value="blue">青</option><option value="red">赤</option><option value="off">消灯</option></select></label>
+<label>左側筐体 IC <select id="rx-ic"><option value="blue">青</option><option value="red">赤</option><option value="off">消灯</option></select></label>
+</div>
+</details>
+<details open><summary>投入口シャッタ・旅客モニタ</summary><div class="fields" id="inspection-media"></div></details>
+</div>
+</aside>
+</main>
+<dialog id="settlement-dialog" aria-labelledby="settlement-title">
+<div class="settlement-head"><h2 id="settlement-title">精算機</h2><button id="settlement-close" type="button" class="station-tool-button">閉じる</button></div>
+<div class="settlement-form">
+<div class="fields"><label class="full">精算する券・カード <select id="settlement-medium"></select></label>
+<label>投入する現金（円） <input id="settlement-cash" type="number" min="0" max="20000" step="1" value="0"></label></div>
+<div class="settlement-quote"><span>お支払い額</span><output id="settlement-due">—</output></div>
+<button id="settlement-pay" type="button">支払う</button>
+<p id="settlement-status" role="status"></p>
+</div></dialog>
+<dialog id="station-layout-editor" class="station-editor" aria-labelledby="station-layout-title">
+<header class="station-dialog-heading"><h2 id="station-layout-title">駅の配置編集</h2><button id="station-layout-close" type="button">閉じる</button></header>
+<div class="station-editor-content">
+<figure class="station-plan-wrap">
+<div class="station-plan-tools">
+<div>
+<label>スナップ<select id="station-snap"><option value=".10">10 cm</option><option value=".05">5 cm</option><option value=".25">25 cm</option><option value=".50">50 cm</option><option value="0">なし</option></select></label>
+<button id="station-plan-pan" type="button" aria-pressed="false">図を移動</button>
+<button id="station-plan-select" type="button" aria-pressed="false">範囲選択</button>
+<button id="station-plan-subtract" type="button" aria-pressed="false">範囲で解除</button>
+</div>
+<div>
+<button id="station-plan-zoom-out" type="button" aria-label="縮小">−</button>
+<output id="station-plan-zoom">100%</output>
+<button id="station-plan-zoom-in" type="button" aria-label="拡大">＋</button>
+<button id="station-plan-fit" type="button">全体表示</button>
+</div>
+</div>
+<svg id="station-plan" viewBox="0 0 640 440" tabindex="0" aria-label="駅の平面図" aria-describedby="station-plan-help"></svg>
+<figcaption>
+<p id="station-plan-help" class="model-note">空白をドラッグするか WASD で地図を移動。Shift＋ドラッグで範囲選択。「範囲で解除」で一部を外し、Escで全解除。階段などは近づけると縁がそろいます。</p>
+<p id="station-cabinet-state" class="model-note" role="status"></p>
+</figcaption>
+</figure>
+<aside class="station-fixture-properties" tabindex="0" aria-label="配置対象と設備の設定">
+<section class="station-world-options" aria-labelledby="station-world-heading">
+<h3 id="station-world-heading">ワールドの広さ</h3>
+<div class="fields">
+<label>奥行き（片側・m） <input id="station-world-depth" type="number" min="3" max="60" step="any" placeholder="自動"></label>
+<label>横の余白（片側・m） <input id="station-world-margin" type="number" min="1" max="45" step="any" placeholder="自動"></label>
+</div>
+</section>
+<h3>配置対象</h3>
+<div class="station-kinds" aria-label="配置対象">
+<button class="station-kind station-kind-wide" id="station-kind-gates" type="button" aria-pressed="false">改札機</button>
+<button class="station-kind" id="station-kind-board" type="button" aria-pressed="false">監視盤<b id="station-count-board"></b></button>
+<button class="station-kind" id="station-kind-settlement" type="button" aria-pressed="false"><span id="station-settlement-kind-label">精算機</span><b id="station-count-settlement"></b></button>
+<button class="station-kind" id="station-kind-counter" type="button" aria-pressed="false">カウンタ<b id="station-count-counter"></b></button>
+<button class="station-kind" id="station-kind-guard" type="button" aria-pressed="false">立ち<b id="station-count-guard"></b></button>
+<button class="station-kind" id="station-kind-attendant" type="button" aria-pressed="false">出し<b id="station-count-attendant"></b></button>
+<button class="station-kind" id="station-kind-fence" type="button" aria-pressed="false">柵<b id="station-count-fence"></b></button>
+<button class="station-kind" id="station-kind-fenceDoor" type="button" aria-pressed="false">柵の扉<b id="station-count-fenceDoor"></b></button>
+<button class="station-kind" id="station-kind-entrance" type="button" aria-pressed="false">出入口<b id="station-count-entrance"></b></button>
+<button class="station-kind" id="station-kind-stairs" type="button" aria-pressed="false">階段<b id="station-count-stairs"></b></button>
+<button class="station-kind" id="station-kind-escalator" type="button" aria-pressed="false">エスカレーター<b id="station-count-escalator"></b></button>
+<button class="station-kind" id="station-kind-elevator" type="button" aria-pressed="false">エレベーター<b id="station-count-elevator"></b></button>
+</div>
+<section class="station-inspector" id="station-group-inspector" hidden><h3 id="station-group-count"></h3></section>
+<section class="station-inspector" id="station-gate-inspector" hidden>
+<div class="station-inspector-head">
+<h3 id="station-gate-selection">改札機</h3>
+<div><button id="station-set-prev" type="button" aria-label="左のセットを選択">‹</button><button id="station-set-next" type="button" aria-label="右のセットを選択">›</button></div>
+</div>
+<ul class="station-gate-widths" id="station-gate-widths"></ul>
+<div class="fields">
+<label>左右位置（m）<input id="station-set-position" type="number" step="any"></label>
+<label>前後位置（m）<input id="station-set-depth" type="number" step="any"></label>
+<label><span id="station-row-angle-title">セットの向き（度）</span><input id="station-row-angle" type="number" step="any"></label>
+<label class="full"><span><input id="station-move-row" type="checkbox"> 改札列全体を一緒に移動・回転</span></label>
+</div>
+<p class="model-note">通路幅は改札口レイアウトで設定します。</p>
+<div class="station-fixture-actions"><button id="station-width-layout" type="button">改札口レイアウトを開く</button></div>
+</section>
+<section class="station-inspector" id="station-fixture-inspector">
+<div class="station-inspector-head">
+<h3 id="station-selected-fixture"></h3>
+<div id="station-fixture-cycle" hidden><button id="station-fixture-prev" type="button" aria-label="同じ種類の前へ">‹</button><button id="station-fixture-next" type="button" aria-label="同じ種類の次へ">›</button></div>
+</div>
+<p id="station-fixture-state" class="model-note"></p>
+<div class="station-rotation">
+<button id="station-turn-left" type="button" title="選択中の設備を左に15度回転">↶ 左に15°</button>
+<button id="station-turn-right" type="button" title="選択中の設備を右に15度回転">↷ 右に15°</button>
+</div>
+<div id="station-board-options">
+<div class="fields"><label class="full">底面の高さ（m） <input id="station-board-height" type="number" min="0" max="5" step=".01" value="1"></label></div>
+<div class="fields" id="station-board-pitch-field" hidden><label class="full">画面の傾き（度） <input id="station-board-pitch" type="number" min="24" max="62" step="1" value="42"></label></div>
+<div class="station-fixture-actions"><button id="station-board-on-counter" type="button" disabled>カウンタに載せる</button></div>
+</div>
+<div id="station-counter-options" hidden>
+<div class="fields">
+<label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option></select></label>
+<label><span><input id="station-counter-clerk" type="checkbox" checked> 窓口駅員を配置</span></label>
+<label>窓口駅員の人数<select id="station-counter-clerks"><option value="1">1人</option><option value="2">2人</option><option id="station-counter-clerk-third" value="3">3人</option></select></label>
+</div>
+<details><summary>有人改札</summary>
+<div class="fields">
+<label class="full"><span><input id="station-counter-staffed" type="checkbox"> すき間を有人改札にする</span></label>
+<label class="full">ゲート <select id="station-counter-gate"><option value="swing">係員操作ゲート</option><option value="held">係員操作ゲートを常時開放</option><option value="open">ゲートなしの開放通路</option></select></label>
+<label class="full" id="station-console-field">操作卓の左右位置（m）
+<input id="station-console-offset" type="number" step=".01" value="0"></label>
+<label>改札列の端 <select id="station-counter-end"><option value="left">図の左端</option><option value="right">図の右端</option></select></label>
+<label>間隔（m） <input id="station-counter-gap" type="number" min="0" max="2.5" step=".05" value="1.30"></label>
+</div>
+<div class="station-fixture-actions"><button id="station-counter-dock" type="button">改札列の端に並べる</button></div>
+<p id="station-counter-passage" class="model-note"></p>
+</details>
+</div>
+<div id="station-staff-options" hidden><div class="fields"><label class="full">待機時の視線
+<select id="station-staff-gaze"><option value="fixed">正面</option><option value="scan">周囲を見回す</option></select></label>
+<label class="full">警報への対応 <select id="station-staff-strictness"><option value="lenient">かなり控えめ</option><option value="relaxed">控えめ</option><option value="normal">標準</option><option value="strict">厳格</option><option value="very-strict">かなり厳格</option></select></label>
+<label class="full" id="station-staff-patrol-field" hidden>出しの待機場所 <select id="station-staff-patrol"><option value="fixed">定位置に戻る</option><option value="patrol">定位置を設けず巡回する</option></select></label>
+</div></div>
+<div id="station-fence-options" hidden>
+<div class="fields"><label class="full">幅（m） <input id="station-fence-length" type="number" min=".70" max="6" step=".05" value="1.2"></label>
+<label class="full" id="station-door-opening-field" hidden>開く方向
+<select id="station-door-opening"><option value="forward">前へ</option><option value="backward">後ろへ</option><option value="both">両側（開ける人から離れる向き）</option></select></label></div>
+<p class="model-note" id="station-fence-hint"></p>
+<div class="station-fixture-actions"><button id="station-fence-parallel" type="button" hidden>平行に複製</button></div>
+</div>
+<div id="station-portal-options" hidden>
+<p class="model-note">平面図の矢印を改札側の通路に向けてください。</p>
+<div class="fields">
+<label class="full" id="station-portal-level-field" hidden>接続する階 <select id="station-portal-level"><option value="above">上の階</option><option value="below">下の階</option></select></label>
+<label class="full" id="station-escalator-direction-field" hidden>運転方向 <select id="station-escalator-direction"><option value="up">上り</option><option value="down">下り</option></select></label>
+<label class="full" id="station-escalator-standing-field" hidden>主な立ち位置（進行方向から見て） <select id="station-escalator-standing"><option value="left">左側に立つ</option><option value="right">右側に立つ</option><option value="both">両側に立つ</option></select></label>
+</div></div>
+<details><summary>位置・向きを数値で指定</summary>
+<div class="fields">
+<label>設置する側 <select id="station-fixture-side"><option value="tx" id="station-fixture-tx">改札外</option><option value="rx" id="station-fixture-rx">改札内</option></select></label>
+<label>改札列から（m） <input id="station-fixture-distance" type="number" min="0" max="30" step=".01" value="1.9"></label>
+<label>左右位置（m） <input id="station-fixture-across" type="number" min="-30" max="30" step=".01" value="1.6"></label>
+<label>向き（°） <input id="station-fixture-angle" type="number" step="any" value="0"></label>
+</div>
+<p class="model-note">左右位置は図の右がプラスです。0°は図の下向きです。</p>
+</details>
+<div class="station-fixture-actions"><button id="station-place" type="button">平面図で配置</button><button id="station-fixture-add" type="button" hidden>追加</button><button id="station-remove" type="button" disabled>配置から外す</button></div>
+</section>
+</aside>
+</div>
+<footer class="station-editor-footer">
+<button id="station-placement-undo" type="button" disabled>元に戻す</button>
+<p class="model-note station-section-status" id="station-facility-status" role="status"></p>
+<button id="station-layout-apply" type="button" disabled>3Dに反映</button>
+</footer>
+</dialog>
+<dialog id="layout-editor" aria-labelledby="layout-title">
+<header><h2 id="layout-title">改札口レイアウト</h2>
+<button id="layout-close" type="button">閉じる</button></header>
+<div class="layout-tools">
+<span>標準配置</span>
+<button type="button" id="layout-add-entry">＋ 入場専用</button>
+<button type="button" id="layout-add-exit">＋ 出場専用</button>
+<button type="button" id="layout-add-dual">＋ 入出場兼用</button>
+<button type="button" id="layout-add-ic" hidden>＋ IC専用</button>
+</div>
+<div class="layout-tools">
+<span>筐体を追加</span>
+<button type="button" id="layout-cabinet-main">主機</button>
+<button type="button" id="layout-cabinet-secondary">従機</button>
+<button type="button" id="layout-cabinet-aux">補機</button>
+<button type="button" id="layout-cabinet-center">主機センター機</button>
+<button type="button" id="layout-multi-select" aria-pressed="false">複数選択</button>
+</div>
+<div class="layout-content">
+<div class="layout-drawing">
+<div class="layout-scroll" tabindex="0" aria-label="改札口の平面図">
+<div class="layout-plan">
+<div class="layout-orientation">改札内</div>
+<div id="layout-blocks" class="layout-blocks"></div>
+<div class="layout-orientation">改札外</div>
+</div>
+</div>
+<p id="layout-scroll-note" class="model-note" hidden>横にスクロールして残りの筐体を表示できます。</p>
+<p class="model-note">標準配置や筐体を追加するときは、平面図のすき間を選びます。複数選択ボタンか Shift＋クリックで筐体を選び、まとめてドラッグできます。</p>
+<ul id="layout-errors" aria-live="polite" hidden></ul>
+</div>
+<div id="layout-properties" class="layout-properties" aria-label="選択した対象の設定"></div>
+</div>
+<footer class="layout-footer"><p class="model-note" id="layout-message" role="status"></p>
+<div class="layout-footer-actions">
+<button id="layout-undo" type="button">元に戻す</button>
+<button id="layout-redo" type="button">やり直す</button>
+<button id="layout-revert" type="button">適用中の配置に戻す</button>
+<button id="layout-apply" type="button">3Dに反映</button>
+</div></footer>
+</dialog>
+<script>
+(() => {
+"use strict";
+__OPTICS__
+const byId = id => document.getElementById(id);
+__LOG__
+const canvas = byId("scene");
+const gl = canvas.getContext("webgl", {alpha:true, antialias:true});
+const showError = () => {
+  canvas.hidden = true;
+  canvas.style.display = "none";
+  byId("scene-action").hidden=true;
+  byId("error").hidden = false;
+};
+if (!gl) { logEvent("描画エラー","WebGLを開始できませんでした。"); showError(); return; }
+try {
+function decodeGeometry(encoded){
+  const bytes=new Uint8Array(encoded.length/4*3-(encoded.endsWith("==")?2:encoded.endsWith("=")?1:0));
+  for(let i=0;i<encoded.length;i+=131072){
+    const data=atob(encoded.slice(i,i+131072));
+    for(let j=0;j<data.length;j++)bytes[i*3/4+j]=data.charCodeAt(j);
+  }
+  return bytes;
+}
+const bytes=decodeGeometry("__GLB__");
+let mobileLayout=false;
+const touchStick={forward:0,lateral:0,target:null};
+const header = new DataView(bytes.buffer);
+const jsonLength = header.getUint32(12,true);
+const model = JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+jsonLength)));
+const binStart = 28+jsonLength;
+
+function shader(type, source) {
+  const value = gl.createShader(type);
+  gl.shaderSource(value,source);
+  gl.compileShader(value);
+  if (!gl.getShaderParameter(value,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(value));
+  return value;
+}
+const program=gl.createProgram();
+gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+attribute vec3 position, normal;
+uniform mat4 viewProjection;
+uniform vec4 partPose;
+uniform float partLift;
+uniform float partScale;
+uniform bool headTransformEnabled;
+uniform mat4 headTransform;
+varying vec3 surfaceNormal;
+void main() {
+  float c = partPose.x, s = partPose.y;
+  vec3 p = headTransformEnabled ? (headTransform*vec4(position,1.0)).xyz : position;
+  vec3 n = headTransformEnabled ? (headTransform*vec4(normal,0.0)).xyz : normal;
+  vec3 world = vec3(c*p.x*partScale+s*p.z+partPose.z,p.y+partLift,-s*p.x*partScale+c*p.z+partPose.w);
+  gl_Position = viewProjection * vec4(world,1.0);
+  surfaceNormal = vec3(c*n.x/partScale+s*n.z,n.y,-s*n.x/partScale+c*n.z);
+}`));
+gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+precision mediump float;
+uniform vec4 color;
+uniform bool luminous;
+uniform bool stationMonitorAperture;
+varying vec3 surfaceNormal;
+void main() {
+  vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  float intensity = 0.62 + 0.38 * max(0.0, dot(n, normalize(vec3(0.25,1.0,0.55))));
+  gl_FragColor = vec4(color.rgb * (luminous || color.a < 0.99 ? 1.0 : intensity), color.a);
+  if (stationMonitorAperture) gl_FragColor = vec4(0.0);
+}`));
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+const position=gl.getAttribLocation(program,"position");
+const normal=gl.getAttribLocation(program,"normal");
+const viewProjection=gl.getUniformLocation(program,"viewProjection");
+const tint=gl.getUniformLocation(program,"color");
+const pose=gl.getUniformLocation(program,"partPose");
+const partLift=gl.getUniformLocation(program,"partLift");
+const partScale=gl.getUniformLocation(program,"partScale");
+const headTransformEnabled=gl.getUniformLocation(program,"headTransformEnabled");
+const headTransformMatrix=gl.getUniformLocation(program,"headTransform");
+const emissive=gl.getUniformLocation(program,"luminous");
+gl.enableVertexAttribArray(position);
+gl.enableVertexAttribArray(normal);
+gl.enable(gl.DEPTH_TEST);
+gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+
+const meshVertices=new WeakMap();
+function upload(data, color, tag, mode=gl.TRIANGLES) {
+  const buffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  meshVertices.set(buffer,data);
+  return {buffer,count:data.length/6,color,tag,mode};
+}
+const opaque=[], indicators=[], panels=[], movingFlaps=[];
+const magneticOutletMeshes={tx:[],rx:[]};
+const routeDisplays=new Map();
+let cabinetJointTemplate;
+for (const mesh of model.meshes) {
+  for (const primitive of mesh.primitives) {
+    const accessor=model.accessors[primitive.attributes.POSITION];
+    const view=model.bufferViews[accessor.bufferView];
+    const material=model.materials[primitive.material];
+    const color=material.pbrMetallicRoughness.baseColorFactor;
+    const data=new Float32Array(bytes.buffer,binStart+view.byteOffset,accessor.count*6);
+    if(mesh.name==="cabinet joint"){
+      cabinetJointTemplate={vertices:data,color};
+      continue;
+    }
+    if(mesh.name.includes(" led-panel ")){
+      const [side,,variant,part]=mesh.name.split(" ");
+      const key=side.toLowerCase()+"-"+variant;
+      if(!routeDisplays.has(key))routeDisplays.set(key,{});
+      const display=routeDisplays.get(key);
+      (display[part]??=[]).push(upload(data,color,material.name));
+      continue;
+    }
+    if(mesh.name.includes(" outlet-lamp ")){
+      const [side,,index]=mesh.name.split(" ");
+      magneticOutletMeshes[side.toLowerCase()][Number(index)]=upload(data,color,material.name);
+      continue;
+    }
+    if (color[3]<1) continue;
+    const flap=model.extras.flaps[mesh.name];
+    const panel=material.name.startsWith("window-led-") || material.name.startsWith("top-") ||
+      material.name==="display-warning" || material.name==="return-guide";
+    const indicator=["led","ic"].includes(material.name);
+    const object=flap || panel || indicator?upload(data,color,material.name):{vertices:data,tag:material.name};
+    object.material=color;
+    object.meshName=mesh.name;
+    object.depth=(accessor.min[2]+accessor.max[2])/2;
+    const side = mesh.name.startsWith("TX") ? "tx" : "rx";
+    if (flap) {
+      movingFlaps.push({side,object, ...flap});
+    } else if(panel){
+      panels.push({side,object,defaultColor:color});
+    } else if(indicator){
+      const stop = material.name === "led" ? makeStopSymbol(accessor) : null;
+      const icLabel=stop && model.extras.ic_only_cabinets?makeIcRouteLabel(accessor):null;
+      indicators.push({side, object, stop, center:accessor.min.map((v,i)=>(v+accessor.max[i])/2),icLabel});
+    } else opaque.push({side,object});
+  }
+}
+const floors=[
+  {min:0,max:1.32,color:[.29,.36,.44,1]},
+  {min:-1.32,max:0,color:[.20,.43,.36,1]},
+  {min:0,max:0,color:[.39,.37,.29,1]},
+].map(({min,max,color})=>{
+  const data=[];
+  appendQuad(data,[[min,-.008,-2.5],[min,-.008,.8],[max,-.008,.8],[max,-.008,-2.5]],[0,1,0]);
+  return upload(new Float32Array(data),color,"floor");
+});
+const floorGrid=upload(new Float32Array(),[.23,.33,.38,1],"grid",gl.LINES);
+const floorBoundary=upload(new Float32Array(),[.68,.76,.76,1],"改札内外の境界",gl.LINES);
+const stationFloorDepth=portals=>liveStationWorldBounds(portals).depth;
+function stationFloorOpenings(){
+  return Object.entries(stationFixtures).filter(([id,item])=>
+    item.level==="below" && ["stairs","escalator"].includes(stationFixtureKind(id)))
+    .map(([id,item])=>{
+      const kind=stationFixtureKind(id),[depth,width]=stationPortalSize(kind,item.level);
+      return stationObstacle(0,stationFixturePose(item),[-depth-stationPortalLanding(kind,item.level),0,-width,width].map(v=>v*stationMeters));
+    });
+}
+function stationOpeningPlanes({x,z,c,s,left,right,low,high}){
+  return [
+    p=>c*(p[0]-x)-s*(p[2]-z)-left,
+    p=>right-c*(p[0]-x)+s*(p[2]-z),
+    p=>s*(p[0]-x)+c*(p[2]-z)-low,
+    p=>high-s*(p[0]-x)-c*(p[2]-z),
+  ];
+}
+function clipStationFloor(points,plane,sign){
+  return points.flatMap((a,index)=>{
+    const b=points[(index+1)%points.length],d=plane(a)*sign,e=plane(b)*sign;
+    const result=d>=0?[a]:[];
+    if((d>0 && e<0) || (d<0 && e>0))result.push(a.map((value,i)=>value+(b[i]-value)*d/(d-e)));
+    return result;
+  });
+}
+function appendStationFloor(data,points,openings){
+  let pieces=[points];
+  for(const planes of openings)pieces=pieces.flatMap(polygon=>{
+    const outside=[];
+    for(const plane of planes){
+      const part=clipStationFloor(polygon,plane,-1);
+      if(part.length>=3)outside.push(part);
+      polygon=clipStationFloor(polygon,plane,1);
+      if(polygon.length<3)break;
+    }
+    return outside;
+  });
+  for(const polygon of pieces)for(let i=1;i+1<polygon.length;i++)
+    for(const p of [polygon[0],polygon[i],polygon[i+1]])data.push(...p,0,1,0);
+}
+const stationWorldLateralBounds=portals=>liveStationWorldBounds(portals).lateral;
+function resizeLayoutFloor(){
+  const portals=stationPortalFootprints();
+  const [left,right]=stationWorldLateralBounds(portals);
+  const depth=stationFloorDepth(portals);
+  const openings=stationFloorOpenings().map(stationOpeningPlanes);
+  const boundary=stationBoundarySections(physicalCabinets,stationFixtures,[left,right]);
+  const lineData=[];
+  for(const [index,mesh] of floors.entries()){
+    const data=[];
+    for(const {from:a,to:b} of boundary){
+      const point=(entry,x)=>[x,-.008,entry.z];
+      const low=index===0?[a.outside,b.outside]:index===1?[-depth,-depth]:[a.inside,b.inside];
+      const high=index===0?[depth,depth]:index===1?[a.inside,b.inside]:[a.outside,b.outside];
+      if(index<2 || high[0]-low[0]>geometryTolerance || high[1]-low[1]>geometryTolerance){
+        appendStationFloor(data,[point(a,low[0]),point(b,low[1]),point(b,high[1]),point(a,high[0])],openings);
+      }
+      if(index===0){
+        lineData.push(a.inside,.001,a.z,0,1,0,b.inside,.001,b.z,0,1,0);
+        if(a.outside-a.inside>geometryTolerance || b.outside-b.inside>geometryTolerance)
+          lineData.push(a.outside,.001,a.z,0,1,0,b.outside,.001,b.z,0,1,0);
+      }
+    }
+    updateMesh(mesh,data);
+  }
+  updateMesh(floorBoundary,lineData);
+  const grid=[];
+  const line=(x0,z0,x1,z1)=>{
+    const a=[x0,-.004,z0],b=[x1,-.004,z1];
+    let segments=[[0,1]];
+    for(const planes of openings){
+      let near=0,far=1;
+      for(const plane of planes){
+        const from=plane(a),to=plane(b);
+        if(from<0 && to<0){near=1;far=0;break;}
+        if(from<0)near=Math.max(near,from/(from-to));
+        if(to<0)far=Math.min(far,from/(from-to));
+      }
+      if(near<far)segments=segments.flatMap(([start,end])=>[
+        [start,Math.min(end,near)],[Math.max(start,far),end],
+      ].filter(([a,b])=>a<b));
+    }
+    for(const segment of segments)for(const t of segment)grid.push(x0+(x1-x0)*t,-.004,z0+(z1-z0)*t,0,1,0);
+  };
+  const frame=layoutFrame(layoutProject);
+  if(layoutFrameMatches(frame,defaultLayoutFrame)){
+    for(let i=Math.ceil(left*10);i<=Math.floor(right*10);i++)line(-depth,i*.1,depth,i*.1);
+    for(let i=Math.ceil(-depth*10);i<=Math.floor(depth*10);i++)line(i*.1,left,i*.1,right);
+  }else{
+    const corners=[-depth,depth].flatMap(x=>[left,right].map(z=>layoutFramePoint(frame,x,z)));
+    const xs=corners.map(p=>p.x),zs=corners.map(p=>p.z);
+    const drawGridLine=(x0,z0,x1,z1)=>{
+      const a=layoutFramePoint(frame,x0,z0,true),b=layoutFramePoint(frame,x1,z1,true);
+      let start=0,end=1;
+      for(const [axis,low,high] of [["x",-depth,depth],["z",left,right]]){
+        const delta=b[axis]-a[axis];
+        if(Math.abs(delta)<1e-9){if(a[axis]<low || a[axis]>high)return;continue;}
+        const from=(low-a[axis])/delta,to=(high-a[axis])/delta;
+        start=Math.max(start,Math.min(from,to));
+        end=Math.min(end,Math.max(from,to));
+      }
+      if(start<end)line(a.x+(b.x-a.x)*start,a.z+(b.z-a.z)*start,a.x+(b.x-a.x)*end,a.z+(b.z-a.z)*end);
+    };
+    for(let i=Math.ceil(Math.min(...zs)*10);i<=Math.floor(Math.max(...zs)*10);i++)
+      drawGridLine(Math.min(...xs),i*.1,Math.max(...xs),i*.1);
+    for(let i=Math.ceil(Math.min(...xs)*10);i<=Math.floor(Math.max(...xs)*10);i++)
+      drawGridLine(i*.1,Math.min(...zs),i*.1,Math.max(...zs));
+  }
+  updateMesh(floorGrid,grid);
+}
+
+const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+const unit=a=>a.map(v=>v/Math.hypot(...a));
+const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function multiply(a,b){
+  const result=new Float32Array(16);
+  for(let column=0;column<4;column++){
+    for(let row=0;row<4;row++){
+      for(let k=0;k<4;k++) result[column*4+row]+=a[k*4+row]*b[column*4+k];
+    }
+  }
+  return result;
+}
+function camera(eye,center,aspect,eyeBlend=0,right=null){
+  const z=unit(sub(eye,center)),x=right??unit(cross([0,1,0],z)),y=cross(z,x);
+  updateGateAudioListener(eye,z.map(value=>-value),y);
+  const view=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];
+  const f=1/Math.tan((20+15*eyeBlend)*Math.PI/180),near=.025-.016*eyeBlend,far=Math.max(15,Math.hypot(...sub(eye,center))*2.5);
+  const proj=[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];
+  return multiply(proj,view);
+}
+const fixedView={azimuth:.75,elevation:.77,distance:2.65,center:null,eyeBlend:0};
+let focusedCabinetId=null;
+const focusedCabinet=()=>physicalCabinets.find(cabinet=>cabinet.id===focusedCabinetId);
+const firstView={azimuth:Math.PI/2,elevation:0};
+const followView={azimuth:Math.PI/2,elevation:.29,distance:.95};
+let zoomTarget=null, lastZoomFrame=null;
+function eyePosition(azimuth){
+  const p=passenger,lane=p.station?.lane??activeLane();
+  const head=passengerDimensions(p).head;
+  const [x,y,z]=passengerPlacement(p).point(upperBodyTransform(p).point([0,head.center+head.ry*.08,0]));
+  return [x+gateX(lane)-Math.sin(azimuth)*.026,y,z+lane.offset-Math.cos(azimuth)*.026];
+}
+const target=[0,.28,0];
+const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
+const isFollowingView=()=>!!passenger && byId("view-mode").value==="follow";
+const isFirstPerson=()=>!!passenger && byId("view-mode").value==="first";
+const fixedCameraMode=()=>!replay.view && !isFirstPerson() && !isFollowingView();
+const fixedAspectScale=aspect=>Math.max(1,1.2/aspect);
+const overviewPitchLimit=Math.PI/2;
+const viewBack=({azimuth,elevation})=>[Math.cos(elevation)*Math.sin(azimuth),Math.sin(elevation),Math.cos(elevation)*Math.cos(azimuth)];
+const viewRight=({azimuth})=>[Math.cos(azimuth),0,-Math.sin(azimuth)];
+const activeView=()=>replay.view??(isFirstPerson()?firstView:isFollowingView()?followView:fixedView);
+function resetFollowView(){
+  zoomTarget=lastZoomFrame=null;
+  Object.assign(followView,{azimuth:passenger.facing,elevation:.29,distance:.95});
+  passenger.travelHeading=null;
+  schedule();
+}
+function viewCenter(){
+  if(isFollowingView()){
+    const lane=passenger.station?.lane??activeLane();
+    return [passenger.x+gateX(lane),passenger.height*.68,passenger.z+lane.offset];
+  }
+  if(fixedView.center)return fixedView.center;
+  if(stationFraming && (stationTraffic.size || !byId("settings-panel-station").hidden) && !focusedCabinetId){
+    return [stationFraming.x,.20,(stationFraming.left+stationFraming.right)/2];
+  }
+  const [left,right]=layoutBounds();
+  return [focusedCabinet()?gateX(focusedCabinet()):stationRowCenterX(),target[1],focusedCabinet()?.offset??(left+right)/2];
+}
+let fixedCameraFrame=null;
+function advanceFixedCamera(time){
+  if(!fixedCameraMode()){
+    fixedCameraFrame=null;
+    return;
+  }
+  const pan=touchStick.target==="camera";
+  const forward=Number(heldKeys.has("w"))-Number(heldKeys.has("s"))+(pan?touchStick.forward:0);
+  const lateral=Number(heldKeys.has("d"))-Number(heldKeys.has("a"))+(pan?touchStick.lateral:0);
+  if(!forward && !lateral){fixedCameraFrame=null;return;}
+  const elapsed=fixedCameraFrame===null?1/60:clamp((time-fixedCameraFrame)/1000,0,.05);
+  fixedCameraFrame=time;
+  const stride=(heldKeys.has("shift")?3.4:1.7)*stationMeters*elapsed/Math.max(1,Math.hypot(forward,lateral));
+  const backward=viewBack(fixedView),right=viewRight(fixedView);
+  const center=viewCenter();
+  focusedCabinetId=null;
+  fixedView.center=center.map((value,i)=>value+stride*(-backward[i]*forward+right[i]*lateral));
+  schedule();
+}
+let pending=false;
+let canvasWidth=canvas.clientWidth, canvasHeight=canvas.clientHeight;
+function schedule(){if(!pending){pending=true;requestAnimationFrame(render);}}
+const fixedPose=[1,0,0,0];
+let drawingGate=null;
+let drawnVertexBuffer=null,drawnScale=NaN,drawnGlow=null;
+const drawnPose=[NaN,NaN,NaN,NaN,NaN];
+function withGateDrawing(gate,renderPart){
+  const previous=drawingGate;
+  drawingGate=gate;
+  try{return renderPart();}
+  finally{drawingGate=previous;}
+}
+function draw(object, partPose=fixedPose, luminous=false,scale=1,artwork=null){
+  if(drawingGate)partPose=gateRenderPose(drawingGate,partPose);
+  captureReplayMesh(object,partPose,luminous,scale,artwork);
+  if(artwork)bindReplayArtwork(artwork);
+  if(drawnScale!==scale){gl.uniform1f(partScale,scale);drawnScale=scale;}
+  if(drawnVertexBuffer!==object.buffer){
+    gl.bindBuffer(gl.ARRAY_BUFFER,object.buffer);
+    gl.vertexAttribPointer(position,3,gl.FLOAT,false,24,0);
+    gl.vertexAttribPointer(normal,3,gl.FLOAT,false,24,12);
+    drawnVertexBuffer=object.buffer;
+  }
+  gl.uniform4fv(tint,object.color);
+  if(drawnPose[0]!==partPose[0] || drawnPose[1]!==partPose[1] ||
+    drawnPose[2]!==partPose[2] || drawnPose[3]!==partPose[3]){
+    for(let i=0;i<4;i++)drawnPose[i]=partPose[i];
+    gl.uniform4fv(pose,partPose.length>4?partPose.slice(0,4):partPose);
+  }
+  const lift=partPose[4]??0;
+  if(drawnPose[4]!==lift){gl.uniform1f(partLift,lift);drawnPose[4]=lift;}
+  if(drawnGlow!==luminous){gl.uniform1i(emissive,luminous?1:0);drawnGlow=luminous;}
+  if(object.elements){
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,object.elements);
+    gl.drawElements(object.mode,object.count,gl.UNSIGNED_SHORT,0);
+  }else gl.drawArrays(object.mode,object.first??0,object.count);
+  if(artwork)bindReplayArtwork(null);
+}
+function drawSensorBeam(object,pose){
+  if(!object.count)return;
+  if(showSensorBeams(object.tag))draw(object,pose);
+  else captureReplayMesh(object,pose,false,1,null);
+}
+const sceneActions=[];
+const sceneActionButton=byId("scene-action");
+let sceneCursor=null,shownSceneAction=null;
+
+function projectSceneAction([x,y,z],m){
+  const w=x*m[3]+y*m[7]+z*m[11]+m[15];
+  if(w<=.025)return null;
+  return {x:(.5+(x*m[0]+y*m[4]+z*m[8]+m[12])/(2*w))*canvasWidth,
+    y:(.5-(x*m[1]+y*m[5]+z*m[9]+m[13])/(2*w))*canvasHeight};
+}
+
+function offerSceneAction(m,id,label,anchor,run,edges=[]){
+  if(!sceneCursor && sceneActionButton.hidden)return;
+  const point=projectSceneAction(anchor,m);
+  if(!point || point.x<0 || point.y<0 || point.x>canvasWidth || point.y>canvasHeight)return;
+  const projected=[point,...edges.map(edge=>projectSceneAction(edge,m)).filter(Boolean)];
+  const bounds={left:Math.min(...projected.map(p=>p.x)),right:Math.max(...projected.map(p=>p.x)),
+    top:Math.min(...projected.map(p=>p.y)),bottom:Math.max(...projected.map(p=>p.y))};
+  sceneActions.push({id,label,point,bounds,run});
+}
+
+// This is a momentary maintenance readout for the current simulated state.
+const gateDiagnosticDisplays=new WeakMap();
+function pressGateDiagnosticSwitch(lane,side,position){
+  if(!lane.valid || lane.reset || replay.view || !isOperating())return false;
+  const views=gateDiagnosticDisplays.get(lane)??{};
+  views[side+"-"+position]=performance.now()+2200;
+  gateDiagnosticDisplays.set(lane,views);
+  logEvent("改札表示","異常内容表示スイッチ",{lane:laneNumber(lane),side,monitor:position==="in"?"手前":"奥"});
+  schedule();
+  return true;
+}
+function gateDiagnosticDisplay(lane,side,position,time){
+  const until=gateDiagnosticDisplays.get(lane)?.[side+"-"+position];
+  if(!until || time>=until || lane.reset)return null;
+  schedule();
+  return {error:lane.unpaidAlarm?.side===side?lane.unpaidAlarm.kind:
+    lane.fare?.errorSide===side?lane.fare.errorKind:null};
+}
+function offerDiagnosticSwitch(m,id,position,lane,side,accessor,activate){
+  const local=accessor.min.map((value,i)=>(value+accessor.max[i])/2);
+  const face=facePose(lane.faceData[side]);
+  const point=gateStationPoint3(lane,[local[0]+face[2],local[1],local[2]+face[3]]);
+  const label="異常内容を表示"+(position?(position==="in"?"（手前）":"（奥）"):"");
+  offerSceneAction(m,id,label,point,activate);
+}
+
+function showSceneAction(){
+  const stage=sceneActionButton.parentElement;
+  const pointerAvailable=sceneCursor && !pointer && !replay.view && !stationRespawn &&
+    document.pointerLockElement!==canvas;
+  let next=null;
+  if(pointerAvailable){
+    const rect=canvas.getBoundingClientRect();
+    const x=sceneCursor.clientX-rect.left,y=sceneCursor.clientY-rect.top;
+    const locked=sceneCursor.target===sceneActionButton;
+    if(locked)next=sceneActions.find(action=>action.id===shownSceneAction?.id);
+    if(!next){
+      let nearest=Infinity;
+      for(const action of sceneActions){
+        const {left,right,top,bottom}=action.bounds;
+        const padding=shownSceneAction?.id===action.id?24:13;
+        if(x<left-padding || x>right+padding || y<top-padding || y>bottom+padding)continue;
+        const distance=Math.hypot(action.point.x-x,action.point.y-y);
+        if(distance<nearest){nearest=distance;next=action;}
+      }
+    }
+  }
+  shownSceneAction=next;
+  sceneActionButton.hidden=!next;
+  if(stage){
+    if(next)stage.setAttribute("data-action-ready","");
+    else stage.removeAttribute("data-action-ready");
+  }
+  if(!next)return;
+  if(sceneActionButton.textContent!==next.label)sceneActionButton.textContent=next.label;
+  const half=(sceneActionButton.offsetWidth||0)/2+4;
+  sceneActionButton.style.left=clamp(next.point.x,half,canvasWidth-half)+"px";
+  const position=next.point.y-15;
+  sceneActionButton.style.top=(position<(sceneActionButton.offsetHeight||25)?next.point.y+42:position)+"px";
+}
+
+function trackSceneCursor(event){
+  sceneCursor={clientX:event.clientX,clientY:event.clientY,target:event.target};
+  schedule();
+}
+sceneActionButton.addEventListener("click",()=>{
+  const action=shownSceneAction;
+  if(action && !replay.view && !stationRespawn)action.run();
+  if(document.activeElement===sceneActionButton)canvas.focus({preventScroll:true});
+  schedule();
+});
+sceneActionButton.parentElement?.addEventListener("pointermove",trackSceneCursor);
+sceneActionButton.parentElement?.addEventListener("pointerleave",()=>{
+  sceneCursor=null;
+  schedule();
+});
+sceneActionButton.parentElement?.addEventListener("pointercancel",()=>{
+  sceneCursor=null;
+  schedule();
+});
+
+function frameLayout(){
+  const [left,right]=layoutBounds();
+  focusedCabinetId=null;
+  Object.assign(fixedView,{center:null,eyeBlend:0,distance:Math.max(2.65,(right-left)*.94)});
+}
+function focusCabinetInView(id){
+  if(!physicalCabinets.some(cabinet=>cabinet.id===id))return;
+  zoomTarget=lastZoomFrame=null;
+  focusedCabinetId=id;
+  byId("view-mode").value="fixed";
+  Object.assign(fixedView,{azimuth:Math.PI/2,elevation:.64,distance:1.5,center:null,eyeBlend:0});
+  schedule();
+}
+const focusOutline=(()=>{
+  const depth=model.extras.cabinet_width/2+.022;
+  const corners=[[-.55,-depth],[-.55,depth],[.55,depth],[.55,-depth]];
+  const lines=corners.flatMap(([x,z],index)=>{
+    const [nextX,nextZ]=corners[(index+1)%corners.length];
+    return [x,.001,z,0,1,0,nextX,.001,nextZ,0,1,0];
+  });
+  return upload(new Float32Array(lines),[.34,1,.81,1],"cabinet focus",gl.LINES);
+})();
+__REPLAY__
+function liveCamera(time,aspect){
+  let center=viewCenter();
+  const {azimuth,elevation,distance}=activeView();
+  const first=isFirstPerson(), following=isFollowingView();
+  const lane=passenger?.station?.lane??activeLane();
+  const backward=viewBack({azimuth,elevation});
+  const nearFace=following?clamp(1-distance/.65,0,1):0;
+  const eyeBlend=first?1:following?nearFace*nearFace*(3-2*nearFace):fixedView.eyeBlend;
+  const radius=distance*(following?1:fixedAspectScale(aspect));
+  let eye=center.map((value,i)=>value+radius*backward[i]);
+  if(following && eyeBlend>0){
+    const face=eyePosition(azimuth);
+    center=center.map((value,i)=>value+(face[i]-value)*eyeBlend);
+    eye=center.map((value,i)=>value+radius*backward[i]);
+    center=eye.map((value,i)=>value-backward[i]);
+  }
+  if(first){
+    eye=eyePosition(azimuth);
+    center=eye.map((value,i)=>value-backward[i]);
+    const p=passenger;
+    if(p.cardAt!==null){
+      const reach=clamp((time-p.cardAt)/85,0,1)*(p.cardUpAt===null?1:1-clamp((time-p.cardUpAt)/160,0,1));
+      const reader=[p.reader[0]+gateX(lane),p.reader[1]+.015,p.reader[2]+lane.offset];
+      if(reach>0){
+        const towardReader=unit(sub(reader,eye));
+        center=center.map((value,i)=>value+(eye[i]+towardReader[i]-value)*reach*.92);
+      }
+    }
+  }
+  if(first || following){
+    eye=gateStationPoint3(lane,eye);
+    center=gateStationPoint3(lane,center);
+  }
+  return {eye,center,eyeBlend,first,following,distance};
+}
+function preserveStationCamera(){
+  if(fixedCameraMode()){
+    fixedView.center=[...viewCenter()];
+    return;
+  }
+  if(replay.view)return;
+  const aspect=canvasWidth/Math.max(1,canvasHeight)||1;
+  const {eye,center,eyeBlend}=liveCamera(performance.now(),aspect),delta=sub(eye,center);
+  Object.assign(fixedView,{center,eyeBlend,azimuth:Math.atan2(delta[0],delta[2]),
+    elevation:Math.atan2(delta[1],Math.hypot(delta[0],delta[2])),distance:Math.hypot(...delta)/fixedAspectScale(aspect)});
+}
+function render(time){
+  pending=false;
+  updateZoom(time);
+  stepPassenger(time);
+  advanceFixedCamera(time);
+  renderCreditDetails(time);
+  if(!replay.view)renderDetectionMonitor();
+  syncMagneticShutters();
+  const ratio=Math.min(devicePixelRatio||1,mobileLayout?1.5:2);
+  const w=Math.round(canvasWidth*ratio),h=Math.round(canvasHeight*ratio);
+  if(!w||!h)return;
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  if(replay.view){renderReplay(time,w,h);return;}
+  beginReplayFrame(time);
+  const {eye,center,eyeBlend,first,following,distance}=liveCamera(time,w/h);
+  const m=camera(eye,center,w/h,eyeBlend,fixedCameraMode()?viewRight(fixedView):null);
+  sceneControlCamera=m;
+  sceneActions.length=0;
+  gl.viewport(0,0,w,h);
+  gl.clearColor(.082,.149,.189,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(viewProjection,false,m);
+  drawStationEnvironment(eye);
+  drawCabinetMeshes();
+  for(const lane of layoutLanes)drawLane(lane,time);
+  for(const face of detachedFaces)drawLane(face,time);
+  const focus=focusedCabinet();
+  if(focus)draw(focusOutline,gateRenderPose(focus,[1,0,gateX(focus),focus.offset]),true);
+  if(passenger){
+    const drawTraveler=()=>{
+      drawPassenger(time,first || (following && distance<.17));
+      drawFollowingPassengers(time);
+    };
+    if(stationPlayer)withStationPlayer(drawTraveler);
+    else drawTraveler();
+  }
+  drawStation(time,m,eye);
+  const objectLane=placedTestObject && !stationTraffic.size && layoutLanes.find(lane=>lane.id===testObjectLaneId);
+  if(!passenger && objectLane)draw(targetMesh,gateRenderPose(objectLane,gatePose(objectLane)));
+  if(replay.frame)replay.frame.beams=replay.frame.parts.length;
+  gl.enable(gl.BLEND);
+  gl.enable(gl.CULL_FACE);
+  gl.depthMask(false);
+  drawPreviewOptics();
+  drawStationBeams();
+  endReplayFrame();
+  gl.depthMask(true);
+  gl.disable(gl.CULL_FACE);
+  gl.disable(gl.BLEND);
+  showSceneAction();
+}
+let pointer=null;
+let sceneControlPicker=null,sceneControlCamera=null;
+function makeSceneControlPicker(){
+  const framebuffer=gl.createFramebuffer();
+  const color=gl.createTexture();
+  const depth=gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D,color);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.bindTexture(gl.TEXTURE_2D,null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+  gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,1,1);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+  const ready=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  return ready?framebuffer:null;
+}
+
+function pickSceneControl(event){
+  if(replay.view || !sceneControlCamera || event.button!==0 || document.pointerLockElement===canvas)return null;
+  const rect=canvas.getBoundingClientRect();
+  const w=canvas.width,h=canvas.height;
+  const x=Math.floor((event.clientX-rect.left)*w/rect.width);
+  const y=h-1-Math.floor((event.clientY-rect.top)*h/rect.height);
+  if(x<0 || y<0 || x>=w || y>=h)return null;
+  sceneControlPicker??=makeSceneControlPicker();
+  if(!sceneControlPicker)return null;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,sceneControlPicker);
+  gl.viewport(-x,-y,w,h);
+  gl.uniformMatrix4fv(viewProjection,false,sceneControlCamera);
+  gl.disable(gl.DITHER);
+  gl.clearColor(0,0,0,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.colorMask(false,false,false,false);
+  if(typeof drawEg40Cabinets==="function")drawEg40Cabinets();
+  drawCabinetMeshes();
+  pickStationConsoles(0,null,true);
+  gl.colorMask(true,true,true,true);
+  const picks=[];
+  const now=performance.now();
+  if(typeof drawEg40Buttons==="function")drawEg40Buttons(now,picks);
+  if(typeof drawShinkansenAbnormalSwitches==="function")drawShinkansenAbnormalSwitches(now,picks);
+  pickStationConsoles(now,picks,false);
+  pickSettlements(picks);
+  const pixel=new Uint8Array(4);
+  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,w,h);
+  gl.enable(gl.DITHER);
+  return picks[pixel[0]-1];
+}
+
+let sceneControlPressPoint=null;
+document.addEventListener("pointerdown",event=>{
+  sceneControlPressPoint=event.target===canvas && event.isPrimary && event.button===0?[event.clientX,event.clientY]:null;
+},true);
+document.addEventListener("pointermove",event=>{
+  if(sceneControlPressPoint && Math.hypot(event.clientX-sceneControlPressPoint[0],event.clientY-sceneControlPressPoint[1])>4)sceneControlPressPoint=null;
+},true);
+document.addEventListener("pointercancel",()=>{sceneControlPressPoint=null;},true);
+canvas.addEventListener("click",event=>{
+  if(event.pointerType==="touch")trackSceneCursor(event);
+  if(!sceneControlPressPoint)return;
+  sceneControlPressPoint=null;
+  const button=pickSceneControl(event);
+  if(button?.settlement)openSettlement(canvas,button.id);
+  else if(button?.activate)button.activate();
+  else if(button?.console)operateStationGate(button.id,button.direction);
+  else if(button && typeof pressEg40Button==="function")pressEg40Button(button);
+});
+
+function turnOverview(azimuth,elevation){
+  const radius=fixedView.distance*fixedAspectScale(canvasWidth/Math.max(1,canvasHeight)||1);
+  const previous=viewBack(fixedView);
+  const center=viewCenter();
+  fixedView.azimuth+=azimuth;
+  fixedView.elevation=clamp(fixedView.elevation+elevation,-overviewPitchLimit,overviewPitchLimit);
+  const next=viewBack(fixedView);
+  fixedView.center=center.map((value,i)=>value+radius*(previous[i]-next[i]));
+  focusedCabinetId=null;
+}
+function rotateView(dx,dy){
+  if(fixedCameraMode()){
+    turnOverview(-dx*.008,dy*.008);
+    schedule();
+    return;
+  }
+  const view=activeView();
+  view.azimuth-=dx*.008;
+  const elevation=view.elevation+dy*.008;
+  view.elevation=clamp(elevation,!replay.view&&isFirstPerson()?-1.48:
+    !replay.view&&isFollowingView()?-.14:.07,
+    !replay.view&&isFirstPerson()?1.35:1.55);
+  if(!replay.view&&isFirstPerson()&&!passenger.cardHeld)faceFirstPersonDirection();
+  schedule();
+}
+function faceFirstPersonDirection(){
+  if(passenger.facing===firstView.azimuth)return;
+  passenger.facing=firstView.azimuth;
+  steerWallet(passenger);
+  passenger.sensorPoseDirty=true;
+}
+byId("view-mode").addEventListener("change",()=>{
+  heldKeys.clear();
+  zoomTarget=lastZoomFrame=null;
+  if(isFollowingView() && followView.distance<.15)followView.distance=.95;
+  if(isFirstPerson())Object.assign(firstView,{azimuth:passenger.facing,elevation:0});
+  if(passenger){
+    passenger.travelHeading=null;
+  }
+  canvas.focus({preventScroll:true});
+  schedule();
+});
+canvas.addEventListener("pointerdown",event=>{
+  if(pointer!==null || document.pointerLockElement===canvas || event.button===1)return;
+  canvas.focus({preventScroll:true});
+  pointer={id:event.pointerId,x:event.clientX,y:event.clientY};
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove",event=>{
+  if(pointer?.id!==event.pointerId)return;
+  rotateView(event.clientX-pointer.x,event.clientY-pointer.y);
+  pointer={id:event.pointerId,x:event.clientX,y:event.clientY};
+});
+canvas.addEventListener("contextmenu",event=>event.preventDefault());
+for(const event of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(event,()=>{pointer=null;});
+function updateZoom(time){
+  if(zoomTarget===null || !isFollowingView())return;
+  const elapsed=lastZoomFrame===null?1000/60:clamp(time-lastZoomFrame,0,50);
+  lastZoomFrame=time;
+  followView.distance+=(zoomTarget-followView.distance)*(1-Math.exp(-elapsed/34));
+  if(Math.abs(followView.distance-zoomTarget)>.0025){
+    schedule();
+    return;
+  }
+  followView.distance=zoomTarget;
+  zoomTarget=lastZoomFrame=null;
+  if(followView.distance===0){
+    Object.assign(firstView,{azimuth:followView.azimuth,elevation:followView.elevation});
+    byId("view-mode").value="first";
+    passenger.travelHeading=null;
+    if(!passenger.cardHeld)faceFirstPersonDirection();
+  }
+}
+function zoomView(factor){
+  if(replay.view)replay.view.distance=clamp(replay.view.distance*factor,.25,12);
+  else if(isFirstPerson()){
+    if(factor<=1)return;
+    Object.assign(followView,{azimuth:firstView.azimuth,elevation:firstView.elevation,distance:0});
+    byId("view-mode").value="follow";
+    zoomTarget=Math.min(.45,.19*factor);
+    lastZoomFrame=performance.now();
+  }else if(isFollowingView()){
+    const requested=Math.max(.10,zoomTarget??followView.distance)*factor;
+    const target=requested<.13?0:Math.min(requested,5);
+    if(target===(zoomTarget??followView.distance))return;
+    zoomTarget=target;
+  }else fixedView.distance=clamp(fixedView.distance*factor,.63,Math.max(5,(stationFraming?.distance??0)*1.6));
+  schedule();
+}
+canvas.addEventListener("wheel",event=>{
+  event.preventDefault();
+  const unit=event.deltaMode===1?16:event.deltaMode===2?canvasHeight:1;
+  const wheel=clamp(event.deltaY*unit,-1600,1600);
+  if(wheel)zoomView(Math.exp(wheel*.0024));
+},{passive:false});
+canvas.addEventListener("keydown",event=>{
+  if(!replay.view && passenger && movementKeys.has(event.key.toLowerCase()))return;
+  const view=activeView();
+  const turn={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,-.10],ArrowDown:[0,.10]}[event.key];
+  if(turn && fixedCameraMode())turnOverview(...turn);
+  else if(event.key==="ArrowLeft")view.azimuth-=.12;
+  else if(event.key==="ArrowRight")view.azimuth+=.12;
+  else if(event.key==="ArrowUp" || event.key==="ArrowDown"){
+    const elevation=view.elevation+(event.key==="ArrowUp"?.10:-.10);
+    view.elevation=clamp(elevation,.07,1.55);
+  }
+  else if(event.key==="+"||event.key==="=")zoomView(.87);
+  else if(event.key==="-")zoomView(1.15);
+  else return;
+  event.preventDefault();schedule();
+});
+byId("concourse-view").addEventListener("click",()=>{
+  if(replay.view)return;
+  const lane=activeLane();
+  const direction=gateStationVector(lane,1,0);
+  const at=gateLocalPoint(lane,0,0);
+  byId("view-mode").value="fixed";
+  zoomTarget=lastZoomFrame=focusedCabinetId=null;
+  heldKeys.clear();
+  Object.assign(fixedView,{center:[at.x,1.53*stationMeters,at.z],
+    azimuth:Math.atan2(direction.x,direction.z),elevation:.025,distance:4.85*stationMeters,eyeBlend:1});
+  byId("view-presets").open=false;
+  canvas.focus({preventScroll:true});
+  schedule();
+});
+for(const [id,a,e,d] of [["orbit",.75,.77,2.85],["front",Math.PI/2,.25,2.85],["flipped",-Math.PI/2,.25,2.85],["overhead",0,1.55,4.05]]){
+  byId(id).addEventListener("click",()=>{
+    if(replay.view){
+      Object.assign(replay.view,{azimuth:a,elevation:e,distance:d});
+      byId("view-presets").open=false;
+      schedule();
+      return;
+    }
+    zoomTarget=lastZoomFrame=null;
+    byId("view-mode").value="fixed";
+    const [left,right]=layoutBounds();
+    focusedCabinetId=null;
+    heldKeys.clear();
+    Object.assign(fixedView,{azimuth:a,elevation:e,distance:Math.max(d,(right-left)*.94),center:null,eyeBlend:0});
+    byId("view-presets").open=false;
+    canvas.focus({preventScroll:true});
+    schedule();
+  });
+}
+byId("sensor-positions").addEventListener("change",schedule);
+byId("sensor-beams").addEventListener("change",()=>{
+  byId("sensor-beam-types").disabled=!byId("sensor-beams").checked;
+  updateSimulation();
+});
+for(const id of ["through","reflective"])byId(id).addEventListener("change",()=>updateSimulation());
+__FARE__
+__PASSAGE__
+const recordings=__RECORDED_AUDIO__;
+__LAYOUT__
+__PASSENGER__
+__MAGNETIC__
+__MONITOR_JS__
+__CONTROLS__
+__STATION_TRAVELER__
+__STATION_JS__
+__STATION_INTERIOR__
+__STATION_EXTRAS__
+__SETTLEMENT__
+__DETECTION_MONITOR__
+__SIMULATOR_SETTINGS__
+restoreOpticalSettings();
+restoreSimulatorPreferences();
+byId("sensor-beam-types").disabled=!byId("sensor-beams").checked;
+setupLayout();
+setupLane();
+setupInspection();
+setupMagnetic();
+setupGateMonitor();
+setupSoundSettings();
+setupStation();
+setupSettlement();
+setupSimulatorPreferences();
+const inspectorPanels={status:"sim-status-panel",detection:"detection-monitor",log:"simulation-log-panel"};
+function showSimulationInspector(page){
+  for(const [key,id] of Object.entries(inspectorPanels)){
+    const active=key===page,tab=byId("inspector-"+key);
+    tab.setAttribute("aria-selected",String(active));
+    tab.tabIndex=active?0:-1;
+    const panel=byId(id);
+    panel.open=active;
+    panel.hidden=!active;
+  }
+  byId("inspector-panels").scrollTop=0;
+  schedule();
+}
+for(const [index,key] of Object.keys(inspectorPanels).entries()){
+  const tab=byId("inspector-"+key);
+  tab.addEventListener("click",()=>showSimulationInspector(key));
+  tab.addEventListener("keydown",event=>{
+    const keys=Object.keys(inspectorPanels);
+    const next=event.key==="ArrowRight"?(index+1)%keys.length:event.key==="ArrowLeft"?(index+keys.length-1)%keys.length:
+      event.key==="Home"?0:event.key==="End"?keys.length-1:null;
+    if(next===null)return;
+    event.preventDefault();
+    showSimulationInspector(keys[next]);
+    byId("inspector-"+keys[next]).focus();
+  });
+}
+showSimulationInspector("status");
+setupDetectionMonitor();
+byId("sim-status-panel").addEventListener("toggle",schedule);
+const fullscreenToggle=byId("fullscreen-toggle");
+const simulationScreen=byId("simulation-screen");
+let expandedInPage=false;
+function updateFullscreen(){
+  const expanded=expandedInPage || document.fullscreenElement===simulationScreen;
+  simulationScreen.classList.toggle("simulator-expanded",expanded);
+  simulationScreen.toggleAttribute("data-viewport-fill",expandedInPage);
+  document.body.classList.toggle("simulation-viewport-lock",expandedInPage);
+  byId("monitor-open-fullscreen").hidden=!expanded;
+  fullscreenToggle.textContent=expanded?"全画面を終了":"全画面表示";
+  fullscreenToggle.setAttribute("aria-pressed",String(expanded));
+}
+fullscreenToggle.addEventListener("click",async()=>{
+  if(expandedInPage){
+    expandedInPage=false;
+  }else if(document.fullscreenElement===simulationScreen){
+    await document.exitFullscreen();
+  }else{
+    // Embedded viewers may deny native fullscreen. Still use their full viewport.
+    try{
+      if(document.fullscreenEnabled && simulationScreen.requestFullscreen)await simulationScreen.requestFullscreen();
+      else expandedInPage=true;
+    }catch{
+      expandedInPage=true;
+    }
+  }
+  updateFullscreen();
+});
+document.addEventListener("fullscreenchange",updateFullscreen);
+document.addEventListener("keydown",event=>{
+  if(event.key!=="Escape" || !expandedInPage || event.defaultPrevented ||
+     passenger?.fenceMotion || document.pointerLockElement || byId("gate-monitor").open ||
+     byId("layout-editor").open || byId("station-layout-editor").open)return;
+  expandedInPage=false;
+  updateFullscreen();
+});
+const settingsPages=["run","card","audio","sensor","inspect","station"];
+let settingsPage="run";
+function showSettingsPage(page){
+  settingsPage=page;
+  for(const key of settingsPages){
+    byId("settings-"+key).setAttribute("aria-pressed",String(key===page));
+    byId("settings-panel-"+key).hidden=key!==page;
+  }
+  const target=byId(page==="station"?"station-traveler-controls":"test-traveler-controls");
+  const controls=byId("traveler-controls");
+  if(controls.parentElement!==target)target.append(controls);
+  byId("traveler-test-tools").hidden=page==="station";
+}
+for(const page of settingsPages)byId("settings-"+page).addEventListener("click",()=>showSettingsPage(page));
+byId("return-operation").addEventListener("click",()=>{
+  const mode=byId("operation-mode");
+  mode.value="operate";
+  mode.dispatchEvent(new Event("change"));
+  showSettingsPage("run");
+  byId("settings-run").focus();
+});
+byId("layout-open").addEventListener("click",()=>{
+  if(document.pointerLockElement===canvas)document.exitPointerLock();
+  heldKeys.clear();
+  endPassengerTap();
+  if(!layoutDirty)resetLayoutDraft();
+  renderLayoutEditor();
+  byId("layout-editor").showModal();
+  updateLayoutScrollNote();
+});
+byId("layout-close").addEventListener("click",()=>byId("layout-editor").close());
+byId("layout-editor").addEventListener("close",()=>{
+  clearInsertionCursor();
+  layoutPalette=null;
+  byId("layout-open").focus({preventScroll:true});
+});
+new ResizeObserver(entries=>{
+  const {width,height}=entries[0].contentRect;
+  canvasWidth=width;
+  canvasHeight=height;
+  schedule();
+}).observe(canvas);
+const workspace=byId("workspace");
+const viewerChrome=["view-toolbar","replay-toolbar","simulation-inspector"].map(byId);
+const fitSettings=()=>{
+  const top=workspace.getBoundingClientRect().top+window.scrollY;
+  workspace.style.setProperty("--workspace-top",Math.ceil(top)+"px");
+  const chromeHeight=viewerChrome.reduce((sum,element)=>sum+element.offsetHeight,0);
+  workspace.style.setProperty("--viewer-chrome",chromeHeight+"px");
+};
+const workspaceObserver=new ResizeObserver(fitSettings);
+for(const element of [byId("viewer-heading"),...viewerChrome])workspaceObserver.observe(element);
+window.addEventListener("resize",fitSettings);
+fitSettings();
+__MOBILE_JS__
+schedule();
+} catch(error) {
+  logEvent("描画エラー",error.message,{stack:error.stack});
+  console.error(error);
+  showError();
+}
+})();
+</script>
+</html>

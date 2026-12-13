@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
 <title>改札機シミュレータ</title>
 <style>
 :root{font-family:Inter,"Hiragino Sans",system-ui,sans-serif;color:#17303b;background:#edf2f3}
@@ -24,11 +23,6 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100d
 #settings-result:empty{display:none}
 #settings-result[data-error]{color:#902638}
 @media(max-width:620px){#settings-files{margin-left:0}#settings-result{top:86px}}
-[role="tabpanel"]{position:relative}
-[role="tabpanel"][aria-busy=true]::after{
-  position:absolute;inset:0;content:attr(data-loading);display:grid;place-content:center;
-  color:#006957;font-weight:600;background:#edf2f3;
-}
 main,[role="tabpanel"]{height:100%;min-height:0}
 iframe{display:block;width:100%;height:100%;border:0}
 #screen-layout,#file-menu{font:600 13px system-ui;color:inherit;border:1px solid #aebfc5;border-radius:7px;background:white;padding:5px}
@@ -71,6 +65,9 @@ iframe{display:block;width:100%;height:100%;border:0}
   <div role="tabpanel" id="panel-eg7000" aria-labelledby="tab-eg7000" hidden></div>
   <div role="tabpanel" id="panel-eg30" aria-labelledby="tab-eg30" hidden></div>
 </main>
+<script id="data-eg40" type="text/plain">__EG40_VIEWER__</script>
+<script id="data-eg7000" type="text/plain">__EG7000_VIEWER__</script>
+<script id="data-eg30" type="text/plain">__EG30_VIEWER__</script>
 <script>
 const tabs=[...document.querySelectorAll('[role="tab"]')];
 
@@ -92,15 +89,27 @@ const fileMenu=document.getElementById("file-menu");
 fileMenu.onclick=()=>fileMenu.setAttribute("aria-expanded",fileMenu.getAttribute("aria-expanded")!=="true");
 document.addEventListener("click",e=>{if(e.target!==fileMenu)fileMenu.setAttribute("aria-expanded","false")});
 window.addEventListener("blur",()=>fileMenu.setAttribute("aria-expanded","false"));
+// Decode in aligned chunks so loading the viewer never allocates an array
+// of millions of individual JS numbers on smaller devices.
+function decodeViewer(encoded){
+  const decoder=new TextDecoder(),parts=[];
+  for(let i=0;i<encoded.length;i+=131072){
+    const chars=atob(encoded.slice(i,i+131072)),bytes=new Uint8Array(chars.length);
+    for(let n=0;n<chars.length;n++)bytes[n]=chars.charCodeAt(n);
+    parts.push(decoder.decode(bytes,{stream:true}));
+  }
+  return parts.join("")+decoder.decode();
+}
 function loadModel(tab){
   const model=modelKey(tab);
   if(modelFrames.has(model))return modelFrames.get(model);
   const panel=document.getElementById(tab.getAttribute("aria-controls"));
+  const data=document.getElementById("data-"+model);
   const frame=document.createElement("iframe");
   frame.title=tab.textContent+" シミュレータ";
   frame.allowFullscreen=true;
   frame.dataset.layout=layoutChoice.value;
-  frame.src="./"+model+".html?v=de721fee17c4";
+  frame.srcdoc=decodeViewer(data.textContent);
   const ready=new Promise((resolve,reject)=>{
     frame.addEventListener("load",()=>{
       const settings=frame.contentWindow?.simulatorSettings;
@@ -113,10 +122,6 @@ function loadModel(tab){
     },{once:true});
   });
   modelFrames.set(model,ready);
-  panel.dataset.loading=tab.textContent+" を読み込んでいます…";
-  panel.setAttribute("aria-busy","true");
-  const done=()=>panel.removeAttribute("aria-busy");
-  ready.then(done,done);
   panel.append(frame);
   return ready;
 }

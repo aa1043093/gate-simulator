@@ -1,0 +1,89 @@
+<dialog id="gate-monitor" aria-label="EG40 監視盤">
+<div class="gate-monitor-scroll">
+<div class="gate-monitor-screen">
+<div class="gate-monitor-sidebar">
+<time id="monitor-clock" class="gate-monitor-clock"></time>
+<div class="gate-monitor-location">中央大塚口</div>
+<div class="gate-monitor-operating">
+<div class="gate-monitor-label">自動開閉時刻</div>
+<div class="gate-monitor-hours"><span>始 3:40</span><span>終 2:30</span></div>
+<div class="gate-monitor-label">運用状態</div>
+<div id="monitor-operation" class="gate-monitor-operation">終業開</div>
+</div>
+<div class="gate-monitor-label">通信状態</div>
+<ul class="gate-monitor-links">
+<li>統合監視盤</li><li>データ集計機</li><li>TOMAS駅サーバ</li><li>ID管理システム</li>
+</ul>
+<div class="gate-monitor-side-foot">
+<div class="gate-monitor-received" id="monitor-received" hidden><div class="gate-monitor-label">受信データ</div></div>
+<div class="gate-monitor-label" id="monitor-warning-label">IC警告表示</div>
+<div class="gate-monitor-warning">
+<strong>【警告】</strong><span>オフピーク判定切設定中</span>
+</div>
+</div>
+</div>
+<div class="gate-monitor-board" id="monitor-board">
+<nav class="gate-monitor-tabs" aria-label="監視盤メニュー">
+<button type="button" id="monitor-status-tab" aria-pressed="true">監視</button>
+<button type="button" id="monitor-route-tab" aria-pressed="false">通路</button>
+<button type="button" disabled>電源</button>
+<button type="button" id="monitor-settings-tab" aria-pressed="false">設定</button>
+<button type="button" disabled>データ</button>
+<button type="button" class="gate-monitor-emergency" disabled>緊急</button>
+</nav>
+<div class="gate-monitor-settings" id="monitor-settings-panel" hidden>
+<div class="gate-monitor-settings-head"><h2>運用設定</h2><span id="monitor-settings-changes"></span></div>
+<div class="gate-monitor-settings-content">
+<details open>
+<summary>人間検知設定</summary>
+<div id="monitor-detection-options" class="gate-monitor-settings-lanes"></div>
+<div class="gate-monitor-settings-actions"><span>全号機</span>
+<button type="button" id="monitor-detection-all-on">入</button><button type="button" id="monitor-detection-all-off">切</button>
+</div>
+</details>
+<details id="monitor-judgment-settings" hidden>
+<summary>判定動作設定</summary>
+<label>対象号機 <select id="monitor-judgment-lane"></select></label>
+<label><input type="checkbox" id="monitor-return-ticket"> きっぷ受取まで奥のフラップを閉じる</label>
+<label><input type="checkbox" id="monitor-admission-entry"> 入場券・入場時にシャッターを保持</label>
+<label><input type="checkbox" id="monitor-admission-exit"> 入場券・出場時にシャッターを保持</label>
+</details>
+</div>
+<div class="gate-monitor-settings-footer">
+<p id="monitor-settings-message" role="status"></p>
+<div class="gate-monitor-settings-actions end">
+<button type="button" id="monitor-settings-cancel">キャンセル</button>
+<button type="button" id="monitor-settings-apply">確定</button>
+</div>
+</div>
+</div>
+<div class="gate-monitor-row gate-monitor-alerts">
+<span class="gate-monitor-row-label">異常</span>
+<div class="gate-monitor-columns" id="monitor-alerts"></div>
+</div>
+<div class="gate-monitor-row gate-monitor-routes">
+<span class="gate-monitor-row-label" id="monitor-mode-label">通路</span>
+<div class="gate-monitor-route-content">
+<div class="gate-monitor-columns" id="monitor-routes"></div>
+<div class="gate-monitor-route-controls" id="monitor-route-controls" hidden>
+<div class="gate-monitor-reset-switch">
+<span aria-hidden="true">リセット<br>ボタン</span>
+<button type="button" id="monitor-reset-enable" aria-label="リセットボタン" aria-pressed="false"><span id="monitor-reset-label">切</span></button>
+</div>
+<button type="button" id="monitor-apply-route" disabled>確定</button>
+</div>
+</div>
+</div>
+<div class="gate-monitor-row gate-monitor-resets">
+<span class="gate-monitor-row-label">リセット</span>
+<div class="gate-monitor-columns" id="monitor-resets"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="gate-monitor-footer">
+<p id="monitor-guide" role="status"></p>
+<button id="monitor-pip" type="button" aria-pressed="false">PiP表示</button>
+<button id="monitor-close" type="button">閉じる</button>
+</div>
+</dialog>

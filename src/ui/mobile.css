@@ -1,0 +1,113 @@
+#touch-console,#touch-nav{display:none}
+body.phone{
+ --dock:calc(56px + env(safe-area-inset-bottom,0px));--panel:min(74dvh,630px);
+ margin:0;max-width:none;padding:0;height:100dvh;overflow:hidden;
+ --teal:#006957;--line:#c7d5da;--ink:#15313d;
+}
+.phone :is(button,summary,select){touch-action:manipulation}
+.phone .workspace{display:block;height:100%;margin:0}
+.phone .workspace>section{height:100%;border:0;border-radius:0}
+.phone #simulation-screen{height:100%;display:flex;flex-direction:column;position:relative}
+.phone #view-toolbar{flex:none;min-height:0;gap:4px;padding:4px 6px;flex-wrap:nowrap;justify-content:space-between;font-size:12px;border-bottom:1px solid var(--line)}
+.phone #view-toolbar>label{font-size:0;gap:0}
+.phone #view-toolbar :is(select,summary,button){font-size:12px;padding:0 7px;height:36px;white-space:nowrap;line-height:34px}
+.phone #view-toolbar summary{font-weight:600}
+.phone #view-toolbar .view-actions{margin-left:0}
+.phone #view-toolbar details{position:static}
+.phone #view-toolbar .view-options{top:45px;left:auto;right:8px;z-index:9;max-height:calc(100dvh - 55px);overflow:auto}
+.phone #view-toolbar .view-actions #monitor-open-fullscreen{display:none}
+.phone .stage{flex:1;min-height:0}
+.phone #simulation-screen .stage #scene{height:100%}
+.phone #touch-console{display:block;flex:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.phone #touch-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);background:#f5f9fa}
+.phone #touch-bar button{min-height:39px;font-size:13px;padding:4px 10px;flex:none;font-weight:650}
+.phone #touch-start,.phone #touch-media[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+.phone[data-playing] #touch-start{background:white;color:#8e3140;border-color:#d7c2c7}
+.phone #touch-state{margin-left:auto;color:#42616e;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phone #touch-pad{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px clamp(12px,5vw,36px);background:#e8f0f2}
+.phone #touch-stick{position:relative;width:clamp(96px,16dvh,138px);aspect-ratio:1;flex:none;border-radius:50%;touch-action:none;background:#cedfe4;border:1px solid #adc5cd;color:#416876;box-shadow:inset 0 3px 10px #183f5024}
+.phone #touch-stick svg{position:absolute;inset:0;width:100%}
+.phone #touch-thumb{position:absolute;inset:29%;border-radius:50%;background:white;border:2px solid #618796;box-shadow:0 3px 5px #16364438}
+.phone #touch-stick:active #touch-thumb{background:#89efcf;border-color:#006957}
+.phone #touch-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(52vw,270px);gap:6px}
+.phone #touch-keys button{min-height:clamp(45px,7dvh,61px);padding:3px;font-size:clamp(12px,3.35vw,15px);font-weight:700;touch-action:none}
+.phone #touch-keys small{display:block;font-size:10px;font-weight:500}
+.phone #touch-ic{background:#006957;color:white;border-color:#005842}
+.phone #touch-keys button:is(:active,[aria-pressed=true]){background:#b0f3de;color:#03443c;border-color:var(--teal)}
+.phone #touch-tip{font-size:13px;font-weight:500;color:#385662;line-height:1.85}
+.phone:not([data-playing]) :is(#touch-keys,#touch-media),.phone[data-playing] #touch-tip,
+.phone:not([data-media]) #traveler-media,.phone [data-replay] #touch-console{display:none}
+.phone #traveler-media{max-width:calc(100% - 12px);max-height:65%;overflow:auto}
+.phone #touch-nav{display:flex;flex:none;height:var(--dock);padding:0 3px env(safe-area-inset-bottom,0px);background:white;z-index:14;border-top:1px solid var(--line)}
+.phone #touch-nav button{display:grid;justify-items:center;align-content:center;gap:2px;flex:1;border:0;border-radius:0;color:#4a6470;font-size:11px;font-weight:650;padding:2px;background:white}
+.phone #touch-nav button[aria-pressed=true]{background:#e3f5ef;color:var(--teal);box-shadow:inset 0 3px var(--teal)}
+.phone #touch-nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.phone .simulator-expanded #touch-nav{display:none}
+.phone :is(#viewer-heading,#simulation-inspector,#workspace>aside,#replay-toolbar){display:none}
+.phone :is(#viewer-heading,#simulation-inspector,#workspace>aside){
+ position:fixed;z-index:12;bottom:var(--dock);left:0;right:0;top:auto;height:var(--panel);margin:0 auto;max-width:720px;
+ border-radius:16px 16px 0 0;overflow:auto;background:white;box-shadow:0 -8px 36px #0a233755;overscroll-behavior:contain;
+}
+.phone:is([data-sheet=settings],[data-sheet=station]) #workspace>aside,
+.phone[data-sheet=info] #simulation-inspector,.phone[data-sheet=more] #viewer-heading{display:block}
+.phone #workspace>aside>.settings-content{max-height:none;overflow:visible}
+.phone .settings-nav{position:sticky;top:0;z-index:3;display:flex;overflow:auto;background:white;padding:4px}
+.phone .settings-nav button{flex:1;padding:8px 6px;min-height:40px;font-size:12px}
+.phone #workspace>aside .settings-head{padding:10px 12px 6px}
+.phone #lane-message:empty{display:none}
+.phone #workspace>aside :is(select,input:not([type=checkbox],[type=radio]),button){min-height:40px}
+.phone #workspace>aside :is(select,input:not([type=checkbox],[type=radio])){font-size:16px;min-width:0;max-width:100%}
+.phone #workspace>aside summary{padding-block:9px}
+.phone[data-sheet=info] #simulation-inspector{height:min(48dvh,410px)}
+.phone #inspector-panels{height:calc(100% - 43px)}
+.phone .inspector-tabs button{height:39px}
+.phone[data-sheet=more] #viewer-heading{padding:16px;height:min(52dvh,370px);padding-bottom:100px}
+.phone #viewer-heading .header-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.phone #viewer-heading .header-actions :is(button,select){min-height:42px;font-size:13px}
+.phone #viewer-heading .header-actions label,.phone #standalone-settings{grid-column:1/-1;flex-wrap:wrap}
+.phone[data-sheet=more] #replay-toolbar,.phone [data-replay] #replay-toolbar{display:flex;order:1}
+.phone[data-sheet=more] #replay-toolbar{position:fixed;z-index:13;left:0;right:0;bottom:var(--dock);margin:auto;background:#eef5f6;max-width:720px}
+.phone #touch-nav{order:2}
+.phone #passenger-status:not(:empty){position:static;clip-path:none;width:auto;height:auto;max-height:3.3em;line-height:1.45;text-align:center;font-size:12px;white-space:normal;color:#e3f0f2;background:#142c36;padding:3px 8px;order:0}
+.phone #touch-console{order:1}
+.phone #traveler-actions>.traveler-commands,.phone kbd,.phone #station-player-hint{display:none}
+.phone #passenger-tap{touch-action:none}
+.phone #touch-nav button,.phone #view-toolbar,.phone #touch-bar button{-webkit-user-select:none;user-select:none}
+.phone #simulation-screen:not(.simulator-expanded) #touch-stick{max-width:34vw}
+.phone #touch-stick{max-width:34vw}
+.phone #traveler-media .media-ic{min-height:42px;min-width:39px}
+.phone #traveler-media .media-ticket{min-height:42px}
+.phone #touch-keys button:disabled{background:#dce6ea;color:#637985;border:1px solid #becdd4}
+.phone #touch-ic[aria-pressed=true]{background:#a9f3d9;color:#103932}
+.phone #touch-stick:active{box-shadow:inset 0 0 0 2px #22977f}
+.phone .settings-nav button[aria-pressed=true]{color:var(--teal)}
+.phone #touch-dash[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--teal)}
+.phone #touch-nav button:focus-visible{outline-offset:-3px}
+.phone .stage:has(.traveler-media:not([hidden])) .station-speech{bottom:8%}
+.phone[data-media] .stage .station-speech{bottom:105px}
+@media(max-width:385px){
+ .phone #view-toolbar :is(select,button,summary){padding:0 4px;font-size:11px}
+ .phone #view-toolbar summary::after{display:none}
+ .phone #touch-pad{padding-inline:9px}
+ .phone #touch-keys button{font-size:11px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ body.phone{--dock:44px;--panel:calc(100dvh - var(--dock) - 18px)}
+ .phone #touch-nav button{display:flex;align-items:center;gap:6px;justify-content:center}
+ .phone #touch-nav svg{width:18px}
+ .phone #touch-bar{position:absolute;top:0;right:0;height:44px;z-index:2;background:white;padding:3px 6px}
+ .phone #touch-state{display:none}
+ .phone #touch-pad{position:absolute;z-index:2;bottom:calc(var(--dock) + 9px);left:0;right:0;background:none;pointer-events:none;padding:0 16px}
+ .phone .simulator-expanded #touch-pad{bottom:10px}
+ .phone #touch-stick,.phone #touch-keys{pointer-events:auto;opacity:.92}
+ .phone #touch-keys{width:170px;gap:4px}
+ .phone #touch-keys button{font-size:12px}
+ .phone #touch-tip,.phone #passenger-status:not(:empty){display:none}
+ .phone #view-toolbar{justify-content:start}
+ .phone #traveler-media{top:5px;bottom:auto;left:50%;transform:translateX(-50%);max-width:75%}
+ .phone[data-sheet=more] #viewer-heading,.phone[data-sheet=info] #simulation-inspector{height:var(--panel)}
+}
+@media(max-height:540px) and (orientation:landscape) and (max-width:675px){
+ .phone #view-toolbar summary::after{display:none}
+ .phone #view-toolbar :is(select,button,summary),.phone #touch-bar button{font-size:11px;padding:0 4px}
+}
