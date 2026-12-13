@@ -144,7 +144,14 @@ const loadSettings=document.getElementById("load-settings");
 const settingsFile=document.getElementById("settings-file");
 const settingsResult=document.getElementById("settings-result");
 
-function showSettingsStatus(message,error=false){
+let settingsStatusTimer;
+function showSettingsStatus(message,error=false,temporary=false){
+  clearTimeout(settingsStatusTimer);
+  if(temporary)settingsStatusTimer=setTimeout(()=>{
+    settingsResult.textContent="";
+    settingsResult.hidden=true;
+  },3000);
+  settingsResult.hidden=false;
   settingsResult.textContent=message;
   settingsResult.toggleAttribute("data-error",error);
 }
@@ -166,7 +173,7 @@ saveSettings.addEventListener("click",()=>runSettingsAction(async()=>{
   link.download="改札機シミュレータ設定.json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
-  showSettingsStatus("3機種の設定を保存しました。");
+  showSettingsStatus("3機種の設定を保存しました。",false,true);
 }));
 loadSettings.addEventListener("click",()=>settingsFile.click());
 settingsFile.addEventListener("change",()=>{
@@ -190,7 +197,7 @@ settingsFile.addEventListener("change",()=>{
     });
     const selected=targets.find(tab=>modelKey(tab)===payload.selectedModel)??targets[0];
     selectModel(selected);
-    showSettingsStatus(targets.length+"機種の設定を読み込みました。");
+    showSettingsStatus(targets.length+"機種の設定を読み込みました。",false,true);
   });
 });
 

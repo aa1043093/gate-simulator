@@ -228,14 +228,22 @@ function advancePassengerGait(p,distance,elapsed){
     const bump=p.bumpGlance?.until>now?p.bumpGlance.angle*clamp((p.bumpGlance.until-now)/400,0,1):0;
     const route=p.routeGlance;
     const routeLook=route?.until>now?route.angle*Math.sin(Math.PI*clamp((now-route.at)/(route.until-route.at),0,1)):0;
-    p.headTurn=look+(clamp((p.lookTarget??0)+glance+bump+routeLook,-1,1)-look)*(1-Math.exp(-elapsed*7));
+    const traffic=p.trafficLook?.until>now?p.trafficLook:null;
+    const attention=traffic?traffic.angle:(p.lookTarget??0)+glance+bump+routeLook;
+    p.headTurn=look+(clamp(attention,-1,1)-look)*(1-Math.exp(-elapsed*7));
     const stance=p.stillFor>.45?(p.idleWidth??0)*(cue?.kind==="behind"?.79:1):0;
     const next=(p.idleStance??0)+(stance-(p.idleStance??0))*(1-Math.exp(-elapsed*4));
     p.idleStance=Math.abs(stance-next)<.002?stance:next;
     if(p.phone){
-      const target=Number(p.phoneBrowsing && !p.running && !p.jogging && !p.cardHeld && !p.magneticReach &&
+      const walkingFree=p.hallExit && !p.crowdDelay && !p.hallAvoid && !p.hallFollow;
+      if(walkingFree && (!p.phoneCheck || now>p.phoneCheck.until)){
+        const down=!p.phoneCheck?.down;
+        const duration=down?800+(p.reactionMs??320)*1.6:1500+((p.number??0)%9)*300;
+        p.phoneCheck={down,until:now+duration};
+      }
+      const target=Number(!traffic && p.phoneBrowsing && !p.running && !p.jogging && !p.cardHeld && !p.magneticReach &&
         !p.stationGesture && !(p.stationUtterance?.until>now) && !p.stationRecovery && !p.retreatYield && !(route?.until>now) &&
-        (p.stillFor>.5 || (p.queueOffset!=null && (p.number%4<2 || p.phase==="approach"))));
+        (p.stillFor>.5 || walkingFree && p.phoneCheck.down || (p.queueOffset!=null && (p.number%4<2 || p.phase==="approach"))));
       const look=p.phoneLook??0;
       const easing=look+(target-look)*(1-Math.exp(-elapsed*5));
       p.phoneLook=Math.abs(target-easing)<.015?target:easing;

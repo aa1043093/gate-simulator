@@ -164,7 +164,7 @@ function eg7000CreditContent(credit,side){
 
 function eg7000StandbyContent(lane,side){
   if(!hasLaneMagneticReader(lane,side))return lcdScreen("ic-only");
-  return lcdScreen(stationIsTransfer()?"insert-existing":"insert-fare-and-express");
+  return lcdScreen(stationIsTransfer()?"insert-all":"insert-fare-and-express");
 }
 
 const shinkansenInspectionScreens=new Map([
@@ -241,6 +241,9 @@ function eg7000MonitorContent(lane,side,position,time){
     return shinkansenInspectionScreens.get(selected)?.[1]??inspectionScreens[selected];
   }
   const state=lane.fare,alarm=lane.unpaidAlarm,handler=lane.ticketHandler;
+  if(state?.errorKind==="magnetic-detection"){
+    return side===state.errorSide || lane.mode==="both" && position==="in"?{art:"other-lane",error:true}:null;
+  }
   const errorTicket=state?.magneticErrorTicket??alarm?.errorTicket;
   const diagnostic=gateDiagnosticDisplay(lane,side,position,time);
   if(diagnostic)return diagnostic.error?eg7000ErrorContent(diagnostic.error,errorTicket,side):
@@ -266,7 +269,7 @@ function eg7000MonitorContent(lane,side,position,time){
     if(!(state.errorWaitsForCredit && state.credits.length) && eg7000PassedEntranceNotice(track,side))
       return {art:"other-lane",error:true};
     if(error.startsWith("magnetic-")){
-      const returning=errorTicket?.slot!=="inlet" &&
+      const returning=errorTicket?.deferredError || errorTicket?.slot!=="inlet" &&
         ["waiting-outlet","returning","ready"].includes(errorTicket?.phase);
       return {art:returning?"take-and-check":"check-display",error:true};
     }
@@ -403,6 +406,6 @@ function drawEg7000PassengerScreens(lane,time){
   }
 }
 
-for(const art of ["insert-fare-and-express","insert-existing","ic-only","processing","advance","take-ticket","thank-you"]){
+for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

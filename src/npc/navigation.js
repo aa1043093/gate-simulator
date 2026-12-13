@@ -140,6 +140,24 @@ function stationClearSegment(x,z,tx,tz,obstacles){
   return true;
 }
 
+// Layout changes replace the inflated obstacle array. Keep only directed
+// corner-to-corner visibility in this cache, never people or endpoints.
+const stationCornerGraphs=new WeakMap();
+function stationCornerGraph(obstacles){
+  let graph=stationCornerGraphs.get(obstacles);
+  if(graph)return graph;
+  const nodes=[];
+  for(const {x,z,c,s,left,right,low,high} of obstacles){
+    for(const px of [left-.012,right+.012])for(const pz of [low-.012,high+.012]){
+      const corner={x:x+c*px+s*pz,z:z-s*px+c*pz};
+      if(stationClearSegment(corner.x,corner.z,corner.x,corner.z,obstacles))nodes.push(corner);
+    }
+  }
+  graph={nodes,edges:[]};
+  stationCornerGraphs.set(obstacles,graph);
+  return graph;
+}
+
 function stationHallWaypoint(p,x,z,obstacles){
   const clear=(a,b)=>stationClearSegment(a.x,a.z,b.x,b.z,obstacles);
   const goal={x,z};
@@ -147,13 +165,8 @@ function stationHallWaypoint(p,x,z,obstacles){
   const cached=p.hallWaypoint;
   if(cached?.obstacles===obstacles && cached.x===x && cached.z===z &&
      Math.hypot(cached.point.x-p.x,cached.point.z-p.z)>.015 && clear(p,cached.point))return cached.point;
-  const nodes=[p,goal];
-  for(const {x,z,c,s,left,right,low,high} of obstacles){
-    for(const px of [left-.012,right+.012])for(const pz of [low-.012,high+.012]){
-      const corner={x:x+c*px+s*pz,z:z-s*px+c*pz};
-      if(stationClearSegment(corner.x,corner.z,corner.x,corner.z,obstacles))nodes.push(corner);
-    }
-  }
+  const graph=stationCornerGraph(obstacles);
+  const nodes=[p,goal,...graph.nodes];
   const distance=nodes.map((_,index)=>index?Infinity:0),first=[],closed=new Set();
   for(let count=0;count<nodes.length;count++){
     let current=-1;
@@ -167,8 +180,17 @@ function stationHallWaypoint(p,x,z,obstacles){
     closed.add(current);
     for(let i=1;i<nodes.length;i++){
       if(closed.has(i))continue;
-      const a=nodes[current],b=nodes[i],total=distance[current]+Math.hypot(a.x-b.x,a.z-b.z);
-      if(total>=distance[i] || !clear(a,b))continue;
+      const a=nodes[current],b=nodes[i];
+      const edges=current>=2 && i>=2?(graph.edges[current]??=[]):null;
+      let length=edges?.[i];
+      if(length==null){
+        length=Math.hypot(a.x-b.x,a.z-b.z);
+        if(distance[current]+length>=distance[i])continue;
+        if(!clear(a,b))length=Infinity;
+        if(edges)edges[i]=length;
+      }
+      const total=distance[current]+length;
+      if(total>=distance[i])continue;
       distance[i]=total;
       first[i]=first[current]??b;
     }
@@ -207,7 +229,8 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
     const clear=(x,z)=>stationClearSegment(p.x,p.z,x,z,obstacles) &&
       !stationWalkingBlocked(p,p.x,p.z,x,z,people);
     const current=p.hallAvoid;
-    if(current && Math.hypot(current.goalX-x,current.goalZ-z)<(staff?.45:.20) && stationTime<current.until){
+    const previousMeeting=p.meeting;
+    if(current && (current.exit.x-p.x)*ux+(current.exit.z-p.z)*uz>-.015 && Math.hypot(current.goalX-x,current.goalZ-z)<(staff?.45:.20) && stationTime<current.until){
       if(!current.along && Math.hypot(current.x-p.x,current.z-p.z)<=.035)current.along=true;
       const point=current.along?current.exit:current;
       if(Math.hypot(point.x-p.x,point.z-p.z)>.035 && stationClearSegment(p.x,p.z,point.x,point.z,obstacles)){
@@ -226,12 +249,13 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       const clearance=stationBodyClearance(p,person)+.025*stationMeters;
       if(ahead<-.015 || ahead>remaining+.12 || Math.abs(lateral)>clearance+1.8*stationMeters*horizon)continue;
       const motion=stationSeenMotion(person,stationTime);
-      const velocity=motion && gateStationVector(person.station?.lane??person.queuedIn?.lane,motion.x,motion.z);
+      const frame=person.station?.lane??person.queuedIn?.lane;
+      const velocity=motion && frame?.setFrame?gateStationVector(frame,motion.x,motion.z):motion;
       const speedAlong=velocity?velocity.x*ux+velocity.z*uz:0;
       if(velocity && ahead>clearance && !staff && !p.forcedPass){
         const crossing=velocity.z*ux-velocity.x*uz;
         const hazard=stationCrossingForecast(ahead,lateral,intended-speedAlong,crossing,clearance,horizon);
-        if(hazard && (!conflict || hazard.time<conflict.time))conflict={...hazard,person,lateral,clearance};
+        if(hazard && (!conflict || hazard.time<conflict.time))conflict={...hazard,person,lateral,clearance,ahead,crossingSpeed:crossing,speedAlong};
       }
       if(ahead>lookahead || Math.abs(lateral)>clearance)continue;
       const distance=Math.hypot(px,pz);
@@ -240,6 +264,12 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         continue;
       }
       if(!obstacle || ahead<obstacle.ahead)obstacle={person,ahead,lateral,clearance,distance,speedAlong};
+    }
+    if(!staff && (conflict || obstacle)){
+      const encounter=conflict??obstacle;
+      const angle=Math.atan2(-uz*encounter.lateral+ux*encounter.ahead,
+        ux*encounter.lateral+uz*encounter.ahead);
+      p.trafficLook={angle:clamp(angleDifference(angle+Math.PI,p.facing),-.75,.75),until:stationTime+340};
     }
     if(leader){
       const motion=stationSeenMotion(p,stationTime);
@@ -250,9 +280,23 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
     if(conflict && !leader && !obstacle){
       // Keep a passing side while approaching the same person. A blocked
       // shoulder means slowing to let them pass rather than turning in place.
-      const side=p.meeting?.person===conflict.person?p.meeting.side:
+      const same=previousMeeting?.person===conflict.person;
+      const side=same?previousMeeting.side:
         Math.abs(conflict.miss)<.04*stationMeters?-1:-Math.sign(conflict.miss);
       p.meeting={person:conflict.person,side};
+      if(conflict.crossing){
+        // Predict the far edge of the crossing person's body and case.
+        // Aim for the opening behind them, allowing time for the case to clear.
+        const {ahead,lateral,crossingSpeed,speedAlong,clearance,person}=conflict;
+        const tail=(person.baggage==="suitcase"?.42:person.baggage==="stroller"?.27:.06)*stationMeters;
+        const clearsIn=(clearance+tail-Math.sign(crossingSpeed)*lateral)/Math.abs(crossingSpeed);
+        const freeRun=ahead+speedAlong*clearsIn-clearance*.65;
+        const gapSpeed=freeRun/Math.max(.12,clearsIn);
+        const yieldPace=clamp(gapSpeed/p.speed,.12,paceLimit);
+        const previous=same?previousMeeting.pace??paceLimit:paceLimit;
+        p.meeting.pace=previous+(yieldPace-previous)*(1-Math.exp(-elapsed*9));
+        pace=Math.min(pace,p.meeting.pace);
+      }
       const lead=Math.min(remaining,Math.max(intended*conflict.time,conflict.clearance));
       const shift=side*Math.min(lead*.52,conflict.clearance*1.22-Math.abs(conflict.miss));
       const tx=p.x+ux*lead-uz*shift,tz=p.z+uz*lead+ux*shift;
@@ -260,7 +304,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         walkStationActor(p,tx,tz,elapsed,false,pace*.93,obstacles,0,false,people);
         return false;
       }
-      pace=Math.min(pace,.38+.54*conflict.time/horizon);
+      if(!conflict.crossing)pace=Math.min(pace,.38+.54*conflict.time/horizon);
     }else p.meeting=null;
     if(!obstacle)p.crowdDelay=null;
     if(obstacle){
@@ -284,6 +328,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
           const along=Math.max(0,Math.min(remaining,obstacle.ahead+obstacle.clearance)-forward);
           const exit={x:clamp(avoidX+ux*along,-apronLimit,apronLimit),
             z:clamp(avoidZ+uz*along,left-stationSpread,right+stationSpread)};
+          if(!stationClearSegment(avoidX,avoidZ,exit.x,exit.z,obstacles))continue;
           p.hallAvoid={person:obstacle.person,side:bypass,x:avoidX,z:avoidZ,exit,
             goalX:x,goalZ:z,until:stationTime+2600};
           walkStationActor(p,avoidX,avoidZ,elapsed,false,Math.min(.78,paceLimit),obstacles,0,true,people);
@@ -325,22 +370,33 @@ function walkStationToExit(item,x,z,elapsed){
       if(cost<best){best=cost;target=point;}
     }
     if(!target){
-      // Leave through the part of the boundary ahead. A fixed lateral
-      // destination makes otherwise parallel streams cross each other.
+      // Fan out towards a personal destination, weighing the next few metres
+      // of visible traffic. A group can converge gradually beyond the gates.
       const [left,right]=stationWorldLateralBounds();
       const near=clamp(p.z,left+.12,right-.12);
       const side=(p.number??0)%2?1:-1;
-      const offsets=[0,.30*side,-.30*side,.64*side,-.64*side,1.15*side,-1.15*side,z-near];
+      const depth=Math.abs(x-p.x),reach=Math.min(depth,2.5*stationMeters);
+      const desired=clamp((companionExit?.z??z)-near,-depth*.63,depth*.63);
+      const stream=stationPeopleInBounds(p,p.x,p.z,p.x+direction*reach,p.z,reach*.68+.4*stationMeters);
+      const offsets=[desired,0,.45*side,-.45*side,.86*side,-.86*side,z-near];
       for(const shift of offsets){
         const lateral=clamp(near+shift,left+.12,right-.12);
         if(blocked && !exit.id && Math.abs(lateral-exit.z)<.10)continue;
-        const point={x,z:lateral};
-        if(!reachable(point))continue;
-        if(!shift || stationClearSegment(p.x,p.z,x,lateral,obstacles)){
-          target=point;
-          break;
+        let score=Math.abs(shift-desired)*.45+Math.abs(shift)*.16;
+        if(score>=best)continue;
+        for(const person of stream){
+          const ahead=(person.x-p.x)*direction;
+          if(ahead<0 || ahead>reach)continue;
+          const gap=Math.abs(person.z-p.z-(lateral-p.z)*ahead/Math.max(.01,depth));
+          score+=Math.max(0,.55*stationMeters-gap)*(.5+ahead/reach);
         }
-        target??=point;
+        if(score>=best)continue;
+        const point={x,z:lateral};
+        if(!stationClearSegment(p.x,p.z,x,lateral,obstacles)){
+          if(target || !reachable(point))continue;
+          score+=stationMeters;
+        }
+        if(score<best){target=point;best=score;}
       }
     }
     if(target)exit={...target,edge:x,origin:z,obstacles,

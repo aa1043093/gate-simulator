@@ -272,6 +272,7 @@ function saveSimulatorSettingsFile(payload){
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 if(window===window.parent){
+  let resultTimer;
   const controls=byId("standalone-settings"), input=byId("settings-file"), status=byId("settings-file-status");
   controls.hidden=false;
   byId("settings-export").addEventListener("click",()=>saveSimulatorSettingsFile({format:simulatorSettingsFormat,
@@ -279,6 +280,7 @@ if(window===window.parent){
   byId("settings-import").addEventListener("click",()=>input.click());
   input.addEventListener("change",async()=>{
     if(!input.files.length)return;
+    clearTimeout(resultTimer);
     status.hidden=false;
     try{
       if(input.files[0].size>2_000_000)throw new Error("設定ファイルが大きすぎます。");
@@ -288,6 +290,7 @@ if(window===window.parent){
       if(!applySimulatorSettings(prepareSimulatorSettings(file.models[simulatorModel])))
         throw new Error("旅客操作・駅運用・録画などを終了してから読み込んでください。");
       status.textContent="設定を読み込みました。";
+      resultTimer=setTimeout(()=>{status.hidden=true;status.textContent="";},3000);
     }catch(error){status.textContent=error.message;}
     finally{input.value="";}
   });

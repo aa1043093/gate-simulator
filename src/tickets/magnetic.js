@@ -297,6 +297,15 @@ function removeReadyMagneticFromOutlet(lane,ticket){
   delete lane.ticketOutlets[ticket.side];
   dismissUnclaimedTicketDisplay(lane,ticket);
   ticket.phase="taken";
+  const audio=lane.audio;
+  if(audio?.detection===ticket){
+    audio.detection=null;
+    if(audio.system?.detection===ticket){
+      const source=audio.system.source;
+      audio.system=null;
+      if(source){source.onended=null;source.stop();}
+    }
+  }
   return true;
 }
 
@@ -405,6 +414,9 @@ function magneticReadResult(lane,ticket,now){
       liveSensorTravelers().find(t=>t.id===ticket.trackId)):null;
     startFareError(state,ticket.side,errorKind,now,track?.id??null);
     state.errorTravelerLeft=live && ticket.trackId!=null && !track;
+    // Passage on an older credit is not departure of this ticket's owner.
+    // Keep the origin on the physical ticket even after that credit is spent.
+    ticket.deferredError=state.errorWaitsForCredit;
     ticket.errorKind=state.errorKind;
     state.magneticErrorTicket=ticket;
     if(traveler)noteStationGateFareError(traveler,lane,ticket.side,now,ticket.errorKind);
@@ -508,7 +520,7 @@ function issueStationExSlip(lane,traveler,now,side=traveler.side,credit=null){
 function flagUnclaimedExSlip(lane,traveler,now){
   if(!traveler.exSlipPending)return;
   const ticket=[...(lane.exSlips??[]),...outletTickets(lane)].find(item=>item.ex && item.owner===traveler.magneticOwner);
-  if(!ticket)return;
+  if(!ticket || ticket.detectionFault)return;
   traveler.exSlipPending=false;
   ticket.unclaimed=true;
   if(ticket.phase==="ready")startUnclaimedTicketWindow(lane,ticket,now);
@@ -527,7 +539,7 @@ function startUnclaimedTicketWindow(lane,ticket,now){
     followCanStart:()=>!lane.reset && ticket.phase!=="taken" && ticket.phase!=="ejecting"});
 }
 function markMagneticTicketUnclaimed(lane,ticket,now){
-  if(ticket.unclaimed)return;
+  if(ticket.deferredError || ticket.detectionFault || ticket.unclaimed)return;
   ticket.unclaimed=true;
   if(ticket.phase==="ready")startUnclaimedTicketWindow(lane,ticket,now);
   if(!ticket.silentReturn)logEvent("磁気券",magneticWarning,{lane:laneNumber(lane),side:ticket.side});
@@ -550,7 +562,7 @@ function flagDepartedMagnetic(lane,traveler,side,now){
   flagUnclaimedExSlip(lane,traveler,now);
   const ticket=[lane.ticketOutlets?.[side],lane.ticketHandler].find(item=>item && !item.ex && item.owner===traveler.magneticOwner &&
     item.side===side && item.slot==="return");
-  if(!ticket || ticket.phase==="retracting" || lane.ticketPickup?.ticket===ticket || ticket.retractForSuccessor)return false;
+  if(!ticket || ticket.deferredError || ticket.detectionFault || ticket.phase==="retracting" || lane.ticketPickup?.ticket===ticket || ticket.retractForSuccessor)return false;
   // An outstanding credit can predate this return. Only a later transaction
   // can request the slot. A rejected batch has no successor until collected.
   if(!ticket.errorKind && !ticket.silentReturn && !ticket.pickupInterlock){
@@ -571,6 +583,21 @@ function flagDepartedMagnetic(lane,traveler,side,now){
   return !ticket.silentReturn;
 }
 
+const outletDetectionMs=30000;
+function checkOutletDetection(lane,ticket,now){
+  if(ticket.phase!=="ready" || ticket.unclaimed || ticket.retractForSuccessor ||
+     lane.reset || lane.ticketPickup?.ticket===ticket || ticket.detectionFault)return false;
+  schedule();
+  if(!Number.isFinite(ticket.readyAt) || now-ticket.readyAt<outletDetectionMs)return false;
+  const state=lane.fare;
+  ticket.detectionFault=true;
+  startFareError(state,ticket.side,"magnetic-detection",now);
+  state.magneticErrorTicket=ticket;
+  state.errorSoundPending=false;
+  logEvent("磁気券","券検知異常",{lane:laneNumber(lane),side:ticket.side});
+  return true;
+}
+
 function advanceMagneticHandlers(now,lanes=layoutLanes){
   for(const lane of lanes){
     serviceJamAudio(lane,now);
@@ -587,6 +614,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
         logEvent("EX","EXご利用票を発行",ticket.ex);
         changed=true;
       }
+      if(checkOutletDetection(lane,ticket,now))changed=true;
       if(ticket.phase==="ready" && ticket.unclaimedUntil!=null && now>=ticket.unclaimedUntil && lane.ticketPickup?.ticket!==ticket){
         retractMagneticTicket(lane,ticket,ticket.unclaimedUntil);
         changed=true;
@@ -609,6 +637,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
         changed=true;
       }else schedule();
     }
+    serviceDetectionAudio(lane);
     const ticket=lane.ticketHandler;
     if(ticket?.phase==="reading" && !ticket.verdict && now>=(ticket.classifyAt??ticket.readyAt)){
       const error=magneticBatchError(ticket.media,ticket.side,ticket.transfer??stationIsTransfer());
@@ -631,6 +660,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
       }else{
         ticket.phase="ready";
         (lane.ticketOutlets??={})[ticket.side]=ticket;
+        schedule();
         lane.ticketHandler=null;
         if(ticket.retractForSuccessor)retractMagneticTicket(lane,ticket,now);
         else if(ticket.unclaimed)startUnclaimedTicketWindow(lane,ticket,now);

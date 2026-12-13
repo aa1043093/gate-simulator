@@ -85,7 +85,7 @@ windowMock.AudioContext=class{
         return;
       }
       assert.equal(audio.state,"running");
-      assert.equal(when,audio.currentTime);
+      assert(when>=audio.currentTime+.018 && when<=audio.currentTime+.045,"Schedule from sample zero with a short output lead");
       playedSources.push(this);
       if(this.loop)return;
       if(this.buffer.samples.length===232848){
@@ -476,6 +476,14 @@ if(process.argv.includes("--spatial-audio")){
       assert(!next.stopped);
       next.onended();
     }
+    const savedBoard=stationFixtures.board;
+    stationFixtures.board=null;
+    first.unpaidAlarm=alarm("no-ticket","tx");
+    refreshGateMonitor();
+    assert.equal(monitorEg40Clips.size,0);
+    assert(!monitorAlarmAudio);
+    first.unpaidAlarm=null;
+    stationFixtures.board=savedBoard;
     stopGateAudio(first);
     cardChime("pass",first,"tx");
     const movingSound=[...gateSoundOutput(first,"ic").sources].at(-1);

@@ -156,7 +156,7 @@ function monitorAlarmPattern(context,intervals){
 }
 
 function syncEg40MonitorAlarm(context,board,position){
-  const audible=byId("beep-enabled").checked;
+  const audible=!!board && byId("beep-enabled").checked;
   const enabled=audible && isOperating();
   for(const playback of monitorEg40Clips){
     if(!audible || playback.context!==context){
@@ -177,7 +177,7 @@ function syncEg40MonitorAlarm(context,board,position){
     const playback={source,context,board,speaker};
     monitorEg40Clips.add(playback);
     source.onended=()=>monitorEg40Clips.delete(playback);
-    source.start(context.currentTime);
+    startGateSource(context,source);
   }
 }
 
@@ -199,7 +199,7 @@ function syncMonitorAlarm(){
   const position=board?stationMonitorSpeakerPoint(board):null;
   if(observedEg40Monitor){syncEg40MonitorAlarm(context,board,position);return;}
   const intervals=model.extras.monitor_alarm_intervals;
-  const sounding=byId("beep-enabled").checked && isOperating() &&
+  const sounding=!!board && byId("beep-enabled").checked && isOperating() &&
     layoutLanes.some(lane=>lane.valid && !lane.reset && monitorGateError(lane));
   const playing=monitorAlarmAudio;
   if(playing && (!sounding || playing.context!==context)){
@@ -218,12 +218,12 @@ function syncMonitorAlarm(){
   source.loopStart=pattern.loopStart;
   const speaker=connectSpatialSound(context,source,position,soundVolume(null));
   monitorAlarmAudio={source,context,board,speaker};
-  source.start(context.currentTime);
+  startGateSource(context,source);
 }
 
 const eg40BoardErrorLabels={
   balance:"残額不足",unfinished:"処理未了",declined:"IC無効",sequence:"IC無効",
-  "magnetic-blank":"白紙券","magnetic-jam":"券づまり",
+  "magnetic-blank":"白紙券","magnetic-jam":"券づまり","magnetic-detection":"券検知異常",
 };
 function currentMonitorMode(lane,index){
   return stationTraffic.size?(lane.pendingMode??lane.mode):

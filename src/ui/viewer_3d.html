@@ -1106,12 +1106,14 @@ uniform float partLift;
 uniform float partScale;
 uniform bool headTransformEnabled;
 uniform mat4 headTransform;
+varying mediump vec3 finishPosition;
 varying vec3 surfaceNormal;
 void main() {
   float c = partPose.x, s = partPose.y;
   vec3 p = headTransformEnabled ? (headTransform*vec4(position,1.0)).xyz : position;
   vec3 n = headTransformEnabled ? (headTransform*vec4(normal,0.0)).xyz : normal;
   vec3 world = vec3(c*p.x*partScale+s*p.z+partPose.z,p.y+partLift,-s*p.x*partScale+c*p.z+partPose.w);
+  finishPosition=world;
   gl_Position = viewProjection * vec4(world,1.0);
   surfaceNormal = vec3(c*n.x/partScale+s*n.z,n.y,-s*n.x/partScale+c*n.z);
 }`));
@@ -1120,11 +1122,49 @@ precision mediump float;
 uniform vec4 color;
 uniform bool luminous;
 uniform bool stationMonitorAperture;
+uniform vec4 finishEye;
+uniform int finishKind;
+varying mediump vec3 finishPosition;
 varying vec3 surfaceNormal;
 void main() {
   vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   float intensity = 0.62 + 0.38 * max(0.0, dot(n, normalize(vec3(0.25,1.0,0.55))));
   gl_FragColor = vec4(color.rgb * (luminous || color.a < 0.99 ? 1.0 : intensity), color.a);
+  if(finishKind!=0 && !luminous){
+    vec3 metres=finishPosition*finishEye.w;
+    vec3 delta=(finishEye.xyz-finishPosition)*finishEye.w;
+    float range=max(.01,length(delta));
+    vec3 view=delta/range;
+    vec3 r=reflect(-view,n);
+    float grazing=1.0-abs(dot(n,view));
+    float nearWeight=1.0-smoothstep(2.2,9.0,range);
+    if(finishKind==1){
+      // Broad skylight, bright edge reflections and fine horizontal brushing.
+      // The SVG still supplies the exact seams, decals and machine colours.
+      float band=1.0-smoothstep(.025,.25,abs(r.y-.46-.12*r.z));
+      float rim=grazing*grazing;
+      float grain=fract(127.1*fract(metres.y*89.3)+metres.z*.34)-.5;
+      float foot=smoothstep(.02,.38,metres.y);
+      vec3 base=gl_FragColor.rgb;
+      float polish=smoothstep(.04,.36,max(base.r,base.g));
+      vec3 sky=mix(vec3(.21,.24,.25),vec3(.88,.946,1.0),smoothstep(-.38,.62,r.y));
+      base=mix(base*(.78+.22*foot),sky,.105+.24*rim);
+      gl_FragColor.rgb=base+vec3(.88,.94,1.0)*(.15*band+.08*rim+.022*grain*nearWeight)*polish;
+    }else{
+      // A 45 cm polished tile grid, with stone inserts on the transfer side.
+      vec2 grid=metres.xz/.45;
+      vec2 edge=abs(fract(grid)-.5);
+      vec2 inlay=abs(fract(grid*.5)-.5);
+      float grout=smoothstep(.484,.5,max(edge.x,edge.y));
+      float chip=fract(43.0*fract(floor(grid.x)*.137+floor(grid.y)*.263));
+      vec3 tile=gl_FragColor.rgb*(.964+chip*.056);
+      if(finishKind==3)tile=mix(tile,vec3(.79,.78,.71),1.0-smoothstep(.09,.11,inlay.x+inlay.y));
+      tile*=1.0-.28*grout*(.22+.78*nearWeight);
+      vec2 ceiling=abs(fract((metres.xz+3.6*r.xz/max(.25,r.y))/vec2(3.6,2.7))-.5);
+      float sheen=(1.0-smoothstep(.06,.27,ceiling.x))*(1.0-smoothstep(.02,.17,ceiling.y));
+      gl_FragColor.rgb=tile+vec3(1.0,.985,.94)*(.078*sheen+.12*grazing*grazing);
+    }
+  }
   if (stationMonitorAperture) gl_FragColor = vec4(0.0);
 }`));
 gl.linkProgram(program);
@@ -1140,6 +1180,11 @@ const partScale=gl.getUniformLocation(program,"partScale");
 const headTransformEnabled=gl.getUniformLocation(program,"headTransformEnabled");
 const headTransformMatrix=gl.getUniformLocation(program,"headTransform");
 const emissive=gl.getUniformLocation(program,"luminous");
+const finishEye=gl.getUniformLocation(program,"finishEye");
+const finishKind=gl.getUniformLocation(program,"finishKind");
+const satinMaterials=new Set(["steel","trim","wide-pocket-steel","wide-hinge-steel","outlet-ring","switch-rim"]);
+let drawnFinish=0;
+function setFinishEye(eye){gl.uniform4f(finishEye,eye[0],eye[1],eye[2],1/stationMeters);}
 gl.enableVertexAttribArray(position);
 gl.enableVertexAttribArray(normal);
 gl.enable(gl.DEPTH_TEST);
@@ -1151,7 +1196,7 @@ function upload(data, color, tag, mode=gl.TRIANGLES) {
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
   meshVertices.set(buffer,data);
-  return {buffer,count:data.length/6,color,tag,mode};
+  return {buffer,count:data.length/6,color,tag,mode,finish:satinMaterials.has(tag)?1:0};
 }
 const opaque=[], indicators=[], panels=[], movingFlaps=[];
 const magneticOutletMeshes={tx:[],rx:[]};
@@ -1421,6 +1466,8 @@ function draw(object, partPose=fixedPose, luminous=false,scale=1,artwork=null){
   if(drawingGate)partPose=gateRenderPose(drawingGate,partPose);
   captureReplayMesh(object,partPose,luminous,scale,artwork);
   if(artwork)bindReplayArtwork(artwork);
+  const finish=object.finish??0;
+  if(finish!==drawnFinish){gl.uniform1i(finishKind,finish);drawnFinish=finish;}
   if(drawnScale!==scale){gl.uniform1f(partScale,scale);drawnScale=scale;}
   if(drawnVertexBuffer!==object.buffer){
     gl.bindBuffer(gl.ARRAY_BUFFER,object.buffer);
@@ -1641,6 +1688,7 @@ function render(time){
   gl.clearColor(.082,.149,.189,1);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(viewProjection,false,m);
+  setFinishEye(eye);
   drawStationEnvironment(eye);
   drawCabinetMeshes();
   for(const lane of layoutLanes)drawLane(lane,time);
@@ -1917,6 +1965,7 @@ setupInspection();
 setupMagnetic();
 setupGateMonitor();
 setupSoundSettings();
+primeGateSounds(null);
 setupStation();
 setupSettlement();
 setupSimulatorPreferences();

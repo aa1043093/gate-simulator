@@ -86,6 +86,11 @@ const stationUniforms={
 };
 const passengerGarment=p=>p.uniform?stationUniforms[p.uniformStyle]??stationUniforms.jacket:garments[p.clothing]??garments.shirt;
 const stationWardrobe=[
+  {tone:[.08,.097,.123],trousers:[.14,.15,.18,1],shoes:[.097,.084,.08,1]},
+  {tone:[.095,.134,.21],trousers:[.21,.23,.26,1],shoes:[.18,.12,.096,1]},
+  {tone:[.23,.22,.215],trousers:[.12,.124,.13,1],shoes:[.10,.09,.08,1]},
+  {tone:[.69,.56,.42],trousers:[.22,.19,.16,1],shoes:[.205,.139,.087,1]},
+  {tone:[.92,.895,.85],trousers:[.21,.23,.29,1],shoes:[.76,.74,.71,1]},
   {tone:[.14,.18,.28],trousers:[.10,.12,.17,1],shoes:[.12,.09,.07,1]},
   {tone:[.89,.84,.75],trousers:[.40,.31,.24,1],shoes:[.85,.82,.72,1]},
   {tone:[.68,.24,.20],trousers:[.13,.20,.29,1],shoes:[.24,.23,.22,1]},
@@ -120,7 +125,7 @@ const recordedBuffers=new Map();
 const cardStorageKey="eg40-card-history-v1";
 const initialSfBalance=2000;
 const maxSfBalance=20000;
-// The photographic model uses a provisional 200 cm cabinet length.
+// Geometry and sensor coordinates are normalized to the standard cabinet length.
 const cabinetLengthCm=model.extras.cabinet_length_cm;
 const walletHalfSize=[5.2,3.9,.8].map(cm=>cm/cabinetLengthCm);
 const walletMaterial={reflectance:28,gloss:.48,roughness:.27};
@@ -139,7 +144,7 @@ const fareErrors={unfinished:"IC処理未了",sequence:"入出場シーケンス
   "magnetic-batch":"きっぷの組み合わせをお確かめください",
   "magnetic-incomplete":"乗車券と特急券をそろえてください",
   "magnetic-blank":"白紙券","magnetic-invalid":"磁気券利用不可","magnetic-expired":"きっぷの有効期間外","magnetic-sequence":"磁気券 入出場シーケンスNG","magnetic-shortfall":"乗り越し精算が必要です",
-  "magnetic-jam":"磁気券搬送詰まり"};
+  "magnetic-jam":"磁気券搬送詰まり","magnetic-detection":"券検知異常"};
 let cards=initialCards();
 try {
   const saved=JSON.parse(localStorage.getItem(cardStorageKey));
@@ -309,7 +314,13 @@ const gateSoundSettings={volume:100,monitorVolume:100,ticket:{tx:"female",rx:"fe
 try{Object.assign(gateSoundSettings,JSON.parse(localStorage.getItem(gateSoundKey)));}catch{}
 const laneSoundSettings=lane=>Object.hasOwn(gateSoundSettings.lanes,lane.id)?gateSoundSettings.lanes[lane.id]:{};
 const soundVolume=lane=>(lane?laneSoundSettings(lane).volume??gateSoundSettings.volume:gateSoundSettings.monitorVolume)/100;
-const recordingDuration=kind=>recordings[kind]?atob(recordings[kind].pcm).length/2/recordings[kind].sampleRate*1000:0;
+function recordingDuration(kind){
+  const recording=recordings[kind];
+  if(!recording)return 0;
+  const {pcm,sampleRate}=recording;
+  const bytes=pcm.length*3/4-(pcm.endsWith("==")?2:pcm.endsWith("=")?1:0);
+  return bytes*500/sampleRate;
+}
 function gateAudio(lane=activeLane()){
   return lane.audio??={outputs:{},system:null,rainbow:null,announcements:[],unfinishedTones:[]};
 }
@@ -329,7 +340,7 @@ function stopGateSoundOutput(lane,type,keep=null){
 }
 function stopGateSystemAudio(lane,keepRainbow=false){
   const audio=gateAudio(lane);
-  audio.system=audio.jam=null;
+  audio.system=audio.jam=audio.detection=null;
   if(!keepRainbow){
     audio.rainbow=null;
     audio.rainbowQueue=[];

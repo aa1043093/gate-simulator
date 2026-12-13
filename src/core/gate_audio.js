@@ -11,6 +11,43 @@ function resumeChime(context){
     return true;
   },()=>false);
 }
+// Stage PCM without opening an audio device. One clip per idle task keeps
+// input responsive. After activation, transfer the samples into Web Audio.
+const stagedSamples=new Map(),touchToneBuffers=new Map();
+let primedChimeContext=null;
+function decodeGateSamples(pcm){
+  const bytes=atob(pcm),samples=new Float32Array(bytes.length/2);
+  for(let i=0;i<samples.length;i++){
+    const word=bytes.charCodeAt(i*2) | bytes.charCodeAt(i*2+1)<<8;
+    samples[i]=(word<32768?word:word-65536)/32768;
+  }
+  return samples;
+}
+function primeGateSounds(context){
+  if(context && primedChimeContext===context)return;
+  primedChimeContext=context;
+  const pending=Object.keys(recordings);
+  if(context){
+    recordedBuffers.clear();
+    touchToneBuffers.clear();
+  }
+  const idle=callback=>window.requestIdleCallback?
+    window.requestIdleCallback(callback,{timeout:180}):setTimeout(callback,16);
+  function loadNext(){
+    if(primedChimeContext!==context || context?.state==="closed" || !pending.length)return;
+    const kind=pending.shift();
+    if(context)recordingBuffer(context,kind);
+    else stagedSamples.set(kind,decodeGateSamples(recordings[kind].pcm));
+    if(pending.length)idle(loadNext);
+    else if(context)for(const tone of ["pass","sf","declined"])touchToneBuffer(context,tone,touchFrequency);
+  }
+  idle(loadNext);
+}
+function startGateSource(context,source){
+  // Queue ahead of the audio render quantum, always from sample zero.
+  const lead=clamp((context.baseLatency||.012)+256/context.sampleRate,.018,.045);
+  source.start(context.currentTime+lead);
+}
 function prepareChime(){
   if(!byId("beep-enabled").checked)return;
   try{
@@ -26,6 +63,7 @@ function prepareChime(){
         unlock.start(0);
       }
       resumeChime(chimeContext).then(syncMonitorAlarm);
+      primeGateSounds(chimeContext);
       return;
     }
   }catch{}
@@ -89,16 +127,27 @@ function touchFrequencyForLane(lane){
   const setting=numeric("beep-frequency");
   return lane.touchHz??(Number.isFinite(setting)?setting:touchFrequency);
 }
+function touchToneBuffer(context,tone,frequency){
+  const key=tone+"/"+frequency;
+  let buffer=touchToneBuffers.get(key);
+  if(!buffer){
+    const samples=renderTouchPattern(audioPatterns[tone],frequency);
+    buffer=context.createBuffer(1,samples.length,touchSampleRate);
+    buffer.getChannelData(0).set(samples);
+    if(touchToneBuffers.size>=32)touchToneBuffers.delete(touchToneBuffers.keys().next().value);
+    touchToneBuffers.set(key,buffer);
+  }
+  return buffer;
+}
 function cardChime(kind,lane=activeLane(),side=lane.fare?.side){
   const frequency=touchFrequencyForLane(lane);
   playChime(context=>{
-    const samples=renderTouchPattern(audioPatterns[kind]??(icFareErrors.has(kind)?audioPatterns.declined:audioPatterns.sf),frequency);
-    const buffer=context.createBuffer(1,samples.length,touchSampleRate);
-    buffer.getChannelData(0).set(samples);
+    const tone=audioPatterns[kind]?kind:icFareErrors.has(kind)?"declined":"sf";
+    const buffer=touchToneBuffer(context,tone,frequency);
     const sound=context.createBufferSource();
     sound.buffer=buffer;
     connectGateSound(context,sound,lane,side,"ic");
-    sound.start(context.currentTime);
+    startGateSource(context,sound);
   },"ic",lane);
 }
 // The render camera and the speakers share the same world coordinate system.
@@ -173,13 +222,10 @@ function recordingBuffer(context,kind){
   let cached=recordedBuffers.get(kind);
   if(cached?.context!==context){
     const {sampleRate,pcm}=recordings[kind];
-    const bytes=atob(pcm);
-    const buffer=context.createBuffer(1,bytes.length/2,sampleRate);
-    const samples=buffer.getChannelData(0);
-    for(let i=0;i<samples.length;i++){
-      const word=bytes.charCodeAt(i*2) | bytes.charCodeAt(i*2+1)<<8;
-      samples[i]=(word<32768?word:word-65536)/32768;
-    }
+    const samples=stagedSamples.get(kind)??decodeGateSamples(pcm);
+    const buffer=context.createBuffer(1,samples.length,sampleRate);
+    buffer.getChannelData(0).set(samples);
+    stagedSamples.delete(kind);
     cached={context,buffer};
     recordedBuffers.set(kind,cached);
   }
@@ -190,7 +236,7 @@ function playRecording(context,kind,onEnded=null,lane=activeLane(),side=null,typ
   source.buffer=recordingBuffer(context,kind);
   connectGateSound(context,source,lane,side,type);
   source.onended=onEnded;
-  source.start(context.currentTime);
+  startGateSource(context,source);
   return source;
 }
 function requestUnpaidAlarm(event,now,kind="no-ticket",departingCredit=null){
@@ -402,6 +448,7 @@ function advancePassageWarning(lane,now){
   advanceUnpaidAnnouncement(lane,alarm,now);
   if(!alarm.sounded)schedule();
 }
+const gateRepeatGapMs=model.extras.station_shinkansen?5000:3000;
 function unpaidAnnouncementAllowed(lane,alarm){
   return lane.unpaidAlarm===alarm && isOperating() && !lane.reset && !oppositeCreditEntry(lane) &&
     alarm.kind==="no-ticket" && !alarm.afterUnfinished && !alarm.breached && !alarm.track.done &&
@@ -423,7 +470,7 @@ function advanceUnpaidAnnouncement(lane,alarm,now){
   }
   if(now>=next.at && playSystemAnnouncement(next.kind,canStart,()=>{
     const english=next.kind==="unpaid-announcement" && recordings["unpaid-announcement-en"];
-    queueUnpaidAnnouncement(lane,alarm,english?"unpaid-announcement-en":"unpaid-announcement",english?500:3000);
+    queueUnpaidAnnouncement(lane,alarm,english?"unpaid-announcement-en":"unpaid-announcement",english?500:gateRepeatGapMs);
   },lane,alarm.side))alarm.announcement=null;
   else schedule();
 }
@@ -441,13 +488,13 @@ function passageErrorChime(onEnded=null,force=false,onStarted=null,canStart=null
   playChime(context=>{
     if(audio.system!==pending)return;
     if(canStart && !canStart()){audio.system=null;return;}
-    const recording=recordings.error;
     pending.startedAt=performance.now();
-    pending.endsAt=performance.now()+atob(recording.pcm).length/2/recording.sampleRate*1000;
+    pending.endsAt=performance.now()+recordingDuration("error");
     pending.source=playRecording(context,"error",()=>{
       if(audio.system===pending)audio.system=null;
       onEnded?.();
     },lane,side);
+    if(fromQueue && audio.detection && !model.extras.station_shinkansen)pending.source.loop=true;
     onStarted?.(performance.now());
   },"alarm",lane);
   if(!chimeContext || !byId("beep-enabled").checked){
@@ -525,8 +572,7 @@ function triggerRainbow(event,now){
 function childChime(lane=activeLane()){
   const audio=gateAudio(lane),now=performance.now();
   if(!chimeContext || !byId("beep-enabled").checked || lane.unpaidAlarm?.breached || gateSystemBusy(audio))return;
-  const recording=recordings.child;
-  const duration=atob(recording.pcm).length/2/recording.sampleRate*1000;
+  const duration=recordingDuration("child");
   const sound={kind:"child",source:null,endsAt:now+Math.max(duration,1000)};
   const side=lane.fare?.side;
   audio.system=sound;
@@ -562,9 +608,34 @@ function advanceSystemAnnouncement(lane,now){
     const started=kind==="error"
       ? passageErrorChime(onEnded,false,null,canStart,lane,side,true)
       : playSystemAnnouncement(kind,canStart,onEnded,lane,side,true);
-    if(started)waiting.shift();
+    if(started){
+      waiting.shift();
+      if(lane.audio.detection && lane.audio.system && lane.fare?.magneticErrorTicket===lane.audio.detection){
+        const sound=lane.audio.system;
+        sound.detection=lane.audio.detection;
+      }
+    }
   }
   if(waiting.length)schedule();
+}
+function serviceDetectionAudio(lane){
+  const state=lane.fare;
+  if(state?.errorKind!=="magnetic-detection" || lane.reset)return;
+  schedule();
+  if(!byId("beep-enabled").checked || !chimeContext || lane.unpaidAlarm?.breached)return;
+  const audio=gateAudio(lane),ticket=state.magneticErrorTicket;
+  if(ticket?.phase!=="ready" || audio.detection===ticket)return;
+  const current=()=>lane.fare===state && state.errorKind==="magnetic-detection" &&
+    state.magneticErrorTicket===ticket && ticket.phase==="ready" && !lane.reset;
+  // Keep any announcement already in progress, including its English tail.
+  const bilingual=lane.unpaidAlarm?.announcement?.kind==="unpaid-announcement-en" ||
+    audio.system?.kind==="unpaid-announcement" && recordings["unpaid-announcement-en"];
+  if(bilingual && lane.unpaidAlarm)lane.unpaidAlarm.announcement=null;
+  audio.detection=ticket;
+  if(bilingual)queueGateAnnouncement(lane,{kind:"unpaid-announcement-en",side:ticket.side,canStart:current});
+  const shinkansen=model.extras.station_shinkansen;
+  queueGateAnnouncement(lane,{kind:"error",side:ticket.side,canStart:current,
+    follow:shinkansen?"route-other-announcement":null,repeatMs:shinkansen?gateRepeatGapMs:0});
 }
 function serviceJamAudio(lane,now){
   const state=lane.fare;
@@ -599,6 +670,7 @@ function playSystemAnnouncement(kind,canStart=()=>true,onEnded=null,lane=activeL
       if(audio.system!==sound)return;
       audio.system=null;
       onEnded?.();
+      if(audio.detection)advanceSystemAnnouncement(lane,performance.now());
     },lane,side);
   },reset?"reset":kind==="ticket-female" || kind==="ticket-male"?"ticket":"alarm",lane);
   return true;
@@ -695,7 +767,7 @@ function queueRetapAnnouncement(lane,side,canStart){
   if(!recordings["retap-announcement"])return;
   const unfinished=lane.fare.timedUnfinished;
   if(unfinished)unfinished.retapQueued=true;
-  queueGateAnnouncement(lane,{kind:"error",side,follow:"retap-announcement",canStart,repeatMs:3000});
+  queueGateAnnouncement(lane,{kind:"error",side,follow:"retap-announcement",canStart,repeatMs:gateRepeatGapMs});
 }
 function advanceUnfinishedTones(lane,now){
   // The reader reports a short touch even if its traveler already left.

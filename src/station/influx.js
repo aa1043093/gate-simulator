@@ -135,6 +135,14 @@ function stationLuggageAppearance(p,height){
   const trim=[.13,.14,.15,1],metal=[.57,.60,.62,1];
   if(p.baggage==="pack"){
     const y=pocket.max[1]-cm(2),back=pocket.max[2]+cm(.2);
+    const mid=body.max[2]-cm(6);
+    for(const side of [-1,1]){
+      const center=side*cm(13.8);
+      add([center-cm(1.5),body.min[1]+cm(2),mid-cm(5.2)],
+          [center+cm(1.5),body.min[1]+cm(13.1),mid+cm(2.7)],pocket.color,true);
+      add([center-cm(1.6),body.min[1]+cm(12.2),mid-cm(4.3)],
+          [center+cm(1.6),body.min[1]+cm(12.9),mid+cm(2.1)],trim);
+    }
     add([pocket.min[0]+cm(2),y,back-cm(.3)],[pocket.max[0]-cm(2),y+cm(.5),back],trim);
     add([cm(3),y-cm(2),back-cm(.28)],[cm(4),y+cm(.2),back+cm(.1)],metal);
     if(style%3===0){
@@ -161,6 +169,13 @@ function stationLuggageAppearance(p,height){
       add([pocket.min[0]+cm(.8),y,front-cm(.6)],[pocket.max[0]-cm(.8),y+cm(.55),front],trim);
     }
     const x=(body.min[0]+body.max[0])/2,z=body.max[2]-cm(8),y=body.max[1];
+    const bandZ=body.min[2]+cm(11);
+    add([body.min[0]-cm(.1),body.min[1]+cm(2),bandZ],[body.max[0]+cm(.1),y+cm(.1),bandZ+cm(.72)],trim);
+    if(style%2){
+      const tagX=body.max[0]-cm(6.7);
+      add([tagX,y-cm(8),body.max[2]],[tagX+cm(3.9),y-cm(1.6),body.max[2]+cm(.21)],[.89,.78,.57,1]);
+      add([tagX+cm(.6),y-cm(6.7),body.max[2]+cm(.21)],[tagX+cm(3.3),y-cm(5),body.max[2]+cm(.26)],trim);
+    }
     add([x-cm(4),y-cm(.5),z],[x+cm(4),y+cm(1.3),z+cm(2.4)],trim,true);
   }
   return parts;
@@ -265,8 +280,24 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
     age<profile.children+profile.older?(woman?"olderWoman":"olderMan"):(woman?"woman":"man"))];
   const hairstyles=baseFigure.longHair?["bob","ponytail","layered","part","bun","fringe"]:["cropped","part","wavy","side-swept","quiff","fringe"];
   const hairStyle=hairstyles[(behaviorKey>>>19)%hairstyles.length];
-  const shade=.81+((behaviorKey>>>25)%8)*.058;
-  const figure={...baseFigure,hairStyle,jaw:.84+((behaviorKey>>>28)%3)*.16,hairColor:baseFigure.hairColor.map((value,index)=>index===3?1:value*shade)};
+  // Cosmetic choices have a separate stream. Changing a palette must not
+  // change a trip, a fare, the person's habits or subsequent arrivals.
+  let lookSeed=identity^0x782fea15;
+  const appearance=()=>{
+    lookSeed=Math.imul(lookSeed^(lookSeed>>>16),0x45d9f3b);
+    return (lookSeed>>>0)/4294967296;
+  };
+  const dye=appearance(),grey=baseFigure.stoop && appearance()<.64;
+  const hair=grey?[.37,.355,.34]:dye<.52?[.071,.061,.063]:dye<.81?[.136,.099,.078]:
+    dye<.94?[.23,.146,.088]:dye<.98?[.35,.208,.125]:[.61,.45,.31];
+  const shade=.80+appearance()*.45;
+  const tone=appearance(),warmth=(appearance()-.5)*.064;
+  const complexion=tone<.86?.77+appearance()*.21:tone<.965?.64+appearance()*.15:.39+appearance()*.27;
+  const figure={...baseFigure,hairStyle,jaw:.84+((behaviorKey>>>28)%3)*.16,
+    hairColor:[...hair.map(value=>value*shade),1],
+    skinColor:[complexion,complexion*(.67+complexion*.12)+warmth,complexion*(.45+complexion*.21)+warmth,1],
+    mask:appearance()<(profile.transfer?.24:.15),coatLength:appearance()*.068,
+    looseFit:appearance()<.42};
   const stature=stationRandom();
   const height=Math.round(seated?126+stature*16:figure.min+stature*(figure.max-figure.min))/cabinetLengthCm;
   const bagRoll=stationRandom();
@@ -313,14 +344,14 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const style=kind==="child"?"school":figure.stoop?"senior":baggage==="stroller"?"parent":
     unfamiliar || baggage==="suitcase"?"dayTrip":commuter?"office":running || baggage==="duffel"?"sport":"casual";
   const attire=stationTravelStyles[style];
-  const clothing=attire.clothes[(behaviorKey>>>7)%attire.clothes.length];
-  const outfit=(behaviorKey>>>12)%stationWardrobe.length;
+  const layered=style!=="school" && style!=="sport" && appearance()<(profile.transfer?.52:.32);
+  const clothing=layered?["wool","coat","puffer","coat","fieldJacket"][Math.floor(appearance()*5)]:
+    attire.clothes[(behaviorKey>>>7)%attire.clothes.length];
+  const outfit=appearance()<(layered?.74:.47)?Math.floor(appearance()*5):Math.floor(appearance()*stationWardrobe.length);
   const variation=((behaviorKey>>>4)%101)/100;
   Object.assign(figure,{style,turnRate:attire.turn*(.94+variation*.12),swing:attire.arm*(.85+variation*.3),
     spacing:attire.spacing,glasses:(behaviorKey>>>17)%100<(figure.stoop?56:style==="office"?32:13),
-    scarf:["coat","wool","puffer"].includes(clothing) && variation<.53,
-    skinColor:[[.97,.76,.62,1],[.87,.63,.47,1],[.74,.49,.34,1],[.95,.71,.54,1],
-      [.89,.66,.51,1],[.62,.40,.29,1],[.97,.78,.65,1]][(behaviorKey>>>10)%7]});
+    scarf:["coat","wool","puffer"].includes(clothing) && variation<.32});
   return {number,side,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
     originZ,exitZ,
     reactionMs:180+(behaviorKey>>>14)%630,impatience:.72+(behaviorKey>>>9)%65/100,

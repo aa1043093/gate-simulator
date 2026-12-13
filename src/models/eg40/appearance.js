@@ -27,7 +27,7 @@ if(typeof Image!=="undefined")for(const [key,url] of Object.entries(eg40Art)){
 }
 
 const eg40Pressed=new Map();
-const drawingHeight=model.extras.drawing_scale_y*625;
+const drawingHeight=model.extras.drawing_scale_y*model.extras.drawing_floor;
 
 function eg40Projection(side,projection,reverse=false){
   const sign=side==="tx"?1:-1;
@@ -102,6 +102,7 @@ const eg40MonitorErrors={
   "magnetic-unsupported":["このきっぷはご利用できません","係員のいる通路をご利用ください"],
   "magnetic-batch":["きっぷの組み合わせを確認","取出口をご確認ください"],
   "magnetic-sequence":["入出場記録の異常","きっぷをお取りください"],
+  "magnetic-detection":["他の通路を","ご利用ください"],
   "magnetic-jam":["きっぷが詰まりました","係員へお知らせください"],
   "no-ticket":["乗車券を確認","お戻りください"],
   direction:["通行方向を確認","お戻りください"],
@@ -194,7 +195,7 @@ function seatEg40Sticker(vertices,start,end,lift){
       return;
     }
     for(const [,y,z,nx,ny,nz] of [a,b,c]){
-      const dy=Math.min(radius,Math.max(0,625-y/scale-corner));
+      const dy=Math.min(radius,Math.max(0,model.extras.drawing_floor-y/scale-corner));
       const edge=radius-Math.sqrt(radius*radius-dy*dy);
       vertices.push(end*(.5-edge/1000+lift),y,z,nx,ny,nz);
     }

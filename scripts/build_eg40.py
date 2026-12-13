@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 import numpy as np
-from appearance import Appearance, SOURCE_FLOOR, SOURCE_WIDTH
+from appearance import Appearance, CABINET_CM, METAL_CM, PLINTH_CM, SOURCE_WIDTH
 
 from common import ASSETS, SRC, OUTPUT, viewer_template, recordings
 from gate_profiles import (extrude, horizontal_bounds, housing_skin, housing_spans, led_panel,
@@ -106,7 +106,10 @@ def tube(name, material, start, end, radius, sides=10):
             triangle(name,material,a,a+r,a+q)
             triangle(name,material,b,b+q,b+r)
 
-scale_y=.001
+SOURCE_FLOOR=appearance.floor
+scale_y=METAL_CM/(appearance.floor_edge*CABINET_CM)
+assert math.isclose((SOURCE_FLOOR-appearance.shell_bottom(500))*scale_y*CABINET_CM, PLINTH_CM)
+assert math.isclose(SOURCE_FLOOR*scale_y*CABINET_CM, METAL_CM+PLINTH_CM)
 def source_height(y):
     return FLOOR-(SOURCE_FLOOR-y)*scale_y*length
 
@@ -319,7 +322,7 @@ gltf={"asset":{"version":"2.0","generator":"EG40 concept model"},
       "scene":0,"scenes":[{"nodes":[]}],"nodes":[],"meshes":[],"materials":[],
       "bufferViews":[],"accessors":[],"buffers":[{"byteLength":0}],
       "extras":{"length_unit":"relative; 1 = cabinet length",
-                "cabinet_length_cm":160,"clear_passage_width":gap,"cabinet_width":cabinet_width,
+                "cabinet_length_cm":CABINET_CM,"drawing_floor":SOURCE_FLOOR,"clear_passage_width":gap,"cabinet_width":cabinet_width,
                 "speaker":[.24,.38,-gap/2],
                 "display_lamp_follows_window":True,
                 "wide_housing":wide_housing,"ic_only_cabinets":True,"nameplates":appearance.nameplates(scale_y),

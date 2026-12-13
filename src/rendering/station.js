@@ -57,8 +57,8 @@ function stationPortalMesh(kind,level="above",guards=null){
   const [depth,width]=stationPortalSize(kind,level),materials={};
   const landing=stationPortalLanding(kind,level);
   const colors={
-    structure:[.48,.54,.55,1],edge:[.21,.27,.28,1],steel:[.66,.71,.71,1],
-    recess:[.10,.14,.16,1],accent:[.13,.48,.51,1],warning:[.81,.65,.28,1],
+    structure:[.64,.64,.59,1],edge:[.145,.16,.17,1],steel:[.71,.74,.73,1],
+    recess:[.10,.14,.16,1],accent:[.41,.59,.62,1],warning:[.95,.72,.12,1],
   };
   const box=(min,max,material)=>appendBox(materials[material]??=[],{
     min:min.map(value=>value*stationMeters),max:max.map(value=>value*stationMeters)});
@@ -98,6 +98,8 @@ function stationPortalMesh(kind,level="above",guards=null){
       box([front-.059,top,-width+.11],[front,top+.009,width-.11],"steel");
       box([front-.047,top+.009,-width+.11],[front-.012,top+.012,width-.11],
         index===0 || index===steps-1?"warning":"edge");
+      box([front-run+.006,top,-width+.11],[front-.064,top+.003,width-.11],"structure");
+      box([front-.064,top,-width+.11],[front-.059,top+.003,width-.11],"recess");
       box([front-.001,top-.055,-width+.10],[front+.002,top-.037,width-.10],"edge");
     }
     const final=rise*steps;
@@ -139,17 +141,42 @@ function stationPortalMesh(kind,level="above",guards=null){
         rail(.18,height-.09,"accent",partition);
         rail(height-.09,height,"steel",partition);
         rail(.16,.19,"warning",[[-depth,0]]);
-      }else rail(.62,.65,"steel",[[-depth,0]]);
+        // Glass panel mullions and black flexible newel returns.
+        for(let i=0;i<=steps;i+=3){
+          const x=-i*run;
+          if(partition.some(([start,end])=>x>=start && x<=end))
+            box([x-.009,.18-x*slope,a-.001],[x+.009,height-.05-x*slope,b+.001],"steel");
+        }
+        for(const end of [0,-depth]){
+          const outward=end===0?1:-1;
+          const y=height-end*slope-.175,z=(a+b)/2;
+          let last=[end,y+.18,z];
+          for(let i=1;i<=10;i++){
+            const angle=Math.PI*i/10;
+            const next=[end+outward*.18*Math.sin(angle),y+.18*Math.cos(angle),z];
+            appendTube(materials.edge,last.map(n=>n*stationMeters),next.map(n=>n*stationMeters),.03*stationMeters);
+            last=next;
+          }
+          box([end-.07,y-.21,a],[end+.07,y+.015,b],"steel");
+        }
+      }else{
+        for(const lift of [.64,.93]){
+          const handrail=(x,y)=>[x*stationMeters,y*stationMeters,(a+b)*.5*stationMeters];
+          appendTube(materials.steel,handrail(0,lift),handrail(-depth,final+lift),.022*stationMeters,true);
+          appendTube(materials.steel,handrail(0,lift),handrail(.24,lift),.022*stationMeters,true);
+          appendTube(materials.steel,handrail(.24,lift),handrail(.24,lift-.10),.022*stationMeters,true);
+        }
+      }
       for(let index=0;index<steps;index+=escalator?3:2){
         const x=-(index+.5)*run;
         if(!escalator || !partition.some(([from,to])=>x>=from && x<=to))
           box([x-.024,index*rise,a+.015],[x+.024,height-x*slope,b-.015],"steel");
       }
-      rail(height-.018,height+.032,escalator?"edge":"steel",[[-depth,0]]);
+      if(escalator)rail(height-.018,height+.032,"edge",[[-depth,0]]);
     }
   }
   const meshes=Object.entries(materials).map(([material,data])=>
-    upload(new Float32Array(data),colors[material],stationFacilities[kind]));
+    ({...upload(new Float32Array(data),colors[material],stationFacilities[kind]),finish:material==="steel"?1:0}));
   stationFacilityMeshes.set(key,meshes);
   return meshes;
 }
@@ -263,8 +290,8 @@ function stationMonitorSpeakerPoint(board){
   return stationFixturePoint(board,[-.124*stationMeters,(board.height+.128)*stationMeters,.10*stationMeters]);
 }
 
-function stationCounterMesh(style,staffed=false){
-  const key=staffed?style+"-staffed":style;
+function stationCounterMesh(style){
+  const key="counter:"+style;
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
   const halfWidth=stationCounterStyles[style], top=stationCounterHeight;
   const desk=style==="window"?[.55,.59,.59,1]:[.74,.70,.63,1];
@@ -283,25 +310,24 @@ function stationCounterMesh(style,staffed=false){
     [[-.113,top+.053,halfWidth*.41],[-.108,top+.226,halfWidth*.76],[.18,.36,.38,1]],
     [[-.064,top+.002,-halfWidth*.56],[.083,top+.013,-halfWidth*.12],metal],
   );
-  if(style==="window" && staffed){
-    const glass=[.57,.66,.65,.44],steel=[.48,.53,.53,1];
+  if(style==="window"){
+    const glass=[.57,.66,.65,.14],steel=[.48,.53,.53,1];
     const base=[.48,.46,.41,1];
     blocks[0][2]=base;
     blocks.push(
       [[.179,.06,-halfWidth+.048],[.196,.92,halfWidth-.048],steel],
       [[.146,2.05,-halfWidth],[.205,2.118,halfWidth],trim],
-      ...[-halfWidth+.014,-.125,.28,halfWidth-.060].map(z=>
+      ...[-halfWidth+.014,halfWidth-.060].map(z=>
         [[.146,top,z],[.205,2.05,z+.047],trim]),
-      [[.168,1.017,-halfWidth+.065],[.183,2.05,-.125],glass],
-      [[.168,1.36,-.078],[.183,2.05,.28],glass],
-      [[.168,1.017,.327],[.183,2.05,halfWidth-.060],glass],
+      // One upper pane keeps the clerk visible over the transaction slot.
+      [[.168,1.36,-halfWidth+.061],[.183,2.05,halfWidth-.060],glass],
+      ...[-.125,.28].map(z=>[[.146,top,z],[.205,1.36,z+.047],trim]),
+      [[.168,1.017,-halfWidth+.061],[.183,1.36,-.125],glass],
+      [[.168,1.017,.327],[.183,1.36,halfWidth-.060],glass],
       [[.146,1.323,-.125],[.205,1.364,.327],steel],
       [[.176,top-.091,-halfWidth+.011],[.207,top-.014,halfWidth-.011],[.31,.33,.32,1]],
     );
-  }else if(style==="window")blocks.push(
-    ...[-halfWidth+.015,halfWidth-.06].map(z=>[[.15,top,z],[.21,1.66,z+.045],trim]),
-    [[.15,1.61,-halfWidth],[.21,1.66,halfWidth],trim],
-    [[.165,1.31,-halfWidth+.06],[.185,1.61,halfWidth-.06],[.53,.72,.74,1]]);
+  }
   // Recessed change tray, receipt pad, speaker grille and service indicator.
   const charcoal=[.095,.13,.16,1],paper=[.91,.91,.84,1];
   blocks.push(
@@ -317,7 +343,35 @@ function stationCounterMesh(style,staffed=false){
   for(let i=0;i<6;i++)blocks.push([[.13,top+.018+i*.011,.16],[.132,top+.023+i*.011,.232],charcoal]);
   for(let z=-halfWidth+.15;z<halfWidth-.07;z+=.15)
     blocks.push([[.223,.133,z],[.225,.51,z+.003],metal]);
+  // Front reveal, stainless kick strip, payment tray and receipt terminal.
+  blocks.push(
+    [[.224,.066,-halfWidth+.03],[.233,.126,halfWidth-.03],metal],
+    [[.224,.127,-halfWidth+.03],[.23,.134,halfWidth-.03],charcoal],
+    [[.222,top-.077,-halfWidth+.032],[.237,top-.052,halfWidth-.032],trim],
+    [[.235,top-.012,-halfWidth],[.242,top,halfWidth],metal],
+    [[.042,top+.002,-.119],[.225,top+.012,.105],trim],
+    [[.05,top+.012,-.111],[.217,top+.015,.097],[.19,.39,.34,1]],
+    [[.042,top+.012,-.119],[.225,top+.024,-.111],metal],
+    [[.042,top+.012,.097],[.225,top+.024,.105],metal],
+    [[.131,top+.055,.159],[.135,top+.062,.234],charcoal],
+    [[.135,top+.056,.172],[.159,top+.059,.221],paper],
+    [[.229,.535,-.307],[.233,.70,.307],trim]
+  );
+  if(style==="window"){
+    // Customer-side talk grille, service opening sill and illuminated lintel.
+    blocks.push(
+      [[.18,1.355,-.092],[.216,1.393,.29],metal],
+      [[.18,1.429,.021],[.204,1.561,.159],trim],
+      [[.204,1.437,.029],[.207,1.553,.151],metal],
+      [[.173,2.037,-halfWidth+.054],[.211,2.06,halfWidth-.054],paper],
+      [[.185,1.015,-.125],[.238,1.029,.326],metal]
+    );
+    for(let row=0;row<8;row++)blocks.push([[.207,1.45+row*.012,.048],[.209,1.455+row*.012,.132],charcoal]);
+  }
   const meshes=stationBlockMeshes(blocks,stationFacilities.counter);
+  for(const part of meshes)if(part.color===metal)part.finish=1;
+  const plate=stationGateLabel("counter",.234,.542,.693,-.30,.30);
+  if(plate.artwork)meshes.push({...plate.mesh,plate:plate.artwork});
   stationFacilityMeshes.set(key,meshes);
   return meshes;
 }
@@ -687,9 +741,18 @@ function stationGateLabelTexture(kind){
   const canvas=document.createElement("canvas");
   canvas.width=kind==="flap"?532:48;
   canvas.height=kind==="flap"?268:528;
+  if(kind==="counter"){canvas.width=720;canvas.height=180;}
   const ctx=canvas.getContext("2d");
   if(typeof ctx?.fillText!=="function")return null;
-  if(kind==="flap"){
+  if(kind==="counter"){
+    ctx.fillStyle="#143f50";ctx.fillRect(0,0,720,180);
+    ctx.fillStyle="#ffb531";ctx.fillRect(0,0,12,180);
+    ctx.fillStyle="#f5fafb";ctx.font="bold 70px sans-serif";ctx.fillText("ご案内",199,86);
+    ctx.font="40px sans-serif";ctx.fillText("Information",202,144);
+    ctx.beginPath();ctx.arc(103,90,63,0,2*Math.PI);ctx.fill();
+    ctx.fillStyle="#143f50";ctx.font="bold 118px serif";ctx.fillText("?",74,132);
+    ctx.fillStyle="#f5fafb";ctx.font="bold 102px sans-serif";ctx.fillText("↑",551,126);
+  }else if(kind==="flap"){
     ctx.fillStyle="#eff0e9";
     ctx.fillRect(0,0,532,268);
     ctx.fillStyle="#252d33";
@@ -879,7 +942,7 @@ function pickStationConsoles(now,picks,occluders){
     if(!stationHasSwingGate(passage))continue;
     if(occluders){
       const pose=stationFixturePose(counter);
-      for(const part of stationCounterMesh(counter.style,true)){
+      for(const part of stationCounterMesh(counter.style)){
         if(part.color[3]===1)draw(part,pose);
       }
       draw(stationConsoleShell,stationConsoleButtonPose(counter,0));
@@ -991,10 +1054,9 @@ function drawStation(time,cameraMatrix,eye){
       offerSceneAction(cameraMatrix,id,"監視盤",screen(stationMonitorRise/2,0),()=>byId("monitor-open").click(),
         [0,stationMonitorRise].flatMap(y=>[-1,1].map(side=>screen(y,side*stationMonitorFace.halfWidth))));
     }else if(kind==="counter"){
-      const staffed=passages.some(passage=>passage.id===id);
-      for(const part of stationCounterMesh(item.style,staffed)){
+      for(const part of stationCounterMesh(item.style)){
         if(part.color[3]<1)glass.push({part,pose});
-        else draw(part,pose);
+        else draw(part,pose,!!part.plate,1,part.plate);
       }
       for(let index=0;index<stationClerkCount(item);index++){
         const clerk=stationStaff.get(staffIdForCounter(id,index));
@@ -1026,6 +1088,7 @@ function drawStation(time,cameraMatrix,eye){
   }
   const viewPlanes=replay.frame?null:stationViewPlanes(cameraMatrix);
   const shadows=byId("station-environment").value==="interior"?[]:null;
+  if(shadows)for(const staff of stationStaff.values())appendStationShadow(shadows,staff.x,staff.z,staff);
   for(const station of stationTraffic.values()){
     const offset=station.lane.offset;
     for(const line of [station.actors,station.queues.tx,station.queues.rx])for(const actor of line){

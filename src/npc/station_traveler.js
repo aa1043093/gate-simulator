@@ -273,7 +273,7 @@ function stationQueueMotion(p,leader,direction,now){
 }
 
 function stationFollowingPace(p,leader,gap,speed,ownSpeed,clearance,now,memory){
-  const distracted=p.phoneBrowsing && !p.cardHeld;
+  const distracted=(p.phoneLook??0)>.35 && !p.cardHeld;
   const interval=(p.reactionMs??400)*(distracted?1.48:1);
   let seen=p[memory];
   if(seen?.person!==leader || now>=seen.until){

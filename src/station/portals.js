@@ -370,7 +370,11 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   trackStationFenceMovement(p,worldX,worldZ,bodyX,bodyZ,stationTime??performance.now());
   p.hallMotion={x:elapsed?movedX/elapsed:0,z:elapsed?movedZ/elapsed:0,at:stationTime};
   advancePassengerGait(p,moved,elapsed);
-  if(moved>1e-6)p.baggageFacing=p.facing;
+  if(moved>1e-6){
+    const drag=p.baggage==="suitcase" && !throughFlaps && !p.queuedIn && p.baggageFacing!=null;
+    const lag=drag?angleDifference(p.baggageFacing,p.facing)*Math.exp(-moved/(.34*stationMeters)):0;
+    p.baggageFacing=p.facing+clamp(lag,-.52,.52);
+  }
   return Math.hypot(x-walkX,z-walkZ)<1e-6;
 }
 

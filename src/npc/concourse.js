@@ -560,6 +560,38 @@ function stationStaffAvailable(staff){
       staff.returning && item.counterId===staff.fixtureId && item.state==="queue")));
 }
 
+// A post is a viewing position, not a fixed target in the passenger stream.
+function patrolClearance(staff,post,now){
+  const previous=staff.yieldPost;
+  if(previous?.post===post && now<previous.reviewAt)return previous;
+  const traffic=stationPeopleInBounds(staff,post.x,post.z,post.x,post.z,1.65*stationMeters);
+  let nearest=.95,approach=null;
+  for(const other of traffic){
+    const person=other.person??other;
+    const motion=stationSeenMotion(person,now);
+    if(person.stationRole || !motion)continue;
+    const {x:vx,z:vz}=gateStationVector(person.station?.lane??person.queuedIn?.lane,motion.x,motion.z);
+    const dx=post.x-other.x,dz=post.z-other.z,speed2=vx*vx+vz*vz;
+    if(speed2<(.32*stationMeters)**2)continue;
+    const t=(dx*vx+dz*vz)/speed2;
+    const miss=(dx*vz-dz*vx)/Math.sqrt(speed2);
+    if(t<0 || t>nearest || Math.abs(miss)>stationBodyClearance(staff,person)+.08*stationMeters)continue;
+    nearest=t;
+    approach={vx,vz,miss,speed:Math.sqrt(speed2)};
+  }
+  if(approach){
+    const {vx,vz,miss,speed}=approach,obstacles=stationNavigationObstacles(staff);
+    for(const sign of [Math.sign(miss)||1,-(Math.sign(miss)||1)]){
+      const shift=(sign*.57*stationMeters-miss)/speed;
+      const x=post.x+vz*shift,z=post.z-vx*shift;
+      if(!stationClearSegment(staff.x,staff.z,x,z,obstacles) || stationWalkingBlocked(staff,staff.x,staff.z,x,z,traffic))continue;
+      return staff.yieldPost={post,x,z,reviewAt:now+420,until:now+nearest*1000+650};
+    }
+  }
+  if(previous?.post===post && now<previous.until){previous.reviewAt=now+240;return previous;}
+  return staff.yieldPost={post,x:post.x,z:post.z,reviewAt:now+240,until:now};
+}
+
 function stepStationPatrol(staff,now,elapsed){
   const side=staff.home.side==="rx"?-1:1;
   const sample=()=>stationStaffSample(staff,"patrol");
@@ -594,9 +626,11 @@ function stepStationPatrol(staff,now,elapsed){
     }
   }
   const point=staff.patrolPoint;
-  if(point && Math.hypot(point.x-staff.x,point.z-staff.z)>.045){
+  const target=point && Math.hypot(point.x-staff.x,point.z-staff.z)<.95*stationMeters?
+    patrolClearance(staff,point,now):point;
+  if(target && Math.hypot(target.x-staff.x,target.z-staff.z)>.045){
     staff.lookTarget=0;
-    walkStationHall(staff,point.x,point.z,elapsed);
+    walkStationHall(staff,target.x,target.z,elapsed);
   }else{
     if(point){
       const watching=gateLocalPoint(point.lane,side*.37,0);
@@ -626,12 +660,20 @@ function stepStationStaffLook(staff,now){
       if(distance<.30 || distance>4.2 || Math.abs(angle)>1.2)continue;
       const score=1.35-distance*.19-Math.abs(angle)*.31+(person.moving || person.moveSpeed>.25?.30:0)+sample()*.26;
       if(score<=bestScore || !stationClearSegment(staff.x,staff.z,entry.x,entry.z,obstacles))continue;
-      best={angle};
+      best={angle,person};
       bestScore=score;
     }
     const angle=best?.angle??(sample()<.63?0:(sample()-.5)*1.18);
     const span=(staff.attentionSpan??1)*(best?1000+sample()*1950:1450+sample()*3700);
-    staff.attention={angle:clamp(angle,-.73,.73),until:now+span};
+    staff.attention={angle:clamp(angle,-.73,.73),person:best?.person,until:now+span};
+  }else if(staff.attention.person){
+    const track=stationPeopleGrid?.entries.get(staff.attention.person);
+    if(!track || track.item?.done)staff.attention.until=now;
+    else{
+      const angle=angleDifference(Math.atan2(staff.x-track.x,staff.z-track.z),staff.facing);
+      if(Math.abs(angle)>1.32)staff.attention.until=now;
+      else staff.attention.angle=clamp(angle,-.73,.73);
+    }
   }
   staff.lookTarget=staff.attention.angle;
 }

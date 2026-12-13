@@ -242,7 +242,8 @@ module.exports=({context,elements,assert})=>{
     resetGateLane(other,"監視盤");
     const station=stationTraffic.get(other.id);
     const actor=makeStationActor("tx",{figure:"man",baggage:""},stationProfile);
-    Object.assign(actor,{x:passageStations.get(boundaryBeams.tx),z:0,phase:"cross"});
+    // Put the shin, not the origin between both heels, on the bottom beam.
+    Object.assign(actor,{x:passageStations.get(boundaryBeams.tx)+.02*stationMeters,z:0,phase:"cross"});
     station.actors.push(actor);
     stepStationLane(station,performance.now(),0);
     drawStationBeams();

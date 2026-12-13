@@ -13,6 +13,17 @@ module.exports=({context,assert})=>{
       assert.equal(track.side,delay===66?side:null);
       if(track.side)assert.equal(track.travelSide,oppositeSide(side));
     }
+    {
+      const blocks=[{x:0,z:0,c:1,s:0,left:-.3,right:.3,low:-.3,high:.3}];
+      const walker={x:-1,z:.12},other={x:-1,z:-.12};
+      const graph=stationCornerGraph(blocks);
+      const a=stationHallWaypoint(walker,1,.12,blocks);
+      const b=stationHallWaypoint(other,1,-.12,blocks);
+      assert.equal(stationCornerGraph(blocks),graph);
+      assert(a.z>.3 && b.z<-.3,"経路を共有しても各自の位置から回り込む側を選ぶ");
+      assert.notEqual(stationCornerGraph([...blocks]),graph);
+      assert.equal(stationHallWaypoint(walker,1,.12,[]).x,1);
+    }
     const near=stationCrossingForecast(1,1,1,-1,.3,1.2);
     assert(near && near.crossing && near.time===1);
     assert(!stationCrossingForecast(1,1,1,1,.3,1.2));

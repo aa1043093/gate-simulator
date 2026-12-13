@@ -16,9 +16,9 @@ ET.register_namespace("", NS)
 def tag(name):
     return f"{{{NS}}}{name}"
 
-# The drawing has 1000 units along the 1600 mm length.
+# The drawing normalizes the longitudinal span to 1000 units.
 SOURCE_WIDTH = 109.375
-SOURCE_FLOOR = 625
+CABINET_CM, METAL_CM, PLINTH_CM = 175, 98, 7
 RAIL_WIDTH = 23
 COVER_PAINT = {"#35454d":"#1d2225", "#283e45":"#171b1e", "#222e33":"#14191b",
                "#435159":"#1d2225"}
@@ -30,6 +30,9 @@ class Appearance:
         self.upper_radius,self.lower_radius = map(float,re.findall(r"A([\d.]+)",shell)[:2])
         self.bottom_corner = float(re.search(r"V([\d.]+) A90",shell)[1])
         self.floor_edge = self.bottom_corner+self.lower_radius
+        # The drawing includes overlap under the skirt. Register the metal edge
+        # to the actual plinth, and crop the same view box for every texture.
+        self.floor = self.floor_edge * (METAL_CM + PLINTH_CM) / METAL_CM
         self.source_deck = self.cover_outline(self.part("main-upper-cover-shoulder").get("d"))
         self.sources={"deck":self.source_deck,"aux":np.array([
             (x,self.shoulder(x,76,103)) for x in np.linspace(0,1000,181)
@@ -207,15 +210,15 @@ class Appearance:
         for role,key in variants:
             if self.root.find(f".//*[@id='{role}']") is None:
                 continue
-            art[key+"aisle"]=self.texture(role+"-side-elevation",(0,0,1000,SOURCE_FLOOR),(2048,1024),
+            art[key+"aisle"]=self.texture(role+"-side-elevation",(0,0,1000,self.floor),(2048,1024),
                                           ("-top-lamp-side","-flaps","-sensor-window-indicators"))
-            art[key+"rear"]=self.texture(role+"-rear-metal",(0,0,1000,SOURCE_FLOOR),(2048,1024),("-top-lamp-side",))
+            art[key+"rear"]=self.texture(role+"-rear-metal",(0,0,1000,self.floor),(2048,1024),("-top-lamp-side",))
             art[key+"top"]=self.texture(role+"-top-elevation",(0,0,1000,SOURCE_WIDTH),(2048,256),("-top-lamp-plan",))
             for end in ("inlet","outlet"):
-                art[key+end]=self.texture(role+f"-{end}-end",(0,0,SOURCE_WIDTH,SOURCE_FLOOR),(256,1024),
+                art[key+end]=self.texture(role+f"-{end}-end",(0,0,SOURCE_WIDTH,self.floor),(256,1024),
                                            ("-nameplate","-reset-switch","ic-main-reset-switch"))
         for prefix in ("","ic-"):
-            art[prefix+"center-rear"]=self.texture(prefix+"center-rear-passage",(0,0,1000,SOURCE_FLOOR),(2048,1024),
+            art[prefix+"center-rear"]=self.texture(prefix+"center-rear-passage",(0,0,1000,self.floor),(2048,1024),
                                                    ("-top-lamp-side","-flaps","-sensor-window-indicators"))
         return art
 
@@ -233,14 +236,14 @@ class Appearance:
                     width=abs(numbers(node.get("d"))[0])
                     u=dx+sx*x
                     z=(SOURCE_WIDTH/2-u if end=="inlet" else u-SOURCE_WIDTH/2)/1000
-                    plates.append(dict(z=z,y=(SOURCE_FLOOR-dy-sy*(y+14))*scale_y,
+                    plates.append(dict(z=z,y=(self.floor-dy-sy*(y+14))*scale_y,
                                        halfWidth=width*sx/1000,height=28*sy*scale_y,
                                        front=sign==(1 if end=="inlet" else -1)))
                 result[role][end]=plates
         return result
 
     def casing(self,quad,triangle,box,scale_y,width,gap,covered_end,wide_footprints,outside_housings,housing_spans):
-        y=lambda v:(SOURCE_FLOOR-v)*scale_y
+        y=lambda v:(self.floor-v)*scale_y
         x=lambda v:v/1000-.5
         skin=lambda v,w,z:(x(v),y(w),z)
         rail=width*RAIL_WIDTH/SOURCE_WIDTH
@@ -262,7 +265,7 @@ class Appearance:
         samples=sorted(set(np.linspace(0,1000,201))|set(self.source_deck[:,0])|
                        set(hole_x)|{pocket_width,1000-pocket_width,label_x})
         plinth=self.part("main-plinth")
-        base_x,base_w,base_y=(float(plinth.get(attr)) for attr in ("x","width","y"))
+        base_x,base_w=(float(plinth.get(attr)) for attr in ("x","width"))
         wide_bounds=[(min(x for x,_ in shape),max(x for x,_ in shape)) for shape in wide_footprints]
         for side,sign in (("TX",1),("RX",-1)):
             def put(mesh,mat,points):
@@ -379,7 +382,7 @@ class Appearance:
                     lining([(left,pocket_y,lo),(right,pocket_y,lo),(right,pocket_y,hi),(left,pocket_y,hi)])
             a,b=sorted((sign*x(base_x),sign*x(base_x+base_w)))
             z0,z1=sorted((sign*far,sign*near))
-            box(side+" base","plinth",(a,0,z0),(b,y(base_y),z1))
+            box(side+" base","plinth",(a,0,z0),(b,y(self.floor_edge),z1))
         # Seam follows both the roof and the visible end returns of the rim.
         ys=sorted(set(np.linspace(self.upper_radius,self.floor_edge,71)) | {self.bottom_corner})
         rim=[skin(a,self.shoulder(a,self.upper_radius,0),0) for a in samples]
@@ -401,7 +404,7 @@ class Appearance:
         front=-gap/2
         back=front-width
         slot_z=lambda v:back+v/SOURCE_WIDTH*width
-        inset=lambda v:(SOURCE_FLOOR-v)*scale_y
+        inset=lambda v:(self.floor-v)*scale_y
 
         def plate(side,name,material,points):
             sign=1 if side=="TX" else -1

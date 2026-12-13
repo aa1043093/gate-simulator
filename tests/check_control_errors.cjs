@@ -140,7 +140,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
     laneType.value="direct";
     assert.equal(screen("in"),"insert-fare-and-express");
     laneType.value="transfer";
-    assert.equal(screen("in"),"insert-existing");
+    assert.equal(screen("in"),"insert-all");
     laneType.value="direct";
 
     read(side,"sf");
@@ -405,7 +405,9 @@ module.exports=({context,assert,assertRecording,advance})=>{
        if(${retreat}){
          advanceMagneticHandlers(bad.readyAt,[lane]);
          assert(removeReadyMagneticFromOutlet(lane,bad));
-         advanceFare(fare,bad.readyAt+1,false);
+         advanceFare(fare,bad.readyAt+1,true);
+         assert.equal(eg7000MonitorContent(lane,"tx","in",bad.readyAt+1).art,"take-and-check");
+         advanceFare(fare,bad.readyAt+2,false);
          assert.equal(fare.errorKind,null);
          assert(fare.credits.includes(valid.credit));
          assert.equal(screen().art,"ticket-1");
@@ -416,7 +418,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
          assert(!bad.retractForSuccessor);
          assert.equal(serviceFareErrorSound(lane),false);
          consumeFareCredit(fare,valid.credit,now+600);
-         assert.equal(fare.magneticErrorReleaseAt,now+2600);
+         assert(!bad.unclaimed && bad.deferredError);
          assert.equal(windowIndicator(fare,"tx","window-led-low",now+600),"red");
          assert.equal(restingFlapClosed(lane,farPair("tx")),true);
          serviceFareErrorSound(lane);
@@ -429,8 +431,14 @@ module.exports=({context,assert,assertRecording,advance})=>{
          assert.equal(fare.errorKind,"magnetic-expired");
          advanceFare(fare,now+2600,false);
          assert.equal(screen().art,"expired-ticket");
-         assert.equal(fare.errorKind,null);
+         assert.equal(fare.errorKind,"magnetic-expired");
          lane.unpaidAlarm=null;
+         advanceMagneticHandlers(bad.readyAt+29999,[lane]);
+         assert.equal(fare.errorKind,"magnetic-expired");
+         assert.equal(bad.phase,"ready");
+         assert(removeReadyMagneticFromOutlet(lane,bad));
+         advanceFare(fare,bad.readyAt+30000,false);
+         assert.equal(fare.errorKind,null);
          assert.equal(screen(),null);
          assert.equal(restingFlapClosed(lane,farPair("tx")),true);
        }
@@ -1020,12 +1028,57 @@ module.exports=({context,assert,assertRecording,advance})=>{
    context.runTrafficTest('gateAudio().system.source.onended()');
    e.decide('tx');
    assert.equal(e.result().sound,undefined,"閉扉しても同じ処理未了でチャイムを鳴らし直さない");
-   advance(2999);assert.equal(e.result().sound,undefined);
+   advance(family?4999:2999);assert.equal(e.result().sound,undefined);
    advance(1);assert.equal(e.result().sound,'retap-announcement');
    e.retreat('tx');
    context.runTrafficTest('gateAudio().system.source.onended()');
    advance(3500);assert.equal(e.result().sound,undefined,"退出後は案内を繰り返さない");
  }
+ e.fixture('tx');
+ context.runTrafficTest(`
+   const lane=activeLane(),now=performance.now();
+   lane.mode="both";
+   const ticket={side:"tx",phase:"ready",readyAt:now,slot:"return",media:{type:"pass"}};
+   lane.ticketOutlets={tx:ticket};
+   addFareCredit(fare,"adult","ICカード");
+   assert(playSystemAnnouncement("unpaid-announcement"));
+   const prior=gateAudio(lane).system.source;
+   advanceMagneticHandlers(now+29999,[lane]);
+   assert(!fare.errorKind);
+   const fault=now+30000;
+   advanceMagneticHandlers(fault,[lane]);
+   assert.equal(fare.errorKind,"magnetic-detection");
+   assert.equal(gateAudio(lane).system.source,prior);
+   assert.equal(windowIndicator(fare,"tx","window-led-low",fault+500),"blue");
+   for(const [elapsed,on] of [[0,true],[499,true],[500,false],[999,false],[1000,true]]){
+     assert.equal(windowIndicator(fare,"tx","window-led-high",fault+elapsed),on?"red":"off");
+     assert.equal(operatingRoofLamp("tx","top-red",fault+elapsed),on);
+   }
+   if(stationUseShinkansen){
+     for(const [side,position] of [["tx","in"],["tx","out"],["rx","in"]])
+       assert.equal(eg7000MonitorContent(lane,side,position,fault).art,"other-lane");
+     assert.equal(eg7000MonitorContent(lane,"rx","out",fault),null);
+   }
+   consumeFareCredit(fare,fare.credits[0],fault+1000);
+   assert.equal(windowIndicator(fare,"tx","window-led-low",fault+1000),"red");
+   prior.onended();
+   assert.equal(gateAudio(lane).system.kind,"error");
+   if(!stationUseShinkansen)assert.equal(gateAudio(lane).system.source.loop,true);
+   gateAudio(lane).system.source.onended();
+   advanceSystemAnnouncement(lane,performance.now()+500);
+   assert.equal(gateAudio(lane).system.kind,stationUseShinkansen?"route-other-announcement":"error");
+   gateAudio(lane).system.source.onended();
+   if(stationUseShinkansen)assert.equal(gateAudio(lane).announcements[0].at,performance.now()+5000);
+   assert(removeReadyMagneticFromOutlet(lane,ticket));
+   advanceFare(fare,fault+1050,true);
+   advanceMagneticHandlers(fault+1060,[lane]);
+   advanceSystemAnnouncement(lane,performance.now()+5001);
+   assert(!gateAudio(lane).system,"抜き取り直後に警報が再始動しない");
+   advanceFare(fare,fault+1100,false);
+   advanceSystemAnnouncement(lane,performance.now()+5001);
+   assert(!fare.errorKind);
+   assert(!gateAudio(lane).system);
+ `);
  e.fixture('tx');
  const jamWait=context.runTrafficTest(`
    const lane=activeLane(),now=performance.now();

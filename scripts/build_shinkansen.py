@@ -1056,7 +1056,7 @@ replace('    const flap=model.extras.flaps[mesh.name];',
     }
     if(mesh.name.includes(" svg ")){
       const [side,,face]=mesh.name.split(" ");
-      svgSurfaces.push({side:side.toLowerCase(),face,accessor,mesh:upload(data,color,face)});
+      svgSurfaces.push({side:side.toLowerCase(),face,accessor,mesh:{...upload(data,color,material.name),tag:face}});
       continue;
     }
     if(mesh.name.includes(" abnormal ")){

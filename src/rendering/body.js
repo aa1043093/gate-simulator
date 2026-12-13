@@ -7,11 +7,13 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
   const impact=passengerContactMotion(p,time);
   const mix=(a,b,t)=>a+(b-a)*t;
   const ring=(point,depth,width=depth)=>({point,radius:[depth,width]});
-  const torsoBase=hip-h*(.023+(drape?(garment.hem??0):0));
   const overcoat=drape && p.clothing==="coat";
+  const drop=overcoat && !p.seated?p.figure?.coatLength??0:0;
+  const torsoBase=hip-h*(.023+(drape?(garment.hem??0)+drop:0));
+  const legFit=drape && p.figure?.looseFit && !p.uniform?1.27:1;
   const uniformHem=drape && p.uniform && p.uniformStyle!=="summer";
   const torso=[
-    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22:uniformHem?1.07:.84)*bulk,shoulder*(overcoat?1.06:uniformHem?.94:.82)*bulk),
+    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22+drop*2:uniformHem?1.07:.84)*bulk,shoulder*(overcoat?1.06:uniformHem?.94:.82)*bulk),
     ring(lean([0,mix(torsoBase,collar,.34),0]),depth*(overcoat?.96:uniformHem?.90:.82)*bulk,
       shoulder*(overcoat?.86:uniformHem?.78:.70)*bulk),
     ring(lean([0,mix(torsoBase,collar,.73),0]),depth*bulk,shoulder*.92*bulk),
@@ -46,9 +48,9 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     limbs.push({mesh:"trousers",rings:[
       ring(base,thigh*.94,thigh),
       ring(between(base,knee,.44),thigh*.97,thigh*.93),
-      ring(knee,calf*.90,calf*.86),
-      ring(between(knee,heel,.32),calf,calf*.91),
-      ring(heel,ankle*(p.uniform?1.03:1),ankle*(p.uniform?1.07:.92)),
+      ring(knee,calf*.90*legFit,calf*.86*legFit),
+      ring(between(knee,heel,.32),calf*legFit,calf*.91*legFit),
+      ring(heel,ankle*(p.uniform?1.03:legFit*legFit),ankle*(p.uniform?1.07:.92*legFit*legFit)),
     ]});
     const shoe=([dy,dz])=>[heel[0],heel[1]+dy*Math.cos(toe)-dz*Math.sin(toe),heel[2]+dy*Math.sin(toe)+dz*Math.cos(toe)];
     limbs.push({mesh:"shoes",rings:[
@@ -218,8 +220,8 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
 function drawPassengerAppearance(p,pose,meshes=humanMeshes){
   const garment=passengerGarment(p);
   const outfit=p.uniform?null:stationWardrobe[p.outfit];
-  const cloth=outfit?garment.color.map((value,index)=>index===3?1:value*.50+outfit.tone[index]*.50):garment.color;
-  const trim=outfit && p.clothing!=="stripe"?garment.trim.map((value,index)=>index===3?1:value*.76+outfit.tone[index]*.24):garment.trim;
+  const cloth=outfit?garment.color.map((value,index)=>index===3?1:value*.25+outfit.tone[index]*.75):garment.color;
+  const trim=outfit && p.clothing!=="stripe"?garment.trim.map((value,index)=>index===3?1:value*.54+outfit.tone[index]*.46):garment.trim;
   const colors={clothing:cloth,garmentTrim:trim,shoes:p.uniform?[.069,.071,.075,1]:outfit?.shoes??[.13,.105,.090,1],
     hair:p.figure?.hairColor??[.12,.085,.066,1],skin:p.figure?.skinColor??[.95,.72,.56,1],
     trousers:p.uniform?[.086,.098,.136,1]:outfit?.trousers??p.figure?.trousers??[.14,.19,.30,1]};
@@ -236,6 +238,20 @@ const passengerProfileCircles=new Map([12,16,24,32].map(slices=>[slices,
     return [Math.cos(angle),Math.sin(angle)];
   })]));
 
+// The two profile builders share the same interleaved XYZ + normal layout.
+// Emit directly into the batch without spread/slice temporaries per triangle.
+function emitSurfaceVertex(out,v,n=v,i=3){
+  out.push(v[0],v[1],v[2],n[i],n[i+1],n[i+2]);
+}
+function surfaceStrip(out,a,b,c,d){
+  emitSurfaceVertex(out,a);emitSurfaceVertex(out,b);emitSurfaceVertex(out,c);
+  emitSurfaceVertex(out,a);emitSurfaceVertex(out,c);emitSurfaceVertex(out,d);
+}
+function surfaceCap(out,point,a,b,normal){
+  emitSurfaceVertex(out,point,normal,0);
+  emitSurfaceVertex(out,a,normal,0);
+  emitSurfaceVertex(out,b,normal,0);
+}
 function appendLimbSurface(out,rings){
   const sides=12,circle=passengerProfileCircles.get(sides);
   const first=rings[0].axis;
@@ -248,23 +264,23 @@ function appendLimbSurface(out,rings){
     const depth=cross(axis,side);
     return circle.map(([cos,sin])=>{
       const sweep=sin*oval;
-      const normal=unit([side[0]*cos+depth[0]*sin/oval,side[1]*cos+depth[1]*sin/oval,side[2]*cos+depth[2]*sin/oval]);
+      const tangent=sin/oval,inv=oval===1?1:1/Math.sqrt(cos*cos+tangent*tangent);
       return [point[0]+radius*(side[0]*cos+depth[0]*sweep),point[1]+radius*(side[1]*cos+depth[1]*sweep),
-        point[2]+radius*(side[2]*cos+depth[2]*sweep),...normal];
+        point[2]+radius*(side[2]*cos+depth[2]*sweep),
+        (side[0]*cos+depth[0]*tangent)*inv,(side[1]*cos+depth[1]*tangent)*inv,(side[2]*cos+depth[2]*tangent)*inv];
     });
   });
   for(let row=1;row<rows.length;row++)for(let i=0;i<sides;i++){
     const j=(i+1)%sides;
     const a=rows[row-1][i],b=rows[row-1][j],c=rows[row][j],d=rows[row][i];
-    out.push(...a,...b,...c,...a,...c,...d);
+    surfaceStrip(out,a,b,c,d);
   }
   const start=rings[0],end=rings.at(-1),lastRow=rows.at(-1);
   const startNormal=start.axis.map(v=>-v);
   for(let i=0;i<sides;i++){
     const j=(i+1)%sides;
-    out.push(...start.point,...startNormal,...rows[0][j].slice(0,3),...startNormal,
-      ...rows[0][i].slice(0,3),...startNormal,...end.point,...end.axis,
-      ...lastRow[i].slice(0,3),...end.axis,...lastRow[j].slice(0,3),...end.axis);
+    surfaceCap(out,start.point,rows[0][j],rows[0][i],startNormal);
+    surfaceCap(out,end.point,lastRow[i],lastRow[j],end.axis);
   }
 }
 
@@ -279,7 +295,9 @@ function appendBodyProfile(out,rings,axes,slices=16){
     const taperZ=Math.abs(rise)>1e-7?-(last.radius[0]-first.radius[0])/(depth*rise):0;
     return circle.map(([cos,sin])=>{
       const x=width*cos,z=depth*sin;
-      const [a,b,c]=unit([cos/width,taperX*cos*cos+taperZ*sin*sin,sin/depth]);
+      const u=cos/width,v=taperX*cos*cos+taperZ*sin*sin,w=sin/depth;
+      const inv=1/Math.sqrt(u*u+v*v+w*w);
+      const a=u*inv,b=v*inv,c=w*inv;
       return [
         point[0]+right[0]*x+forward[0]*z,point[1]+right[1]*x+forward[1]*z,point[2]+right[2]*x+forward[2]*z,
         right[0]*a+up[0]*b+forward[0]*c,right[1]*a+up[1]*b+forward[1]*c,right[2]*a+up[2]*b+forward[2]*c,
@@ -293,14 +311,32 @@ function appendBodyProfile(out,rings,axes,slices=16){
     for(let j=1;j<rings.length;j++){
       const p=rows[j-1][i],q=rows[j-1][next];
       const r=rows[j][next],s=rows[j][i];
-      out.push(...p,...q,...r,...p,...r,...s);
+      surfaceStrip(out,p,q,r,s);
     }
     const first=ascending?i:next,second=ascending?next:i;
-    out.push(...bottom.point,...bottomNormal,...rows[0][first].slice(0,3),...bottomNormal,
-      ...rows[0][second].slice(0,3),...bottomNormal,
-      ...top.point,...topNormal,...lastRow[second].slice(0,3),...topNormal,...lastRow[first].slice(0,3),...topNormal);
+    surfaceCap(out,bottom.point,rows[0][first],rows[0][second],bottomNormal);
+    surfaceCap(out,top.point,lastRow[second],lastRow[first],topNormal);
   }
 }
+// Wrap both shoulder straps around the posed garment, not the bare torso.
+function appendPackStraps(out,{rings,axes}){
+  const front=axes.vector([0,0,-1]);
+  for(const side of [-1,1]){
+    let prior;
+    for(const [index,center,width,back] of [[1,.96,.038,0],[2,.67,.12,0],[3,.61,.115,0],
+        [3,.61,.115,.56],[3,.61,.115,1.27],[2,.67,.12,1.95]]){
+      const {point,radius:[depth,radius]}=rings[index];
+      const row=[center-width,center+width].map(u=>{
+        const y=back>0 && back<1.3?.014*stationMeters:0;
+        const delta=axes.vector([side*u*radius,y,depth*(back-Math.sqrt(1-u*u))-.004*stationMeters]);
+        return point.map((v,i)=>v+delta[i]);
+      });
+      if(prior)appendQuad(out,[prior[0],prior[1],row[1],row[0]],front);
+      prior=row;
+    }
+  }
+}
+
 function appendGarmentDetails(out,torso,kind){
   const {rings,axes}=torso;
   const forward=axes.vector([0,0,-1]),right=axes.vector([1,0,0]);

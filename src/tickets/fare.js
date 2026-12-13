@@ -3,7 +3,7 @@ function newFareState(){
           timedUnfinished:null, failedUnfinishedRetry:null, magneticErrorTicket:null, surplus:false, surplusDelayMs:surplusTimeoutMs, side:null,
           repeatCard:null,repeatTrack:null,repeatCredit:null,errorSoundPending:false,errorTrack:null,errorMinimumUntil:null,
           errorWaitsForCredit:false,errorSoundEndsAt:null,errorStartedAt:null,creditDisplayBlankUntil:null,
-          lastPassedCredit:null, paperDisplayCredit:null, magneticErrorReleaseAt:null, errorTravelerLeft:false};
+          lastPassedCredit:null, paperDisplayCredit:null, errorTravelerLeft:false};
 }
 function clearCardRepeat(state){
   state.repeatCard=null;
@@ -84,7 +84,6 @@ function clearFareError(state,keepPending=false){
   state.errorTravelerLeft=false;
   state.errorMinimumUntil=null;
   state.errorWaitsForCredit=false;
-  state.magneticErrorReleaseAt=null;
   state.errorSoundEndsAt=null;
   state.errorStartedAt=null;
 }
@@ -95,11 +94,11 @@ function startFareError(state,side,kind,now,trackId=null){
   state.errorStartedAt=now;
   state.errorTrack=trackId;
   state.errorTravelerLeft=false;
-  state.errorMinimumUntil=kind==="magnetic-jam"?null:now+fareErrorMinimumMs;
+  const equipmentFault=kind==="magnetic-jam" || kind==="magnetic-detection";
+  state.errorMinimumUntil=equipmentFault?null:now+fareErrorMinimumMs;
   state.errorWaitsForCredit=state.credits.length>0 && (hasIcFareError(state) ||
-    (model.extras.station_shinkansen || state.surplus) && hasMagneticFareError(state) && kind!=="magnetic-jam" && state.side===side);
+    (model.extras.station_shinkansen || state.surplus) && hasMagneticFareError(state) && !equipmentFault && state.side===side);
   if(hasMagneticFareError(state))state.surplusAt=null;
-  state.magneticErrorReleaseAt=null;
   state.errorSoundEndsAt=null;
 }
 
@@ -187,8 +186,7 @@ function advanceFare(state,now,occupied){
   const mayExpire=ordinaryIc ? state.errorTrack===null &&
     (!state.errorWaitsForCredit || state.errorSoundEndsAt!==null) :
     state.errorKind==="unfinished" && state.errorTrack===null && !occupied;
-  const magneticTimedOut=magneticOutside && state.magneticErrorReleaseAt!==null && now>=state.magneticErrorReleaseAt;
-  if(magneticCleared || magneticTimedOut || clearAt!==null && now>=clearAt && mayExpire && !state.read &&
+  if(magneticCleared || clearAt!==null && now>=clearAt && mayExpire && !state.read &&
       !(state.errorKind==="unfinished" && pendingUnfinished(state))){
     const kind=state.errorKind;
     const resumedSurplus=magneticCleared && state.surplus && state.credits.length;
@@ -204,7 +202,7 @@ function advanceFare(state,now,occupied){
     state.surplusAt=null;
     state.creditDisplayBlankUntil=null;
     state.lastPassedCredit=state.paperDisplayCredit=null;
-    activateDeferredMagneticError(state,now);
+    activateDeferredMagneticError(state);
     events.push("expired");
   }
   if(state.closeAt!==null && now>=state.closeAt && !occupied){
@@ -251,10 +249,9 @@ function markFareSurplus(state){
   if(model.extras.station_shinkansen)for(const credit of state.credits)credit.surplus=true;
 }
 
-function activateDeferredMagneticError(state,now){
+function activateDeferredMagneticError(state){
   if(!hasMagneticFareError(state) || !state.errorWaitsForCredit)return;
   state.errorWaitsForCredit=false;
-  state.magneticErrorReleaseAt=now+fareErrorMinimumMs;
   state.closeAt=state.lastPassedCredit=state.paperDisplayCredit=null;
 }
 
@@ -275,7 +272,7 @@ function consumeFareCredit(state,credit,now){
   } else {
     state.surplus=false;
     state.closeAt=now+fareFlapCloseMs;
-    activateDeferredMagneticError(state,now);
+    activateDeferredMagneticError(state);
   }
   return true;
 }

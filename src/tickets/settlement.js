@@ -240,7 +240,8 @@ function settlementWaitPoint(item,rank){
   const [c,s]=stationFixturePose(fixture);
   const lateralFromGate=lane?Math.sign(s*(gateX(lane)-fixture.x)+c*(lane.offset-fixture.z)):0;
   const lateralFromTraveler=s*(p.x-fixture.x)+c*(p.z-fixture.z);
-  const side=Math.abs(lateralFromTraveler)>.27*stationMeters?Math.sign(lateralFromTraveler):-lateralFromGate || 1;
+  // Reserve the gate-facing side for the departing customer and luggage.
+  const side=-lateralFromGate || Math.sign(lateralFromTraveler) || 1;
   const distance=settlementHalfWidth()+.28+(rank-1)*.61;
   return [side,-side].map(direction=>settlementPoint(fixture,p,.39,direction*distance))
     .find(point=>reachableSettlementPoint(p,point,obstacles))??null;

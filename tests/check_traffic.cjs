@@ -604,7 +604,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
   gap(500,"unpaid-announcement");
   assertRecording(voice.buffer(),context.runTrafficTest("model.extras.station_shinkansen")?"shinkansen/unpaid.wav":"eg40/announcement_clean_mono.wav");
   voice.end();
-  gap(3000,"unpaid-announcement");
+  gap(context.runTrafficTest("model.extras.station_shinkansen")?5000:3000,"unpaid-announcement");
   voice.end();
   voice.retreat();
   advance(3000);
@@ -615,7 +615,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
   voice.end();
   gap(500,"unpaid-announcement-en");
   voice.end();
-  gap(3000,"unpaid-announcement");
+  gap(context.runTrafficTest("model.extras.station_shinkansen")?5000:3000,"unpaid-announcement");
   voice.retreat();
   voice.end();
   advance(500);

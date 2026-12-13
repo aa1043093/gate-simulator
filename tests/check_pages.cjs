@@ -64,6 +64,13 @@ const {chromium}=require("playwright"),http=require("node:http"),fs=require("nod
       await f.locator("#touch-start").tap();
       console.log(model,"OK");
     }
+    if(!await p.locator("#save-settings").isVisible())await p.locator("#file-menu").tap();
+    const [download]=await Promise.all([p.waitForEvent("download"),p.locator("#save-settings").tap()]);
+    await p.locator("#settings-file").setInputFiles({name:download.suggestedFilename(),
+      mimeType:"application/json",buffer:fs.readFileSync(await download.path())});
+    await p.locator("#settings-result").filter({hasText:"3機種の設定を読み込みました"}).waitFor({timeout:7000});
+    await p.locator("#settings-result").waitFor({state:"hidden",timeout:5500});
+    console.log("settings round trip OK");
     console.log(requests,errors);assert.deepEqual(errors,[]);
   }finally{if(server)server.close();await browser.close()}
 })();

@@ -213,8 +213,9 @@ function drawStationEnvironment(eye){
     stationInterior=buildStationInterior(bounds,transfer);
   }
   const {base,roof,lit,walls,signs,height}=stationInterior;
-  for(const [i,mesh] of floors.entries())draw({...mesh,color:[[.78,.76,.70,1],[.69,.75,.74,1],[.55,.56,.53,1]][i]});
-  draw({...floorGrid,color:[.69,.70,.67,1]});
+  const stone=transfer && stationUseShinkansen;
+  const finishes=[[.80,.79,.74,1],stone?[.205,.226,.243,1]:[.68,.72,.71,1],[.54,.35,.28,1]];
+  for(const [i,mesh] of floors.entries())draw({...mesh,color:finishes[i],finish:stone && i===1?3:2});
   for(const mesh of base)draw(mesh);
   for(const {side,meshes} of stationInterior.ends)if(eye[0]*side<bounds.depth)for(const mesh of meshes)draw(mesh);
   for(const {side,z,meshes} of walls)if((eye[2]-z)*side<0)for(const mesh of meshes)draw(mesh);
@@ -231,10 +232,13 @@ function drawStationEnvironment(eye){
 const concourseShadows=upload(new Float32Array(),[.045,.067,.084,.21],"旅客の足元");
 function appendStationShadow(out,x,z,p){
   if(p.portalJourney || p.sceneLift)return;
-  const width=(p.seated?.37:.24)*stationMeters,depth=width*1.38;
+  const width=(p.seated?.37:.23)*stationMeters,depth=width*1.38;
+  const heading=p.facing??0,cos=Math.cos(heading),sin=Math.sin(heading);
   const y=-.001,circle=passengerProfileCircles.get(12);
   for(let i=0;i<12;i++){
     const [a,b]=circle[i],[c,d]=circle[(i+1)%12];
-    out.push(x,y,z,0,1,0,x+depth*c,y,z+width*d,0,1,0,x+depth*a,y,z+width*b,0,1,0);
+    const ax=width*a,az=depth*b,bx=width*c,bz=depth*d;
+    out.push(x,y,z,0,1,0,x+cos*bx+sin*bz,y,z-sin*bx+cos*bz,0,1,0,
+      x+cos*ax+sin*az,y,z-sin*ax+cos*az,0,1,0);
   }
 }

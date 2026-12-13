@@ -301,7 +301,7 @@ function operatingWindowIndicator(lane,side,part,time){
 }
 function operatingWindowColor(lane,side,part,time,sensorError,unpaidEntering=null){
   const color=windowIndicator(lane.fare,side,part,time,sensorError,unpaidEntering);
-  if(color==="blue" && model.extras.station_shinkansen && !lane.fare?.errorWaitsForCredit &&
+  if(color==="blue" && lane.fare?.errorKind!=="magnetic-detection" && model.extras.station_shinkansen && !lane.fare?.errorWaitsForCredit &&
     !shinkansenVisibleCredits(lane.fare,lane.mode).some(credit=>!credit.hideResult) &&
     !lane.fare?.credits.includes(lane.fare.paperDisplayCredit))return "off";
   return color;
@@ -315,6 +315,11 @@ function windowIndicator(state,side,part,time,sensorError=null,unpaidEntering=nu
   const center=part==="window-led-center";
   const localHigh=part==="window-led-high";
   const worldHigh=side==="tx"?localHigh:!localHigh;
+  if(state.errorKind==="magnetic-detection"){
+    if(hasCredit && center)return "off";
+    if(hasCredit && (side===state.errorSide)!==localHigh)return "blue";
+    return jamBlinkOn(state,time)?"red":"off";
+  }
   if(state.errorKind==="unfinished" && !sensorError){
     const near=state.errorSide==="tx"?worldHigh:!worldHigh;
     if(center)return hasCredit?"off":red;
@@ -333,7 +338,7 @@ function operatingRoofLamp(side,part,time,lane=activeLane()){
   if(!hasCabinetSignals(lane.faceData[side]))return false;
   if(lane.reset)return resetRoofLamp(lane,side,part);
   const state=lane.fare,alarm=lane.unpaidAlarm;
-  if(state?.errorKind==="magnetic-jam")return state.errorSide===side && part==="top-red" && jamBlinkOn(state,time);
+  if(state?.errorKind==="magnetic-jam" || state?.errorKind==="magnetic-detection")return state.errorSide===side && part==="top-red" && jamBlinkOn(state,time);
   if(state?.errorSide && !(state.errorWaitsForCredit && state.credits.length))return state.errorSide===side && part==="top-red";
   if(alarm && !(lane===activeLane()?sensorAlarmHidden():alarm.held))return side===alarm.side && part==="top-red";
   const lampStart=lane.rainbowLamps?.[side];

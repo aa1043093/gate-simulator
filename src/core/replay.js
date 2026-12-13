@@ -76,7 +76,7 @@ function captureReplayMesh(object,pose,light,scale,artwork){
   }
   if(artwork)replay.textures.add(artwork.texture);
   replay.bytes+=120;
-  replay.frame.parts.push({data,mode:object.mode,color:object.color.slice(),pose:pose.slice(),light,scale,artwork,
+  replay.frame.parts.push({data,mode:object.mode,finish:object.finish,color:object.color.slice(),pose:pose.slice(),light,scale,artwork,
     beam:object.tag==="through"||object.tag==="reflective"?object.tag:null});
 }
 const replayActorFields=["x","z","height","facing","posture","figure","clothing","walk","gaitStep","gaitRun","strideScale",
@@ -183,6 +183,7 @@ function renderReplay(time,w,h){
   gl.viewport(0,0,w,h);
   gl.clearColor(.082,.149,.189,1);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  setFinishEye(eye);
   gl.uniformMatrix4fv(viewProjection,false,camera(eye,frame.center,w/h));
   const used=new Set();
   for(const [index,part] of frame.parts.entries()){
@@ -204,6 +205,7 @@ function renderReplay(time,w,h){
       }
       used.add(part.data);
       mesh.color=part.color;
+      mesh.finish=part.finish;
       draw(mesh,part.pose,part.light,part.scale,part.artwork);
     }
   }
