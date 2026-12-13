@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>改札機シミュレータ</title>
+<style>
+:root{font-family:Inter,"Hiragino Sans",system-ui,sans-serif;color:#17303b;background:#edf2f3}
+*{box-sizing:border-box}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;margin:0}
+.model-nav{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;padding:5px max(10px,calc((100vw - 1240px)/2));border-bottom:1px solid #beced4;background:#f9fbfb}
+.model-nav>span{font-size:.85rem;font-weight:700}
+[role="tablist"]{display:flex;gap:6px}
+[role="tab"]{border:1px solid #aebfc5;border-radius:7px;background:#fff;color:inherit;padding:4px 11px;font:inherit;font-size:.83rem;font-weight:650;cursor:pointer}
+[role="tab"]:hover{background:#e5f3ef}
+[role="tab"][aria-selected="true"]{border-color:#006957;background:#006957;color:#fff}
+[role="tab"]:focus-visible{outline:2px solid #1a8e7b;outline-offset:2px}
+#settings-files{margin-left:auto;display:flex;gap:6px;align-items:center}
+#settings-files button{border:1px solid #aebfc5;border-radius:7px;background:white;color:inherit;font:600 .79rem system-ui,sans-serif;padding:4px 8px;cursor:pointer}
+#settings-files button:hover{background:#e5f3ef}
+#settings-result{position:fixed;z-index:5;top:52px;right:14px;max-width:min(410px,95vw);font-size:.79rem;
+  margin:0;padding:7px 10px;border:1px solid #beced4;border-radius:6px;background:#fff;pointer-events:none}
+#settings-result:empty{display:none}
+#settings-result[data-error]{color:#902638}
+@media(max-width:620px){#settings-files{margin-left:0}#settings-result{top:86px}}
+[role="tabpanel"]{position:relative}
+[role="tabpanel"][aria-busy=true]::after{
+  position:absolute;inset:0;content:attr(data-loading);display:grid;place-content:center;
+  color:#006957;font-weight:600;background:#edf2f3;
+}
+main,[role="tabpanel"]{height:100%;min-height:0}
+iframe{display:block;width:100%;height:100%;border:0}
+#screen-layout,#file-menu{font:600 13px system-ui;color:inherit;border:1px solid #aebfc5;border-radius:7px;background:white;padding:5px}
+#file-menu{display:none}
+@media(max-width:720px),(max-height:510px) and (pointer:coarse){
+  .model-nav{padding:4px 6px;gap:4px;flex-wrap:nowrap}
+  .model-nav>span{display:none}
+  [role="tablist"]{gap:3px}
+  .model-nav [role="tab"],#screen-layout,#file-menu{font-size:12px;padding:0 6px;min-height:36px}
+  #screen-layout{margin-left:auto;max-width:29vw}
+  #file-menu{display:block}
+  #settings-files{position:absolute;top:44px;right:5px;z-index:20;padding:10px;background:white;border:1px solid #bcccd1;border-radius:8px;box-shadow:0 8px 20px #1234}
+  #settings-files button{min-height:42px}
+  #file-menu[aria-expanded="false"]+#settings-files{display:none}
+  #settings-result{top:48px}
+}
+</style>
+</head>
+<body>
+<nav class="model-nav" aria-label="機種選択">
+  <span aria-hidden="true">機種</span>
+  <div role="tablist" aria-label="表示する改札機">
+    <button type="button" role="tab" id="tab-eg40" aria-controls="panel-eg40" aria-selected="true">EG40</button>
+    <button type="button" role="tab" id="tab-eg7000" aria-controls="panel-eg7000" aria-selected="false" tabindex="-1">EG-7000</button>
+    <button type="button" role="tab" id="tab-eg30" aria-controls="panel-eg30" aria-selected="false" tabindex="-1">EG30</button>
+  </div>
+  <select id="screen-layout" aria-label="表示モード">
+    <option value="auto">表示 自動</option><option value="mobile">モバイル</option><option value="desktop">PC</option>
+  </select>
+  <button id="file-menu" aria-expanded="false" aria-controls="settings-files" aria-label="設定ファイル">設定</button>
+  <div id="settings-files" aria-label="全体設定のJSON">
+    <button type="button" id="load-settings">設定を読み込む</button>
+    <button type="button" id="save-settings">設定を保存</button>
+    <input type="file" id="settings-file" accept=".json,application/json" hidden>
+  </div>
+  <output role="status" id="settings-result"></output>
+</nav>
+<main>
+  <div role="tabpanel" id="panel-eg40" aria-labelledby="tab-eg40"></div>
+  <div role="tabpanel" id="panel-eg7000" aria-labelledby="tab-eg7000" hidden></div>
+  <div role="tabpanel" id="panel-eg30" aria-labelledby="tab-eg30" hidden></div>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('[role="tab"]')];
+
+const settingsFormat="gate-simulator-settings-v1";
+const modelFrames=new Map();
+const modelKey=tab=>tab.id.slice("tab-".length);
+
+const layoutChoice=document.getElementById("screen-layout");
+try{layoutChoice.value=localStorage.getItem("gate-layout-ui")||"auto";}catch{}
+if(!layoutChoice.value)layoutChoice.value="auto";
+layoutChoice.onchange=()=>{
+  try{localStorage.setItem("gate-layout-ui",layoutChoice.value);}catch{}
+  for(const frame of document.querySelectorAll("iframe")){
+    frame.dataset.layout=layoutChoice.value;
+    frame.contentWindow.setSimulatorLayout?.(layoutChoice.value);
+  }
+};
+const fileMenu=document.getElementById("file-menu");
+fileMenu.onclick=()=>fileMenu.setAttribute("aria-expanded",fileMenu.getAttribute("aria-expanded")!=="true");
+document.addEventListener("click",e=>{if(e.target!==fileMenu)fileMenu.setAttribute("aria-expanded","false")});
+window.addEventListener("blur",()=>fileMenu.setAttribute("aria-expanded","false"));
+function loadModel(tab){
+  const model=modelKey(tab);
+  if(modelFrames.has(model))return modelFrames.get(model);
+  const panel=document.getElementById(tab.getAttribute("aria-controls"));
+  const frame=document.createElement("iframe");
+  frame.title=tab.textContent+" シミュレータ";
+  frame.allowFullscreen=true;
+  frame.dataset.layout=layoutChoice.value;
+  frame.src="./"+model+".html?v=de721fee17c4";
+  const ready=new Promise((resolve,reject)=>{
+    frame.addEventListener("load",()=>{
+      const settings=frame.contentWindow?.simulatorSettings;
+      if(settings)resolve(settings);
+      else{
+        modelFrames.delete(model);
+        frame.remove();
+        reject(new Error(tab.textContent+" の設定を開けませんでした。"));
+      }
+    },{once:true});
+  });
+  modelFrames.set(model,ready);
+  panel.dataset.loading=tab.textContent+" を読み込んでいます…";
+  panel.setAttribute("aria-busy","true");
+  const done=()=>panel.removeAttribute("aria-busy");
+  ready.then(done,done);
+  panel.append(frame);
+  return ready;
+}
+function selectModel(tab){
+  for(const option of tabs){
+    const active=option===tab;
+    option.setAttribute("aria-selected",String(active));
+    option.tabIndex=active?0:-1;
+    document.getElementById(option.getAttribute("aria-controls")).hidden=!active;
+  }
+  for(const frame of document.querySelectorAll("[hidden] iframe"))frame.contentWindow.releaseMobileInput?.();
+  loadModel(tab).catch(error=>showSettingsStatus(error.message,true));
+}
+
+const saveSettings=document.getElementById("save-settings");
+const loadSettings=document.getElementById("load-settings");
+const settingsFile=document.getElementById("settings-file");
+const settingsResult=document.getElementById("settings-result");
+
+function showSettingsStatus(message,error=false){
+  settingsResult.textContent=message;
+  settingsResult.toggleAttribute("data-error",error);
+}
+async function runSettingsAction(work){
+  saveSettings.disabled=loadSettings.disabled=true;
+  showSettingsStatus("設定を確認しています…");
+  try{await work();}
+  catch(error){showSettingsStatus(error instanceof SyntaxError?"JSONを読み取れませんでした。":error.message,true);}
+  finally{saveSettings.disabled=loadSettings.disabled=false;}
+}
+saveSettings.addEventListener("click",()=>runSettingsAction(async()=>{
+  const selectedModel=modelKey(tabs.find(tab=>tab.getAttribute("aria-selected")==="true"));
+  const settings=await Promise.all(tabs.map(loadModel));
+  const models=Object.fromEntries(tabs.map((tab,index)=>[modelKey(tab),settings[index].export()]));
+  const payload={format:settingsFormat,selectedModel,models};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="改札機シミュレータ設定.json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  showSettingsStatus("3機種の設定を保存しました。");
+}));
+loadSettings.addEventListener("click",()=>settingsFile.click());
+settingsFile.addEventListener("change",()=>{
+  const file=settingsFile.files[0];
+  settingsFile.value="";
+  if(!file)return;
+  runSettingsAction(async()=>{
+    if(file.size>2_000_000)throw new Error("設定ファイルが大きすぎます。");
+    const payload=JSON.parse(await file.text());
+    if(payload?.format!==settingsFormat || !payload.models ||
+      typeof payload.models!=="object" || Array.isArray(payload.models))
+      throw new Error("全体設定のJSONを選んでください。");
+    const targets=tabs.filter(tab=>Object.hasOwn(payload.models,modelKey(tab)));
+    if(!targets.length || Object.keys(payload.models).length!==targets.length)
+      throw new Error("設定ファイルの機種が正しくありません。");
+    const settings=await Promise.all(targets.map(loadModel));
+    const prepared=settings.map((viewer,index)=>viewer.prepare(payload.models[modelKey(targets[index])]));
+    if(settings.some(viewer=>viewer.busy()))throw new Error("旅客操作・駅運用・録画などを終了してから読み込んでください。");
+    settings.forEach((viewer,index)=>{
+      if(!viewer.apply(prepared[index]))throw new Error("設定を反映できませんでした。");
+    });
+    const selected=targets.find(tab=>modelKey(tab)===payload.selectedModel)??targets[0];
+    selectModel(selected);
+    showSettingsStatus(targets.length+"機種の設定を読み込みました。");
+  });
+});
+
+for(const [index,tab] of tabs.entries()){
+  tab.addEventListener("click",()=>selectModel(tab));
+  tab.addEventListener("keydown",event=>{
+    let next;
+    if(event.key==="ArrowRight")next=(index+1)%tabs.length;
+    else if(event.key==="ArrowLeft")next=(index+tabs.length-1)%tabs.length;
+    else if(event.key==="Home")next=0;
+    else if(event.key==="End")next=tabs.length-1;
+    else return;
+    event.preventDefault();
+    selectModel(tabs[next]);
+    tabs[next].focus();
+  });
+}
+selectModel(tabs[0]);
+</script>
+</body>
+</html>
