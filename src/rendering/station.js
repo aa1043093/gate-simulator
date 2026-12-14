@@ -1250,13 +1250,13 @@ function drawStation(time,cameraMatrix,eye){
     }else if(isStationFence(kind)){
       drawStationFence(id,item,pose);
       if(kind==="fenceDoor"){
-        const actor=stationPlayer??passenger;
+        const actor=stationPlayer??(passenger?.manual?passenger:null);
         const position=actor?stationPassengerScenePoint(actor):null;
         const handle=stationFenceHandle(id,item);
         if(!position || Math.hypot(position.x-handle[0],position.z-handle[2])<=.76*stationMeters){
           const [cos,sin,x,z]=stationFenceDoorPose(id,item), length=item.length*stationMeters;
           const hinge=(h,along)=>[x+sin*along,h*stationMeters,z+cos*along];
-          offerSceneAction(cameraMatrix,id,"柵の扉",handle,()=>toggleStationFenceDoor(id,stationPlayer??passenger),
+          offerSceneAction(cameraMatrix,id,"柵の扉",handle,()=>toggleStationFenceDoor(id,actor),
             [.12,1.03].flatMap(h=>[0,length].map(along=>hinge(h,along))));
         }
       }

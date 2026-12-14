@@ -1,6 +1,39 @@
 module.exports=({context,assert})=>{
   context.assert=assert;
   context.runTrafficTest(`
+    {
+      const roster=Array.from({length:128},(_,i)=>createStationClerk("test-"+i,"guard",{},332));
+      assert(new Set(roster.map(p=>p.figure.jaw)).size>100);
+      assert.equal(new Set(roster.map(p=>p.figure.stationFeminine)).size,2);
+      const person=roster[0];
+      assert.deepEqual(person.figure,createStationClerk(person.id,"guard",{},332).figure);
+      const head=passengerDimensions(person).head;
+      const profile=passengerHeadDetailVertices(head,person.figure,true);
+      assert.equal(profile,passengerHeadDetailVertices(head,person.figure,true));
+      for(const part of profile.geometry)assert(part.vertices.every(Number.isFinite));
+      const depth=y=>-passengerFaceDepth(head,0,head.center+head.ry*y);
+      assert(depth(-.25)>depth(-.5) && depth(-.5)>depth(-.84));
+    }
+    {
+      const fixture={x:1.6,z:1.1,length:1.18,yaw:0,opening:"backward",swingDegrees:65};
+      const door=decodeStationFixtures({fenceDoor:fixture},true).fenceDoor;
+      assert.equal(door.swingDegrees,65);
+      stationFixtures.fenceDoor=door;
+      const gate=stationFenceDoorState("fenceDoor");
+      assert(toggleStationFenceDoor("fenceDoor"));
+      assert(!gate.motion && gate.remote && !stationTraffic.size);
+      for(let i=0;i<35;i++)stepStationGateClock(i*25);
+      assert(Math.abs(gate.angle+65*Math.PI/180)<1e-6);
+      assert(!gate.remote);
+      assert(toggleStationFenceDoor("fenceDoor"));
+      for(let i=35;i<70;i++)stepStationGateClock(i*25);
+      assert.equal(gate.angle,0);
+      assert(!gate.authorized);
+      stationGateTime=null;
+      stationFenceStates.clear();
+      delete stationFixtures.fenceDoor;
+      stationNavigationCache.clear();
+    }
     const height={tx:[],rx:[]};
     for(const side of ["tx","rx"])for(const delay of [66,400]){
       const track=newPassage();
@@ -158,6 +191,30 @@ module.exports=({context,assert})=>{
       assert(!stationStairClear(portal,false));
       stationDestinations.pop();
       assert(stationStairClear(portal,false));
+    }
+    // Opposing streams in an open hall, with no gate or queue to wait for.
+    {
+      stationSeed=334;
+      const m=stationMeters;
+      for(const dir of [-1,1])for(let row=0;row<4;row++)for(let j=0;j<4;j++){
+        const p=makeStationActor(dir>0?"tx":"rx",{figure:"man",baggage:j%3?"":"suitcase",bad:false});
+        const x=1.75+(j-1.5)*.64*m,z=stationCenter()-dir*(1.35+row*.65)*m;
+        Object.assign(p,{x,z,facing:dir>0?Math.PI:0});
+        stationDestinations.push({p,state:"depart",x,z:stationCenter()+dir*4.1*m});
+      }
+      for(let frame=0;frame<900 && stationDestinations.some(it=>!it.done);frame++){
+        stationTime+=50;
+        refreshStationPeople();
+        for(const it of stationDestinations){
+          if(it.done)continue;
+          const {p,x,z}=it,px=p.x,pz=p.z;
+          walkStationHall(p,x,z,.05);
+          assert(Math.hypot(p.x-px,p.z-pz)<.14*m,"一歩で瞬間移動しない");
+          it.done=Math.abs(p.z-z)<.18*m;
+        }
+        stationPeopleGrid=null;
+      }
+      assert.equal(stationDestinations.filter(it=>!it.done).length,0,"対向する集団が全員通り抜ける");
     }
   `);
 };

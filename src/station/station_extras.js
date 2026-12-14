@@ -16,9 +16,14 @@ function* stationPartyRoutes(side){
     if(Math.abs(c)<.60 || door.length<.66)continue;
     const sign=direction*Math.sign(c);
     const swing=stationFenceSwingSign(door,sign);
-    const current=stationFenceDoorState(id).angle;
-    const openAngle=Math.abs(current)>1.43?current:stationFenceSwingLimit(id,door,swing);
-    if(Math.abs(openAngle)<1.43)continue;
+    const gate=stationFenceDoorState(id);
+    // A following party may take over from the previous closing operator.
+    const closing=gate.motion && gate.motion.actor===stationPartyClearances.get(id)?.operator;
+    if(gate.remote || gate.motion && !closing)continue;
+    const current=closing?0:gate.angle;
+    // stationPartyChannels tests the physical clearance at the actual swing.
+    const openAngle=current||stationFenceSwingLimit(id,door,swing);
+    if(!openAngle)continue;
     const point=(x,z)=>{
       const [px,,pz]=stationFixturePoint(door,[sign*x,0,z]);
       return {x:px,z:pz};
@@ -347,7 +352,14 @@ function stationPartyChannels(group,openAngle){
 }
 
 function stationPartyEntry(group,now){
-  if(group.id && Math.abs(stationFenceDoorState(group.id).angle)<=1.30)return;
+  if(group.id){
+    const gate=stationFenceDoorState(group.id);
+    if(gate.remote || gate.motion || Math.abs(gate.angle-group.openAngle)>.01){
+      group.open=false;
+      group.waitingAt=now;
+      return;
+    }
+  }
   const operator=group.operator;
   if(operator && !group.queue.some(item=>item.p===operator) &&
     (operator.stationRole || stationDestinations.some(item=>item.party===group && item.stage==="supervise" && item.p===operator)) &&
@@ -474,7 +486,7 @@ function stepStationParty(now){
   if(!group.open){
     if(group.id){
       const gate=stationFenceDoorState(group.id);
-      if(Math.abs(gate.angle)>1.43 && !gate.motion){
+      if(Math.abs(gate.angle-group.openAngle)<.01 && !gate.motion && !gate.remote){
         group.open=true;
         group.openedAt=now;
         if(!group.operator){

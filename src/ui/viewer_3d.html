@@ -1037,7 +1037,9 @@ __MONITOR_HTML__
 <div id="station-fence-options" hidden>
 <div class="fields"><label class="full">幅（m） <input id="station-fence-length" type="number" min=".70" max="6" step=".05" value="1.2"></label>
 <label class="full" id="station-door-opening-field" hidden>開く方向
-<select id="station-door-opening"><option value="forward">図の下側（垂直な柵は右）</option><option value="backward">図の上側（垂直な柵は左）</option><option value="both">両側</option></select></label></div>
+<select id="station-door-opening"><option value="forward">図の下側（垂直な柵は右）</option><option value="backward">図の上側（垂直な柵は左）</option><option value="both">両側</option></select></label>
+<label class="full" id="station-door-angle-field" hidden>開く角度（°）
+<input id="station-door-angle" type="number" min="5" max="180" step="1" value="90"></label></div>
 <p class="model-note" id="station-fence-hint"></p>
 <div class="station-fixture-actions"><button id="station-fence-parallel" type="button" hidden>平行に複製</button></div>
 </div>

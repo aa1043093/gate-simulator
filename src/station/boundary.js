@@ -69,7 +69,7 @@ function stationFenceSwingLimit(id,fixture,sign){
     const low=kind==="fenceDoor"?0:-span/2;
     obstructions.push(stationObstacle(margin,pose,[-margin,margin,low,low+span]));
   }
-  const full=Math.PI*.48;
+  const full=stationDoorRadians(fixture);
   if(!obstructions.length)return sign*full;
   let clear=0;
   for(let step=1;step<=32;step++){
@@ -120,7 +120,7 @@ function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,st
   const fixture=stationFixtures[id];
   if(!actor || !fixture || stationFixtureKind(id)!=="fenceDoor" || actor.fenceMotion)return false;
   const gate=stationFenceDoorState(id);
-  if(gate.motion || (opening?Math.abs(gate.angle)>1.47:!gate.angle))return false;
+  if(gate.motion || gate.remote || !opening && !gate.angle)return false;
   const position=stationPassengerScenePoint(actor);
   const [hx,,hz]=stationFenceHandle(id,fixture,gate.angle);
   const [c,s]=stationFenceDoorPose(id,fixture,gate.angle);
@@ -141,13 +141,16 @@ function toggleStationFenceDoor(id,actor=null){
   const gate=stationFenceDoorState(id);
   if(actor && gate.motion?.actor===actor && cancelManualFenceMotion(actor))return true;
   if(!actor){
-    actor=[...stationStaff.values()].filter(staff=>stationStaffAvailable(staff))
-      .sort((a,b)=>Math.hypot(a.x-fixture.x,a.z-fixture.z)-Math.hypot(b.x-fixture.x,b.z-fixture.z))[0];
-    if(!actor || !stationTraffic.size && !ensureStationRuntime())return false;
+    if(gate.motion || stationFixtureKind(id)!=="fenceDoor")return false;
+    const target=gate.target?0:stationFenceSwingLimit(id,fixture,stationFenceSwingSign(fixture,1));
+    if(!target && !gate.target)return false;
+    Object.assign(gate,{target,remote:true,authorized:true,openedBy:null});
+    schedule();
+    return true;
   }
   const position=stationPassengerScenePoint(actor),[x,,z]=stationFenceHandle(id,fixture,gate.angle);
   if(actor.manual && Math.hypot(position.x-x,position.z-z)>.76*stationMeters)return false;
-  return setStationFenceDoor(id,Math.abs(gate.angle)<.15,actor);
+  return setStationFenceDoor(id,!gate.angle,actor);
 }
 
 function stationFencePathObstacles(p){
@@ -167,6 +170,19 @@ function stationFenceOperatorStep(actor,x,z,elapsed){
   Object.assign(actor,gateRelativePoint(lane,actor.x,actor.z));
   actor.facing-=yaw;
   actor.steeringTurn=null;
+}
+
+function stationFenceSweepClear(id,fixture,next,actor={}){
+  const scale=stationMeters;
+  const across=stationFenceDoorPose(id,fixture,next);
+  const [,,hingeX,hingeZ]=across,length=fixture.length*scale;
+  const people=stationPeopleInBounds(actor,hingeX,hingeZ,hingeX,hingeZ,length+.22*scale);
+  return people.every(entry=>{
+    const person=entry.person??entry;
+    if(person===actor || Math.hypot(entry.x-hingeX,entry.z-hingeZ)>length+.18*scale)return true;
+    const leaf=stationObstacle(stationWalkingRadius(person),across,[-.017*scale,.017*scale,.04*scale,length-.03*scale]);
+    return stationClearSegment(entry.x,entry.z,entry.x,entry.z,[leaf]);
+  });
 }
 
 function stepStationFenceMotion(id,gate,now,elapsed){
@@ -215,17 +231,7 @@ function stepStationFenceMotion(id,gate,now,elapsed){
   if(motion.settledAt!=null){schedule();return;}
   if(distance<=.60*scale && now-motion.reached>=285){
     const next=angle+delta;
-    const [,,hingeX,hingeZ]=stationFenceDoorPose(id,fixture,angle);
-    const length=fixture.length*scale;
-    const across=stationFenceDoorPose(id,fixture,next);
-    const people=stationPeopleInBounds(actor,hingeX,hingeZ,hingeX,hingeZ,length+.22*scale);
-    const clear=people.every(entry=>{
-      const person=entry.person??entry;
-      if(person===actor || Math.hypot(entry.x-hingeX,entry.z-hingeZ)>length+.18*scale)return true;
-      const leaf=stationObstacle(stationWalkingRadius(person),across,[-.017*scale,.017*scale,.04*scale,length-.03*scale]);
-      return stationClearSegment(entry.x,entry.z,entry.x,entry.z,[leaf]);
-    });
-    if(clear){
+    if(stationFenceSweepClear(id,fixture,next,actor)){
       if(!motion.moved && delta){
         motion.moved=true;
         if(motion.opening){

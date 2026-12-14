@@ -211,6 +211,32 @@ function stationHallObstacles(p){
     p.job.serviceObstacles??=[...stationNavigationObstacles(p),p.job.serviceBoundary]:stationNavigationObstacles(p);
 }
 
+// When a crowd blocks a full detour, choose a reachable step instead.
+// Both directions prefer their own left, so two facing streams separate.
+// Short commitments let the next walker use a gap as it opens.
+function stationCrowdStep(p,ux,uz,people,obstacles,now){
+  const scale=stationMeters,reach=.52*scale;
+  const {depth,lateral:[left,right]}=liveStationWorldBounds();
+  let best=null;
+  for(const angle of [-.52,-1,-1.48,-1.98,.52,1,1.48,1.98,-2.47,2.47]){
+    const c=Math.cos(angle),s=Math.sin(angle),vx=ux*c-uz*s,vz=uz*c+ux*s;
+    const x=p.x+vx*reach,z=p.z+vz*reach;
+    if(Math.abs(x)>Math.max(depth-.145,Math.abs(p.x)) || z<left || z>right ||
+       !stationClearSegment(p.x,p.z,x,z,obstacles) || stationGateBlocks(p.x,p.z,x,z,p))continue;
+    const available=stationFirstBodyContact(p,p.x,p.z,x,z,people)?.t??1;
+    if(available<.17)continue;
+    let congestion=0;
+    for(const other of people){
+      const motion=stationSeenMotion(other.person??other,now);
+      const dx=x-other.x-(motion?.x??0)*.38,dz=z-other.z-(motion?.z??0)*.38;
+      congestion+=Math.max(0,1-(dx*dx+dz*dz)/reach**2);
+    }
+    const score=available*(1.2+.74*c)-.46*congestion+(s<0?.33:0);
+    if(!best || score>best.score)best={score,x:p.x+vx*reach*available,z:p.z+vz*reach*available,until:now+780};
+  }
+  return best;
+}
+
 function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationHallObstacles(p),paceLimit=1){
   const goal=stationHallWaypoint(p,x,z,obstacles);
   if(!goal){
@@ -229,6 +255,32 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
     const lookahead=clamp(.19+(p.moveSpeed??0)*.45,.27,.58);
     const clear=(x,z)=>stationClearSegment(p.x,p.z,x,z,obstacles) &&
       !stationWalkingBlocked(p,p.x,p.z,x,z,people);
+    // Detect lack of progress along the path, including oscillation during
+    // a bypass. Never use this for a standing queue or a deliberate stop.
+    if(!staff && !p.queuedIn && !p.manual && !p.fenceMotion && paceLimit>.1 && remaining>.38*stationMeters){
+      const watch=p.hallProgress;
+      if(!watch || stationTime-watch.last>250 || Math.hypot(watch.x-x,watch.z-z)>.25*stationMeters){
+        p.hallProgress={x,z,last:stationTime,at:stationTime,px:p.x,pz:p.z};
+      }else{
+        watch.last=stationTime;
+        const progress=(p.x-watch.px)*ux+(p.z-watch.pz)*uz;
+        if(progress>.16*stationMeters)Object.assign(watch,{at:stationTime,px:p.x,pz:p.z});
+        if(stationTime-watch.at>550+(p.reactionMs??360) && people.length){
+          watch.at=stationTime;watch.px=p.x;watch.pz=p.z;
+          if(stationFirstBodyContact(p,p.x,p.z,p.x+ux*.59*stationMeters,p.z+uz*.59*stationMeters,people)){
+            watch.step=stationCrowdStep(p,ux,uz,people,obstacles,stationTime);
+            p.hallAvoid=null;
+            p.hallFollow=null;
+          }
+        }
+        const step=watch.step;
+        if(step && step.until>stationTime && Math.hypot(step.x-p.x,step.z-p.z)>.05*stationMeters){
+          walkStationActor(p,step.x,step.z,elapsed,false,Math.min(.72,paceLimit),obstacles,0,true,people);
+          return false;
+        }
+        watch.step=null;
+      }
+    }else p.hallProgress=null;
     const current=p.hallAvoid;
     const previousMeeting=p.meeting;
     if(current && (current.exit.x-p.x)*ux+(current.exit.z-p.z)*uz>-.015 && Math.hypot(current.goalX-x,current.goalZ-z)<(staff?.45:.20) && stationTime<current.until){
@@ -239,7 +291,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         return false;
       }
     }
-    let obstacle=null,leader=null,conflict=null;
+    let obstacle=null,leader=null,conflict=null,counterflow=0;
     const horizon=clamp(1.36-(p.reactionMs??400)/1300-(p.phoneLook??0)*.35,.42,1.25);
     const intended=Math.min(p.speed*paceLimit,remaining/horizon);
     for(const other of people){
@@ -253,6 +305,9 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       const frame=person.station?.lane??person.queuedIn?.lane;
       const velocity=motion && frame?.setFrame?gateStationVector(frame,motion.x,motion.z):motion;
       const speedAlong=velocity?velocity.x*ux+velocity.z*uz:0;
+      if(ahead<2.5*stationMeters && Math.abs(lateral)<.94*stationMeters &&
+        (speedAlong<-.15*stationMeters || velocity && Math.abs(speedAlong)<.1*stationMeters &&
+          Math.sin(person.facing)*ux+Math.cos(person.facing)*uz>.68))counterflow++;
       if(velocity && ahead>clearance && !staff && !p.forcedPass){
         const crossing=velocity.z*ux-velocity.x*uz;
         const hazard=stationCrossingForecast(ahead,lateral,intended-speedAlong,crossing,clearance,horizon);
@@ -278,6 +333,20 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       pace=Math.min(pace,stationFollowingPace(p,leader.person,leader.ahead-leader.clearance,
         leader.speedAlong,speed,leader.clearance,stationTime,"hallFollow"));
     }else p.hallFollow=null;
+    if(!staff && !p.queuedIn && !p.manual && remaining>.75*stationMeters){
+      if(counterflow>=2)p.keepLeftUntil=stationTime+620;
+      if(p.keepLeftUntil>stationTime){
+        const {depth,lateral:[left,right]}=liveStationWorldBounds();
+        for(const angle of [.55,1.04,1.52]){
+          const lead=Math.cos(angle)*.49*stationMeters,shift=Math.sin(angle)*.49*stationMeters;
+          const targetX=p.x+ux*lead+uz*shift,targetZ=p.z+uz*lead-ux*shift;
+          if(Math.abs(targetX)>depth-.145 || targetZ<left || targetZ>right || !clear(targetX,targetZ))continue;
+          p.hallFollow=null;
+          walkStationActor(p,targetX,targetZ,elapsed,false,paceLimit*.85,obstacles,0,false,people);
+          return false;
+        }
+      }
+    }
     if(conflict && !leader && !obstacle){
       // Keep a passing side while approaching the same person. A blocked
       // shoulder means slowing to let them pass rather than turning in place.

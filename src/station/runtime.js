@@ -36,6 +36,8 @@ const stationCounterHeight=1;
 const stationConsoleHalfWidth=.104;
 const stationConsoleLimit=style=>stationCounterStyles[style]-stationConsoleHalfWidth-.018;
 const stationConsoleOffset=(style,value)=>clamp(Number(value)||0,-stationConsoleLimit(style),stationConsoleLimit(style));
+const stationDoorDegrees=value=>Number.isFinite(value)?clamp(value,5,180):90;
+const stationDoorRadians=fixture=>stationDoorDegrees(fixture.swingDegrees)*Math.PI/180;
 const stationDoorOpening=value=>["forward","backward","both"].includes(value)?value:"forward";
 // The observer faces the service window. Positive local Z is their left.
 const stationOfficeSides=["rear","left","right"];
@@ -248,6 +250,7 @@ function decodeStationFixtures(saved,strict=false){
       ...(item.consoleOffset?{consoleOffset:stationConsoleOffset(Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",item.consoleOffset)}:{})};
     else if(isStationFence(kind))fixtures[name]={...position,
       length:clamp(Number(item.length)||1.15,.70,6),
+      ...(kind==="fenceDoor" && Number.isFinite(item.swingDegrees)?{swingDegrees:stationDoorDegrees(item.swingDegrees)}:{}),
       ...(kind==="fenceDoor" && item.opening?{opening:stationDoorOpening(item.opening)}:{})};
     else if(kind==="settlement" || isStationPortal(kind))fixtures[name]={...position,
       ...(stationElevationKind(kind)?{level:stationPortalLevel(item.level)}:{}),

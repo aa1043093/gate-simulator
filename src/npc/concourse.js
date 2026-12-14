@@ -459,13 +459,23 @@ function stationStaffSample(staff,activity){
   return ((seed^(seed>>>15))>>>0)/4294967296;
 }
 
-function createStationClerk(id,role,appearance){
+// Stable across layout refreshes in one session. Keep portrait choices
+// independent of crowd generation and of the clerk's activity samples.
+const staffPortraitSeed=Math.floor(Math.random()*4294967296);
+function createStationClerk(id,role,appearance,portraitSeed=staffPortraitSeed){
   const staff={...stationClerk,id,stationRole:role,npcMotion:true,...appearance};
-  const feminine=stationStaffSample(staff,"uniform-fit")<.43;
-  const face=stationStaffSample(staff,"uniform-fit");
+  const portrait=()=>stationStaffSample(staff,"portrait-"+portraitSeed);
+  // Company-wide shares (JR Central FY2024, JR East standalone), not a shift quota.
+  const feminine=portrait()<(shinkansenOperator==="central"?.131:.194);
+  const tone=portrait(),older=portrait()<.22,style=portrait();
+  const hair=older && style<.52?[.292,.262,.247,1]:style<.28?[.19,.124,.086,1]:[.102,.075,.067,1];
   staff.figure={...stationFigures[feminine?"woman":"man"],longHair:false,stationFeminine:feminine,
-    skinColor:[.91+face*.055,.67+face*.085,.51+face*.105,1]};
-  staff.height=(feminine?158+face*9:166+face*10)/cabinetLengthCm;
+    hairStyle:feminine && style<.74?"bun":style<.46?"part":"cropped",hairColor:hair,
+    skullWidth:.94+.11*portrait(),jaw:(feminine?.98:.76)+.38*portrait(),
+    eyeSpacing:.365+.055*portrait(),eyeHeight:.036+.012*portrait(),
+    nose:(feminine?.78:.90)+.26*portrait(),browWidth:(feminine?.019:.028)+.014*portrait(),
+    glasses:portrait()<(older?.52:.23),skinColor:[.845+tone*.12,.606+tone*.148,.45+tone*.154,1]};
+  staff.height=(feminine?156+portrait()*11:164+portrait()*13)/cabinetLengthCm;
   staff.uniformStyle=stationStaffUniformFor(staff);
   const sample=()=>stationStaffSample(staff,"personal");
   staff.walk=sample()*Math.PI*2;

@@ -806,11 +806,12 @@ function passengerDimensions(p){
   // Blend infant-to-adult proportions by stature, keeping an adult-sized
   // head at tall statures. Dimensions are in the scene's length units.
   const headHeight=Math.min(h*(.228-.095*age),24/cabinetLengthCm);
-  const ry=headHeight/2,rx=headHeight*(.384-.049*age),rz=headHeight*.421;
+  const ry=headHeight/2,rx=headHeight*(.384-.049*age)*(p.figure?.skullWidth??1),rz=headHeight*.421;
   const hip=p.seated?52/cabinetLengthCm:h*(.45+.069*age);
   const collar=h-headHeight-h*(p.uniform?.022:.038+.004*age);
   const width=p.figure?.width??1;
-  return {hip,collar,head:{center:h-ry,rx,ry,rz,jaw:p.figure?.jaw??1},
+  return {hip,collar,head:{center:h-ry,rx,ry,rz,spacing:p.figure?.eyeSpacing??.39,eyeHeight:p.figure?.eyeHeight??.045,
+      nose:p.figure?.nose??1,jaw:p.figure?.jaw??1},
     shoulder:h*(.105-.008*age)*width,depth:h*(.074-.015*age)*(p.figure?.depth??1),
     thigh:h*(.054-.016*age),calf:h*(.041-.008*age),ankle:h*(.032-.009*age),
     upperArm:h*(.037-.013*age),forearm:h*(.028-.008*age),

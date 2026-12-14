@@ -25,10 +25,11 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     {mesh:"skin",axes:upperBody,rings:[
       ...(drape?[
         ring(lean([0,collar-h*.022,head.rz*.065]),head.rz*.52,head.rx*.67),
-        ring(lean([0,collar,head.rz*.04]),head.rz*.55,head.rx*.67),
-        ring(lean([0,collar+h*.015,head.rz*.065]),head.rz*.53,head.rx*.59),
-        ring(lean([0,head.center-head.ry*.78,head.rz*.08]),head.rz*.56,head.rx*.58),
-        ring(lean([0,head.center-head.ry*.59,head.rz*.15]),head.rz*.57,head.rx*.57),
+        ring(lean([0,collar,head.rz*.115]),head.rz*.50,head.rx*.615),
+        ring(lean([0,collar+h*.015,head.rz*.135]),head.rz*.46,head.rx*.54),
+        ring(lean([0,head.center-head.ry*.78,head.rz*.167]),head.rz*.518,head.rx*.552),
+        ring(lean([0,head.center-head.ry*.59,head.rz*.174]),head.rz*.551,head.rx*.566),
+        ring(lean([0,head.center-head.ry*.405,head.rz*.14]),head.rz*.535,head.rx*.57),
       ]:[
         ring(lean([0,collar-h*.018,0]),head.rz*.52,head.rx*.57),
         ring(lean([0,collar+h*.009,-head.rz*.07]),head.rz*.42,head.rx*.47),
@@ -256,7 +257,7 @@ function drawPassengerAppearance(p,pose,meshes=humanMeshes){
   const outfit=p.uniform?null:stationWardrobe[p.outfit];
   const cloth=outfit?garment.color.map((value,index)=>index===3?1:value*.25+outfit.tone[index]*.75):garment.color;
   const trim=outfit && p.clothing!=="stripe"?garment.trim.map((value,index)=>index===3?1:value*.54+outfit.tone[index]*.46):garment.trim;
-  const colors={clothing:cloth,garmentTrim:trim,shoes:p.uniform?[.069,.071,.075,1]:outfit?.shoes??[.13,.105,.090,1],
+  const colors={lips:[.738,.431,.367,1],clothing:cloth,garmentTrim:trim,shoes:p.uniform?[.069,.071,.075,1]:outfit?.shoes??[.13,.105,.090,1],
     hair:p.figure?.hairColor??[.12,.085,.066,1],skin:p.figure?.skinColor??[.95,.72,.56,1],
     trousers:p.uniform?[.086,.098,.136,1]:outfit?.trousers??p.figure?.trousers??[.14,.19,.30,1]};
   if(outfit)colors.uniformTie=p.figure?.scarf?[.67,.27,.22,1]:p.figure?.style==="school"?[.51,.18,.19,1]:[.14,.26,.44,1];
@@ -599,14 +600,14 @@ function appendUniformDetails(meshes,torso,style,distant=false){
 }
 
 function appendStationCap(meshes,head,pose,rounded=false){
-  const rise=head.ry,base=head.center+rise*.31;
+  const rise=head.ry,base=head.center+rise*.385;
   const ring=(y,x,z)=>({point:pose.point([0,base+y*rise,0]),radius:[head.rz*z,head.rx*x]});
   const rows=rounded?[[0,1.012,1.02],[.34,1.065,1.07],[.62,.99,1.00],[.83,.71,.74],[.94,.36,.45],[.97,.13,.17]]:
     [[0,1.005,1.017],[.26,1.016,1.026],[.35,1.145,1.075],[.63,1.30,1.12],[.78,1.196,1.09],[.84,.88,.88],[.86,.34,.42]];
   appendBodyProfile(meshes.cap,rows.map(args=>ring(...args)),pose,32);
   appendBodyProfile(meshes.capBand,[ring(.135,1.026,1.035),ring(.178,1.030,1.039)],pose,32);
   const point=(angle,reach,thickness=0)=>pose.point([Math.sin(angle)*head.rx*reach,
-    base-rise*((reach-1)*(.24+.16*Math.cos(angle)))+thickness,-Math.cos(angle)*head.rz*reach]);
+    base-rise*((reach-1)*(.16+.10*Math.cos(angle)))+thickness,-Math.cos(angle)*head.rz*reach]);
   const normal=pose.vector([0,1,0]);
   const arc=rounded?Math.PI*2:2.24;
   for(let index=0;index<24;index++){

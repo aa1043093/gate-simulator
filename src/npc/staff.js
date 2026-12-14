@@ -509,7 +509,11 @@ function stationStaffCrossingRoute(staff,destination){
             .find(({x,z})=>stationZoneAt(x,z)===zone && !stationFenceDoorBlocks(x,z,x,z,staff,id));
         };
         const approach=landing(direction),exit=landing(-direction);
-        if(approach && exit)add({method:"door",id,door,approach,exit,cost:0},side,farSide);
+        if(!approach || !exit)continue;
+        const gate=stationFenceDoorState(id);
+        const swing=gate.target || stationFenceSwingLimit(id,door,stationFenceSwingSign(door,direction));
+        const leaf=stationFenceLeafObstacle(id,door,stationWalkingRadius(staff),swing);
+        if(stationClearSegment(approach.x,approach.z,exit.x,exit.z,[leaf]))add({method:"door",id,door,approach,exit,cost:0},side,farSide);
       }
     }
   }

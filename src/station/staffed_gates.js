@@ -423,6 +423,24 @@ function stepStationGateClock(now){
       continue;
     }
     if(door.motion)stepStationFenceMotion(id,door,now,elapsed);
+    else if(door.remote){
+      const step=elapsed*1.72,delta=door.target-door.angle;
+      const next=door.angle+clamp(delta,-step,step);
+      if(!stationFenceSweepClear(id,stationFixtures[id],next)){
+        door.target=door.angle;
+        door.remote=false;
+        door.authorized=!!door.angle;
+        continue;
+      }
+      if(Math.abs(delta)<=step){
+        door.angle=door.target;
+        door.remote=false;
+        door.authorized=!!door.angle;
+      }else{
+        door.angle=next;
+        schedule();
+      }
+    }
   }
 }
 

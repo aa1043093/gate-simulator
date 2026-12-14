@@ -435,6 +435,7 @@ function readStationFixture(){
     byId("station-escalator-direction").value=stationEscalatorDirection(item.travel);
     byId("station-escalator-standing").value=stationEscalatorStanding(item.standing);
   }
+  byId("station-door-angle-field").hidden=kind!=="fenceDoor";
   byId("station-door-opening-field").hidden=kind!=="fenceDoor";
   byId("station-staff-patrol-field").hidden=kind!=="attendant";
   if(board){
@@ -459,6 +460,7 @@ function readStationFixture(){
     byId("station-counter-gap").value=edge?(Math.max(0,edge.gap)/stationMeters).toFixed(2):"1.30";
   }else if(isStationFence(kind)){
     byId("station-fence-length").value=String(Number(item.length.toFixed(3)));
+    byId("station-door-angle").value=stationDoorDegrees(item.swingDegrees);
     byId("station-door-opening").value=stationDoorOpening(item.opening);
     byId("station-fence-hint").textContent=kind==="fenceDoor"?
       "端の丸をドラッグすると幅を変えられます。扉の開閉は3D画面から行えます。":
@@ -508,7 +510,10 @@ function stationFixtureForm(){
   if(isStationFence(kind)){
     const length=byId("station-fence-length").valueAsNumber;
     const opening=byId("station-door-opening").value;
+    const swingDegrees=byId("station-door-angle").valueAsNumber;
+    if(kind==="fenceDoor" && swingDegrees!==stationDoorDegrees(swingDegrees))return null;
     return Number.isFinite(length) && length>=.70 && length<=6?{...position,length,
+      ...(kind==="fenceDoor" && swingDegrees!==90?{swingDegrees}:{}),
       ...(kind==="fenceDoor" && opening!=="forward"?{opening}:{})}:null;
   }
   return {...position,gaze:byId("station-staff-gaze").value,strictness:byId("station-staff-strictness").value,
@@ -814,7 +819,7 @@ function renderStationPlan(){
       </g>`;
     }
     if(isStationFence(type)){
-      const w=fixture.length*meter,door=type==="fenceDoor";
+      const w=fixture.length*meter,door=type==="fenceDoor",swing=stationDoorRadians(fixture);
       const style=focused?"#007861":"#596b77";
       return `<g data-fixture="${name}" data-selected="${focused}" transform="translate(${x} ${y})">
         <title>${stationRoleNames[type]}</title>
@@ -822,7 +827,7 @@ function renderStationPlan(){
           <rect x="${-w/2-4}" y="-11" width="${w+8}" height="22" rx="3" fill="${focused?"#d5eee7":"transparent"}"/>
           <path d="M ${-w/2} 0 H ${w/2}" stroke="${style}" stroke-width="${door?2:4}" ${door?'stroke-dasharray="5 3"':""}/>
           ${door?(fixture.opening==="both"?[-1,1]:[stationFenceSwingSign(fixture,1)]).map(sign=>
-            `<path d="M ${-w/2} 0 a ${w} ${w} 0 0 ${sign>0?0:1} ${w} ${w*sign} V 0" fill="none" stroke="${style}" stroke-width="1.5" stroke-dasharray="4 3"/>`).join(""):""}
+            `<path d="M ${-w/2} 0 a ${w} ${w} 0 0 ${sign>0?0:1} ${w*(1-Math.cos(swing))} ${w*sign*Math.sin(swing)} L ${w/2} 0" fill="none" stroke="${style}" stroke-width="1.5" stroke-dasharray="4 3"/>`).join(""):""}
           ${[-1,1].map(end=>focused && !stationPlanSelection?`<circle data-fence-end="${end}" cx="${-end*w/2}" r="7" fill="#fff"
             stroke="${style}" stroke-width="2"><title>端をドラッグして長さを調整</title></circle>`:
             `<circle cx="${-end*w/2}" r="3" fill="${style}"/>`).join("")}
@@ -1245,6 +1250,10 @@ function applyStationLayout(){
     (!stationPlanSelection && stationFixtureDraft[selectedStationFixture()] && !stationFixtureForm()))return;
   if(moved && !commitLayoutProject(stationProposedLayout()))return;
   for(const id of Object.keys({...stationFixtures,...stationFixtureDraft})){
+    if(stationFenceStates.has(id) && JSON.stringify(stationFixtureDraft[id])!==JSON.stringify(stationFixtures[id])){
+      releaseStationFenceMotion(stationFenceStates.get(id));
+      stationFenceStates.delete(id);
+    }
     if(!stationFixtureDraft[id])delete stationFixtures[id];
     else if(JSON.stringify(stationFixtureDraft[id])!==JSON.stringify(stationFixtures[id]))
       stationFixtures[id]=stationFixtureDraft[id];
@@ -1447,7 +1456,7 @@ function setupStationLayout(){
     else renderStationPlan();
   }
   for(const id of [...stationFixturePositionFields,"office-rear","office-left","office-right","office-doors","station-board-height","station-board-pitch","station-counter-style","station-counter-clerk",
-    "station-counter-clerks","station-counter-staffed","station-counter-gate","station-console-offset","station-fence-length","station-door-opening","station-staff-gaze","station-staff-strictness","station-staff-patrol",
+    "station-counter-clerks","station-counter-staffed","station-counter-gate","station-console-offset","station-fence-length","station-door-opening","station-door-angle","station-staff-gaze","station-staff-strictness","station-staff-patrol",
     "station-portal-level","station-escalator-direction","station-escalator-standing"]){
     byId(id).addEventListener("change",adjustFixture);
   }

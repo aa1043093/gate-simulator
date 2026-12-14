@@ -1,33 +1,107 @@
-// Each facial feature samples the same skull as the indexed head mesh.
-// Progressively move the lower jaw forward as the cranium tapers into the neck.
-function passengerFaceWidth(head,rise){
-  const jaw=Math.max(0,-rise);
-  return head.rx*(1+.045*Math.max(0,rise)+.095*jaw-(.20*head.jaw)*jaw**2);
+// Horizontal contours from chin to crown, in units of the head radii.
+// The mandible and the back of the skull have independent profiles. Interpolate
+// each between profile landmarks, including at the mouth and nape.
+const headContours=[
+  // height, half width, front, back
+  [-1,0,.545,-.545],[-.977,.21,.698,-.37],[-.933,.366,.785,-.146],
+  [-.867,.51,.835,.065],[-.782,.656,.855,.263],[-.69,.76,.881,.48],
+  [-.58,.852,.886,.691],[-.48,.904,.891,.865],[-.34,.97,.895,1.016],
+  [-.15,.994,.892,1.074],
+  [.04,1,.902,1.09],[.23,.988,.95,1.064],[.43,.953,.909,1.005],
+  [.66,.831,.774,.879],[.84,.613,.546,.63],[.955,.351,.298,.34],[1,0,0,0]
+];
+function headContour(head,y){
+  let i=1;
+  while(i<headContours.length-1 && y>headContours[i][0])i++;
+  const a=headContours[i-1],b=headContours[i];
+  const prev=headContours[i-2]??a,next=headContours[i+1]??b;
+  const span=b[0]-a[0],t=clamp((y-a[0])/span,0,1),u=1-t;
+  const curve=k=>a[k]*u*u*(1+2*t)+b[k]*t*t*(1+2*u)+span*t*u*(
+    u*(b[k]-prev[k])/(b[0]-prev[0])-t*(next[k]-a[k])/(next[0]-a[0]));
+  return {width:curve(1)*(1+(1-head.jaw)*Math.max(0,-y)*.48),front:curve(2),back:curve(3)};
 }
-function faceAxis(rise){
-  const t=clamp((-rise-.20)/.80,0,1);
-  return .50*t*t*(2-t);
-}
-function passengerFaceRelief(x,y){
+function passengerFaceRelief(x,y,nose){
   const a=Math.abs(x);
   const bump=(cx,cy,u,v)=>Math.exp(-((a-cx)**2/u+(y-cy)**2/v));
-  const cheek=.060*bump(.48,-.164,.041,.067);
-  const sockets=.072*bump(.389,.025,.042,.019);
-  const brow=.052*bump(.326,.179,.064,.017);
-  const nose=.104*bump(0,-.068,.014,.098)+.112*bump(0,-.227,.014,.009)+.052*bump(.13,-.254,.004,.005);
-  const lips=.043*bump(0,-.462,.085,.039);
-  const chin=.077*bump(0,-.756,.071,.019);
-  return cheek+brow-sockets+nose+lips+chin;
+  const cheek=.085*bump(.54,-.167,.063,.033)-.023*bump(.57,-.48,.042,.039);
+  const sockets=.064*bump(.381,-.018,.044,.012);
+  const brow=.062*bump(.377,.112,.076,.012);
+  const bridge=.161*bump(0,-.159,.014,.035)+.106*bump(0,-.278,.015,.006);
+  const wing=.098*bump(.147,-.31,.005,.0036)-.021*bump(.218,-.305,.002,.003);
+  const muzzle=.022*bump(.085,-.456,.029,.023)-.016*bump(.29,-.498,.007,.019);
+  const chin=.024*bump(0,-.808,.112,.012)-.014*bump(0,-.679,.064,.004);
+  return cheek+brow-sockets+nose*(bridge+wing)+muzzle+chin;
+}
+function headContourZ(head,ring,side,rise,sine){
+  const face=sine<0?sine**4*passengerFaceRelief(side,rise,head.nose):0;
+  return head.rz*((ring.back-ring.front+(ring.back+ring.front)*sine)*.5-face);
 }
 function passengerFaceDepth(head,x,y){
-  const rise=(y-head.center)/head.ry,side=x/passengerFaceWidth(head,rise);
-  const depth=Math.sqrt(Math.max(0,1-side*side-rise*rise));
-  const front=depth/Math.sqrt(Math.max(.00001,1-rise*rise));
-  return -head.rz*(depth+faceAxis(rise)+front**5*passengerFaceRelief(side,rise));
+  const rise=(y-head.center)/head.ry,side=x/head.rx,ring=headContour(head,rise);
+  return headContourZ(head,ring,side,rise,-Math.sqrt(Math.max(0,1-(side/Math.max(.001,ring.width))**2)));
+}
+
+// These latitudes place edges at the brow, nasal tip, alae, lip and jaw.
+// Two orbital patches and one oral patch share their perimeter with the skull.
+const faceRows=[-1,-.98,-.948,-.90,-.84,-.78,-.751,-.696,-.621,-.545,-.464,-.389,
+  -.342,-.317,-.29,-.264,-.234,-.201,-.165,-.096,-.019,.054,.127,.19,.29,.41,.53,.65,.74,.82,.895,.95,.986,1];
+const faceLoops=[
+  {cx:31,cy:20,w:4,side:-1},{cx:41,cy:20,w:4,side:1},{cx:36,cy:9,w:6,side:0}
+];
+function eyeContour(head,side,u,v,ring){
+  const [width,upper,lower,lift]=ring;
+  const x=side*head.spacing+width*u;
+  const y=-.019+.012*side*u+(v>0?upper:lower)*v*(1-.38*u*u);
+  const px=head.rx*x,py=head.center+head.ry*y;
+  return [px,py,passengerFaceDepth(head,px,py)-head.rz*lift*(1-.45*u*u)];
+}
+function mouthContour(head,u,v,ring){
+  const [width,upper,lower,lift]=ring;
+  const cupid=1-.27*Math.exp(-u*u/.035);
+  const x=head.rx*width*u,y=head.center+head.ry*(-.545+.011*u*u+
+    (v>0?upper*cupid:lower)*v*(1-.46*u*u));
+  return [x,y,passengerFaceDepth(head,x,y)-head.rz*lift*(1-.87*u*u)];
+}
+function joinFaceLoops(head,vertices,indices,patch){
+  const {cx,cy,w,side}=patch;
+  // Begin at the right canthus / corner of the mouth. Walk up, left, down
+  // and right so every loop shares the same ordering and vertex count.
+  const edge=[];
+  let i=cx+w,j=cy;
+  for(const [dx,dy,n] of [[0,1,2],[-1,0,w*2],[0,-1,4],[1,0,w*2],[0,1,2]]){
+    for(let k=0;k<n;k++){edge.push(i*faceRows.length+j);i+=dx;j+=dy;}
+  }
+  const count=edge.length,at=id=>vertices.slice(id*6,id*6+3);
+  const layers=side?
+    [[.246,.115,.111,.002],[.217,.081,.080,.013],[.197,.062,.058,.031],
+      [.179,head.eyeHeight,head.eyeHeight*.78,.042],[.14,.03,.023,.036]]:
+    [[.373,.103,.122,.004],[.313,.067,.086,.015],[.275,.044,.052,.034],
+      [.238,.023,.026,.044],[.197,.009,.011,.032]];
+  let outer=edge;
+  for(const layer of layers){
+    const ring=[];
+    for(let k=0;k<count;k++){
+      const a=2*Math.PI*k/count,u=Math.cos(a),v=Math.sin(a);
+      const pt=side?eyeContour(head,side,u,v,layer):mouthContour(head,u,v,layer);
+      ring.push(vertices.length/6);
+      vertices.push(...pt,0,0,0);
+    }
+    for(let k=0;k<count;k++){
+      const next=(k+1)%count;
+      const normal=unit(cross(sub(at(outer[k]),at(ring[k])),sub(at(ring[(k+count-1)%count]),at(ring[next]))));
+      const pos=ring[k]*6;
+      for(let d=0;d<3;d++)vertices[pos+3+d]=normal[d];
+      indices.push(outer[k],ring[k],ring[next],outer[k],ring[next],outer[next]);
+    }
+    outer=ring;
+  }
+  const center=vertices.length/6;
+  vertices.push(...(side?eyeContour(head,side,0,0,layers.at(-1)):mouthContour(head,0,0,layers.at(-1))),0,0,-1);
+  for(let k=0;k<count;k++)indices.push(outer[k],center,outer[(k+1)%count]);
 }
 
 function passengerHeadProfilesFor(head,longHair,uniform=false,style){
-  const key=[head.rx,head.ry,head.rz,head.jaw,head.center,!!longHair,uniform,style].join("/");
+  const key=[head.rx,head.ry,head.rz,head.jaw,head.nose,head.spacing,head.eyeHeight,head.center,!!longHair,uniform,style].join("/");
   const cached=passengerHeadProfiles.get(key);
   if(cached){
     passengerHeadProfiles.delete(key);
@@ -46,10 +120,11 @@ function passengerHeadProfilesFor(head,longHair,uniform=false,style){
     const lateral=Math.cos(b),centered=style==="curtain" || style==="layered";
     const parted=centered || style==="part" || style==="side-swept";
     const part=centered?.03:style==="part"?.27:-.39;
-    const temple=.22*Math.exp(-(((front-.29)/.13)**2));
-    const nape=longHair?.94:.72;
-    const regular=.035-back*nape+.64*front-temple;
-    if(uniform || style==="cropped")return regular+.045;
+    const temple=.21*Math.exp(-(((front-.255)/.126)**2));
+    const nape=longHair?.84:.69;
+    const regular=.035-nape*Math.pow(back,.62)+.64*front-temple+.108*Math.exp(-((back-.125)**2)/.019);
+    if(uniform)return regular+.035+(style==="bun"?.05*back:style==="part"?-.19*front*(1-lateral):.04*front);
+    if(style==="cropped")return regular+.045;
     if(style==="quiff")return regular+.082*front+.066*lateral;
     if(style==="ponytail" || style==="bun")return regular+.048*front;
     if(parted)return regular+front*(-.32+.31*Math.exp(-((lateral-part)**2/.045))+.055*Math.cos(7*b));
@@ -57,25 +132,28 @@ function passengerHeadProfilesFor(head,longHair,uniform=false,style){
     if(style==="wavy")return regular-.31*front+.053*Math.sin(8*b)+.028*Math.sin(11*b);
     return regular-.385*front+.019*Math.sin(12*b);
   };
-  function shape(a,b,hair){
-    const rise=Math.sin(a),vertical=Math.cos(a),side=Math.cos(b)*vertical,front=Math.sin(b)*vertical;
-    const width=passengerFaceWidth(head,rise),brow=Math.max(0,-Math.sin(b));
-    const face=front-brow**5*passengerFaceRelief(side,rise);
-    const skullBack=(front>0?front*(1+.10*(1-Math.max(0,-rise))):face)-faceAxis(rise);
+  function shape(a,b,hair,ring){
+    const rise=Math.sin(a),vertical=Math.cos(a);
+    ring??=headContour(head,rise);
+    const side=Math.cos(b)*ring.width,brow=Math.max(0,-Math.sin(b));
+    const z=headContourZ(head,ring,side,rise,Math.sin(b));
     const short=uniform || style==="cropped",tied=style==="ponytail" || style==="bun";
     const part=style==="part"?.27:style==="side-swept"?-.39:style==="curtain" || style==="layered"?.03:2;
     const crest=Math.exp(-((side-part)**2/.013))*brow;
     const lift=style==="quiff"?.18:style==="wavy"?.105:.064;
     const flow=.017*Math.sin(8*b+2*a)+.014*Math.cos(14*b-3*a);
     const cover=!hair?0:short?.035:tied?.072:.094+vertical*(brow*lift+flow-.064*crest);
-    return [width*side*(1+cover),head.center+head.ry*(rise+Math.max(0,rise)*cover*.88),
-      head.rz*skullBack*(1+cover)];
+    return [head.rx*side*(1+cover),head.center+head.ry*(rise+.063*Math.max(0,(-rise-.63)/.37)**2+Math.max(0,rise)*cover*.88),
+      z*(1+cover)];
   }
   const slices=48;
-  const profile=[29,11].map((rows,index)=>{
+  const profile=[faceRows.length-1,11].map((rows,index)=>{
+    const rings=index?null:faceRows.map(y=>headContour(head,y));
     const points=Array.from({length:slices},(_,column)=>{
-      const b=2*Math.PI*column/slices,low=index?hairline(b):-Math.PI/2;
-      return Array.from({length:rows+1},(_,row)=>shape(low+(Math.PI/2-low)*row/rows,b,!!index));
+      // Concentrate skin samples around the nose, eyelids and lips.
+      const angle=2*Math.PI*column/slices;
+      const b=index?angle:angle-.40*Math.cos(angle),low=index?hairline(b):-Math.PI/2;
+      return Array.from({length:rows+1},(_,row)=>shape(index?low+(Math.PI/2-low)*row/rows:Math.asin(faceRows[row]),b,!!index,rings?.[row]));
     });
     return points.map((column,i)=>column.map((point,row)=>{
       if(row===rows || !row&&!index)return {point,normal:[0,row===rows?1:-1,0]};
@@ -91,30 +169,42 @@ function passengerHeadProfilesFor(head,longHair,uniform=false,style){
 function passengerHeadDetailVertices(head,figure,uniform){
   const profile=passengerHeadProfilesFor(head,figure?.longHair,uniform,figure?.hairStyle);
   if(profile.geometry)return profile;
-  const [skinHead,hairHead]=profile.geometry=profile.map(columns=>{
+  const [skinHead,hairHead]=profile.geometry=profile.map((columns,index)=>{
     const vertices=[],triangles=[];
     const rows=columns[0].length;
     for(const column of columns)for(const {point,normal} of column)vertices.push(...point,...normal);
     for(let column=0;column<columns.length;column++){
       const next=(column+1)%columns.length;
       for(let row=0;row<rows-1;row++){
+        if(!index && faceLoops.some(({cx,cy,w})=>column>=cx-w && column<cx+w && row>=cy-2 && row<cy+2))continue;
         const a=column*rows+row,b=next*rows+row;
         triangles.push(a,a+1,b+1,a,b+1,b);
       }
     }
+    if(!index)for(const patch of faceLoops)joinFaceLoops(head,vertices,triangles,patch);
     return {vertices,triangles};
   });
-  const skin=[],hair=[];
+  const hair=[];
+  // Share the helix vertices across adjacent faces, as on the skull.
+  const {vertices,triangles}=skinHead;
   for(const side of [-1,1]){
     const {rx,ry,rz,center}=head;
-    const anchor=[side*rx*.984,center-ry*.13,-rz*.099];
-    const ear=([x,y,z])=>[anchor[0]+side*rx*x,anchor[1]+ry*y,anchor[2]+rz*z];
-    const outline=[[0,-.23,.012],[.065,-.145,-.071],[.124,.029,-.056],[.105,.188,.003],[.015,.205,.097],[-.025,.055,.13],[0,-.17,.095]];
-    for(let i=0;i<outline.length;i++){
-      const a=ear(outline[i]),b=ear(outline[(i+1)%outline.length]),inner=ear([.029,.01,.035]);
-      const normal=unit(cross(sub(side>0?b:a,inner),sub(side>0?a:b,inner)));
-      const triangle=side>0?[inner,b,a]:[inner,a,b];
-      for(const vertex of triangle)skin.push(...vertex,...normal);
+    const ear=(a,r,depth)=>{
+      const y=Math.cos(a),z=Math.sin(a);
+      return [side*rx*depth,center+ry*(-.115+.243*r*y),rz*(.056+r*(.124*z+.036*y)),
+        side*.84,(r<.69?-.42:.46)*y,(r<.69?-.56:.59)*z];
+    };
+    const rings=[[0,1.057],[.44,1.04],[.69,1.125],[.90,1.128],[1,1.067],[.89,.903]];
+    const centerIndex=vertices.length/6,segments=16;
+    vertices.push(...ear(0,...rings[0]));
+    for(let i=1;i<rings.length;i++){
+      const base=vertices.length/6;
+      for(let j=0;j<segments;j++){
+        vertices.push(...ear(side*Math.PI*2*j/segments,...rings[i]));
+        const a=base+j,b=base+(j+1)%segments;
+        if(i===1)triangles.push(centerIndex,a,b);
+        else triangles.push(a-segments,a,b,a-segments,b,b-segments);
+      }
     }
   }
   const style=figure?.hairStyle,{rx,ry,rz,center}=head;
@@ -140,10 +230,19 @@ function passengerHeadDetailVertices(head,figure,uniform){
       surfaceStrip(hair,left,right,at(i+1,0,1,.89,1),at(i,0,1,.89,1));
     }
   }
-  if(style==="ponytail" || style==="bun"){
-    const root=[0,center+ry*.10,rz*.95],tail=style==="ponytail";
-    const mid=[rx*.05,center-ry*(tail?.37:-.27),rz*(tail?1.31:1.34)];
-    const tip=[rx*.16,center-ry*(tail?1.42:-.20),rz*(tail?1.18:1.48)];
+  if(style==="bun"){
+    // A low chignon tucked against the nape and clear of the cap brim.
+    const bun=(a,b)=>{
+      const x=Math.cos(a)*Math.cos(b),y=Math.sin(a),z=Math.cos(a)*Math.sin(b);
+      return [rx*.415*x,center+ry*(.303*y-.234),rz*(1.016+.329*z),x,y,z];
+    };
+    for(let i=0;i<8;i++)for(let j=0;j<14;j++){
+      const a=(i/8-.5)*Math.PI,b=j*Math.PI/7;
+      surfaceStrip(hair,bun(a,b),bun(a+Math.PI/8,b),bun(a+Math.PI/8,b+Math.PI/7),bun(a,b+Math.PI/7));
+    }
+  }else if(style==="ponytail"){
+    const root=[0,center+ry*.10,rz*.95];
+    const mid=[rx*.05,center-ry*.37,rz*1.31],tip=[rx*.16,center-ry*1.42,rz*1.18];
     appendTube(hair,root,mid,[rz*.26,rx*.43],true);
     appendTube(hair,mid,tip,[rz*.22,rx*.31],true);
   }else if(figure?.longHair){
@@ -164,10 +263,10 @@ function passengerHeadDetailVertices(head,figure,uniform){
       previous=current;
     }
   }
-  for(const [geometry,detail] of [[skinHead,skin],[hairHead,hair]]){
-    const base=geometry.vertices.length/6;
-    for(let i=0;i<detail.length/6;i++)geometry.triangles.push(base+i);
-    geometry.vertices.push(...detail);
+  const base=hairHead.vertices.length/6;
+  for(let i=0;i<hair.length/6;i++)hairHead.triangles.push(base+i);
+  hairHead.vertices.push(...hair);
+  for(const geometry of [skinHead,hairHead]){
     geometry.vertices=Float32Array.from(geometry.vertices);
     geometry.triangles=Uint16Array.from(geometry.triangles);
   }
@@ -207,7 +306,7 @@ const restingFaces=new WeakMap();
 function passengerFacialFeatures(p,head,distant,mouth){
   const cached=restingFaces.get(p);
   const mask=p.figure?.mask,glasses=p.figure?.glasses;
-  if(!mouth && cached && cached.height===p.height && cached.jaw===head.jaw &&
+  if(!mouth && cached && cached.height===p.height && cached.figure===p.figure && cached.jaw===head.jaw &&
     cached.uniform===p.uniform && cached.mask===mask && cached.glasses===glasses && cached.distant===distant)return cached.parts;
   const eyes=[],pupils=[],facialHair=[],lips=[];
   function facePatch(out,centerX,centerY,radiusX,radiusY,offset){
@@ -218,43 +317,53 @@ function passengerFacialFeatures(p,head,distant,mouth){
     for(let i=0;i<rim.length;i++)
       out.push(...center,...normal,...rim[(i+1)%rim.length],...normal,...rim[i],...normal);
   }
-  for(const x of [-head.rx*.377,head.rx*.377]){
-    const y=head.center+head.ry*.024;
-    facePatch(eyes,x,y,head.rx*.165,head.ry*.036,.0016);
-    facePatch(pupils,x,y+head.ry*.004,head.rx*.065,head.ry*.038,.00195);
-    if(!distant)facePatch(eyes,x-head.rx*.025,y+head.ry*.017,head.rx*.017,head.ry*.011,.0024);
-    const side=Math.sign(x);
-    if(distant){
-      facePatch(facialHair,x,y+head.ry*.124,head.rx*.17,head.ry*.016,.0021);
-      continue;
+  const front=[0,0,-1];
+  for(const side of [-1,1]){
+    const x=side*head.rx*head.spacing,y=head.center-head.ry*.019;
+    const lid=[.178,head.eyeHeight,head.eyeHeight*.78,.044];
+    const center=eyeContour(head,side,0,0,[0,0,0,.059]);
+    const n=distant?12:24;
+    let prev;
+    for(let k=0;k<=n;k++){
+      const a=2*Math.PI*k/n,u=Math.cos(a),v=Math.sin(a);
+      const pt=eyeContour(head,side,u,v,lid);
+      if(prev){
+        eyes.push(...center,...front,...pt,...front,...prev,...front);
+        if(!distant && k<=n/2){
+          const lift=q=>[q[0],q[1]+head.ry*.009,q[2]-head.rz*.006];
+          appendQuad(facialHair,[prev,pt,lift(pt),lift(prev)],front);
+        }
+      }
+      prev=pt;
     }
-    const stroke=(u,v,offset)=>{
-      const a=x+side*head.rx*u,b=y+head.ry*v;
-      return [a,b,passengerFaceDepth(head,a,b)-offset];
+    facePatch(pupils,x,y+head.ry*.002,head.rx*.069,head.ry*head.eyeHeight*.955,head.rz*.064);
+    if(!distant)facePatch(eyes,x-head.rx*.024,y+head.ry*.017,head.rx*.015,head.ry*.01,head.rz*.070);
+    const brow=p.figure?.browWidth??.034;
+    const arc=(t,top)=>{
+      const a=x+side*head.rx*(t*.428-.201);
+      const b=y+head.ry*(.114+.036*Math.sin(Math.PI*t)-.019*t+top*brow*(1-.86*t*t));
+      return [a,b,passengerFaceDepth(head,a,b)-head.rz*.014];
     };
-    const front=[0,0,-1];
-    for(const [h,w,dx,dz] of [[.107,.033,.207,.0015],[.023,.012,.169,.00215]]){
-      const a=stroke(-dx,h-.005,dz),b=stroke(-dx*.4,h+.008,dz);
-      const c=stroke(.045,h+.010,dz),end=stroke(dx,h-.02,dz);
-      const peak=stroke(.045,h+w+.009,dz);
-      appendQuad(facialHair,[a,b,stroke(-dx*.44,h+w+.004,dz),stroke(-dx,h+w*.41,dz)],front);
-      appendQuad(facialHair,[b,c,peak,stroke(-dx*.44,h+w+.004,dz)],front);
-      appendQuad(facialHair,[c,end,stroke(dx*.73,h+w*.6,dz),peak],front);
+    const strokes=distant?3:7;
+    for(let i=0;i<strokes;i++){
+      const t=i/strokes,next=(i+1)/strokes;
+      appendQuad(facialHair,[arc(t,0),arc(next,0),arc(next,1),arc(t,1)],front);
     }
   }
   if(p.figure?.glasses){
-    const rim=(x,y)=>[head.rx*x,head.center+head.ry*y,-head.rz*(1.12-.14*x*x)];
+    const bridge=-passengerFaceDepth(head,head.rx*.106,head.center-.02*head.ry)/head.rz+.033;
+    const rim=(x,y)=>[head.rx*x,head.center+head.ry*y,-head.rz*(bridge-.24*x*x)];
     const front=[0,0,-1];
     for(const side of [-1,1]){
       const loop=passengerProfileCircles.get(16);
-      const lens=([a,b],scale)=>rim(side*.36+a*.28*scale,.07+b*.151*scale);
+      const lens=([a,b],scale)=>rim(side*.398+a*.303*scale,-.043+b*.139*scale);
       for(let i=0;i<loop.length;i++){
         const a=loop[i],b=loop[(i+1)%loop.length];
-        appendQuad(pupils,[lens(a,.86),lens(b,.86),lens(b,1),lens(a,1)],front);
+        appendQuad(pupils,[lens(a,.90),lens(b,.90),lens(b,1),lens(a,1)],front);
       }
-      appendTube(pupils,rim(side*.63,.11),[side*head.rx*.97,head.center+.07*head.ry,0],.0015*stationMeters);
+      appendTube(pupils,rim(side*.701,-.043),[side*head.rx*1.058,head.center+.054*head.ry,head.rz*.085],.0015*stationMeters);
     }
-    appendTube(pupils,rim(-.105,.095),rim(.105,.095),.0016*stationMeters);
+    appendTube(pupils,rim(-.117,-.012),rim(.117,-.012),.0016*stationMeters);
   }
   if(p.figure?.mask && !p.uniform){
     const {rx,ry,rz,center}=head;
@@ -273,17 +382,35 @@ function passengerFacialFeatures(p,head,distant,mouth){
       for(const edge of [top,bottom])appendTube(eyes,edge[2],ear,rx*.016);
     }
   }else{
-    const y=head.center-head.ry*(p.uniform?.42+.031*mouth:.45+.039*mouth);
-    if(!distant)for(const side of [-1,1]){
-      facePatch(lips,head.rx*side*.082,head.center-head.ry*.269,head.rx*.036,head.ry*.011,.0011);
-      facePatch(lips,head.rx*side*.077,y,head.rx*.151,head.ry*(.025+.052*mouth),.00086);
+    // Follow the vermilion border at rest, hinge the lower lip for speech.
+    const lip=(u,v,lift)=>{
+      const point=mouthContour(head,u,v,[.287,.042,.049,lift]);
+      if(v<0)point[1]-=.105*head.ry*mouth*(1-u*u);
+      return point;
+    };
+    for(const side of [-1,1]){
+      if(!distant)facePatch(facialHair,head.rx*side*.122,head.center-head.ry*.337,head.rx*.035,head.ry*.01,.009*head.rz);
+      let previous;
+      const steps=distant?4:8;
+      for(let j=0;j<=steps;j++){
+        const a=Math.PI*.5*j/steps,u=side*Math.sin(a),v=Math.cos(a);
+        const line=lip(u,.09*v,.058),low=lip(u,-.13*v,.058);
+        const top=lip(u,v,.042),base=lip(u,-v,.042);
+        if(previous){
+          if(!distant){
+            appendQuad(lips,[previous.line,line,top,previous.top],[0,.23,-.97]);
+            appendQuad(lips,[previous.base,base,low,previous.low],[0,-.32,-.95]);
+          }
+          appendQuad(facialHair,[previous.low,low,line,previous.line],front);
+        }
+        previous={line,low,top,base};
+      }
     }
-    facePatch(pupils,0,y,head.rx*(.18-.035*mouth),head.ry*(.005+.079*mouth),.00112);
   }
   const parts=[eyes,pupils,facialHair,lips];
   if(mouth)return parts;
   const packed=parts.map(vertices=>new Float32Array(vertices));
-  restingFaces.set(p,{height:p.height,jaw:head.jaw,uniform:p.uniform,mask,glasses,distant,parts:packed});
+  restingFaces.set(p,{height:p.height,figure:p.figure,jaw:head.jaw,uniform:p.uniform,mask,glasses,distant,parts:packed});
   return packed;
 }
 
