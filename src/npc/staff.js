@@ -1768,6 +1768,10 @@ function addStationStaffScenario(kind,lanes,side,status){
 
 function updateStationStatus(){
   byId("station-wave-now").disabled=!stationAccepting;
+  const wave=stationLastWave;
+  const progress=stationOperating && wave && (wave.entered<wave.count || stationTime-wave.at<20000)?
+    "直近の列車　流入 "+wave.entered+" / "+wave.count+"人"+(wave.released>wave.entered?"　入口待ち "+(wave.released-wave.entered)+"人":""):"";
+  if(byId("station-wave-progress").textContent!==progress)byId("station-wave-progress").textContent=progress;
   const guidance=byId("passenger-status");
   const hideGuidance=stationTraffic.size>0 && !stationPlayer;
   if(guidance.hidden!==hideGuidance)guidance.hidden=hideGuidance;

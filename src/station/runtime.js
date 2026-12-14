@@ -37,6 +37,24 @@ const stationConsoleHalfWidth=.104;
 const stationConsoleLimit=style=>stationCounterStyles[style]-stationConsoleHalfWidth-.018;
 const stationConsoleOffset=(style,value)=>clamp(Number(value)||0,-stationConsoleLimit(style),stationConsoleLimit(style));
 const stationDoorOpening=value=>["forward","backward","both"].includes(value)?value:"forward";
+// The observer faces the service window. Positive local Z is their left.
+const stationOfficeSides=["rear","left","right"];
+function stationOfficeEntries(item){
+  const sides=stationOfficeSides.filter(side=>Array.isArray(item.entries) && item.entries.includes(side));
+  return sides.length?sides:["rear"];
+}
+function stationOfficeWalls(item){
+  const entries=stationOfficeEntries(item);
+  const shell=[[-.24,.24,-1.55,1.55]];
+  for(const sign of [-1,1]){
+    const z=1.50*sign;
+    shell.push([-2,entries.includes(sign>0?"left":"right")?-1.84:-.24,z-.045,z+.045]);
+    if(entries.includes(sign>0?"left":"right"))shell.push([-.80,-.24,z-.045,z+.045]);
+  }
+  if(entries.includes("rear"))shell.push([-2,-1.91,-1.5,-.52],[-2,-1.91,.52,1.5]);
+  else shell.push([-2,-1.91,-1.5,1.5]);
+  return shell;
+}
 const stationCounterStyles={standard:.64,compact:.46,long:1,corner:.68,u:.79,window:.70,office:1.55};
 const stationMeters=100/cabinetLengthCm;
 const stationMinStaffedGap=.85*stationMeters;
@@ -172,14 +190,14 @@ const stationObservedActors=new WeakMap();
 let stationBacklog={tx:[],rx:[]},stationArrival={tx:0,rx:0},stationTicketShare={tx:0,rx:0};
 let stationArrivalMedia={ticket:0,ic:0};
 const stationWaves=[];
-let stationNextWaveAt=null;
+let stationNextWaveAt=null,stationLastWave=null;
 function stationWaveInterval(){
   return clamp(byId("station-wave-interval").valueAsNumber||120,15,900)*1000;
 }
 function enqueueStationWave(now=stationTime??performance.now()){
   if(!stationAccepting)return;
   const count=clamp(Math.floor(byId("station-wave-count").valueAsNumber)||28,1,120);
-  stationWaves.push({at:now,count,released:0});
+  stationWaves.push(stationLastWave={at:now,count,released:0,entered:0});
   logEvent("駅運用","電車到着・出場旅客が流入",{人数:count});
   schedule();
 }
@@ -196,7 +214,9 @@ function releaseStationWaves(now){
     const portion=clamp((now-wave.at)/12000,0,1);
     const due=Math.ceil(wave.count*(1-(1-portion)**2));
     while(wave.released<due && stationBacklog.rx.length<64){
-      stationBacklog.rx.push(stationNextArrival("rx",stationProfile));
+      const p=stationNextArrival("rx",stationProfile);
+      p.waveArrival=wave;
+      stationBacklog.rx.push(p);
       wave.released++;
     }
   }
@@ -222,6 +242,7 @@ function decodeStationFixtures(saved,strict=false){
     if(kind==="board")fixtures[name]={...position,height:Number.isFinite(item.height)?clamp(item.height,0,5):stationCounterHeight,
       ...(observedEg7000Monitor?{pitch:stationBoardPitch(item.pitch)}:{})};
     else if(kind==="counter")fixtures[name]={...position,style:Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",
+      ...(item.style==="office"?{entries:stationOfficeEntries(item),doors:item.doors===true}:{}),
       clerk:item.clerk!==false,...(item.clerks>1?{clerks:stationClerkCount({...item,clerk:true})}:{}),
       staffed:item.staffed===true,gate:stationCounterGate(item.gate),
       ...(item.consoleOffset?{consoleOffset:stationConsoleOffset(Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",item.consoleOffset)}:{})};

@@ -23,19 +23,24 @@ function concourseSign(face,transfer){
     const ctx=canvas.getContext("2d");
     if(typeof ctx?.fillText!=="function" || typeof ctx.roundRect!=="function" || typeof gl.createTexture!=="function")return null;
     const entry=face>0;
-    ctx.fillStyle=entry?"#12353e":"#ffd64b";ctx.fillRect(0,0,1024,192);
-    ctx.fillStyle=entry?"#13a986":"#171e22";ctx.fillRect(0,0,16,192);
+    const central=shinkansenOperator==="central";
+    const panel=central?"#123e80":"#007b46";
+    ctx.fillStyle=entry?panel:"#ffda35";ctx.fillRect(0,0,1024,192);
+    ctx.fillStyle=entry?(central?"#f5801d":"#b9db44"):"#171e22";ctx.fillRect(0,0,1024,12);
     ctx.fillStyle=entry?"#fffef5":"#151b20";
     ctx.font="bold 125px sans-serif";ctx.fillText("↑",44,138);
-    ctx.font="bold 76px sans-serif";
-    ctx.fillText(transfer?(entry?"新幹線のりかえ":"在来線のりかえ"):(entry?"中央改札":"中央出口"),202,92);
+    ctx.font="bold 71px sans-serif";
+    const train=central?"東海道・山陽新幹線":stationUseShinkansen?"東北・上越・北陸新幹線":"JR線";
+    const heading=transfer?(entry?train+"のりかえ口":stationUseShinkansen?"在来線のりかえ口":"他社線のりかえ口"):(entry?train+" 改札口":"中央出口");
+    ctx.fillText(heading,195,98,615);
     ctx.font="35px sans-serif";
-    ctx.fillText(transfer?(entry?"Shinkansen Transfer":"Local Lines Transfer"):(entry?"Central Gates":"Central Exit"),206,151);
+    const line=central?"Tokaido / Sanyo Shinkansen":stationUseShinkansen?"Tohoku / Joetsu / Hokuriku Shinkansen":"JR Lines";
+    ctx.fillText(transfer?(entry?line+" Transfer":stationUseShinkansen?"Transfer to JR Lines":"Transfer to Other Lines"):(entry?line+" Gates":"Central Exit"),199,155,610);
     ctx.fillRect(830,27,3,138);
     // Direction-specific train / concourse pictograms.
     if(entry){
       ctx.beginPath();ctx.roundRect(880,30,96,109,22);ctx.fill();
-      ctx.fillStyle="#12353e";
+      ctx.fillStyle=panel;
       ctx.fillRect(890,58,76,42);ctx.fillRect(912,41,32,8);
       for(const x of [900,956]){ctx.beginPath();ctx.arc(x,119,7,0,Math.PI*2);ctx.fill();}
       ctx.fillStyle="#fffef5";ctx.lineWidth=9;ctx.strokeStyle=ctx.fillStyle;
@@ -276,7 +281,7 @@ function drawStationEnvironment(eye){
   }
   const {base,roof,lit,walls,signs,height}=stationInterior;
   const stone=transfer && stationUseShinkansen;
-  const finishes=[[.80,.79,.74,1],stone?[.205,.226,.243,1]:[.68,.72,.71,1],[.54,.35,.28,1]];
+  const finishes=[[.80,.79,.74,1],stone?[.205,.226,.243,1]:[.68,.72,.71,1]];
   if(!surface)for(const [i,mesh] of floors.entries())draw({...mesh,color:finishes[i],finish:stone && i===1?3:2});
   for(const mesh of base)draw(mesh);
   for(const {side,meshes} of stationInterior.ends)if(eye[0]*side<bounds.depth)for(const mesh of meshes)draw(mesh);

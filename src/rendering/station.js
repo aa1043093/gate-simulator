@@ -58,7 +58,7 @@ function stationPortalMesh(kind,level="above",guards=null){
   const landing=stationPortalLanding(kind,level);
   const colors={
     structure:[.64,.64,.59,1],edge:[.145,.16,.17,1],steel:[.71,.74,.73,1],
-    recess:[.10,.14,.16,1],accent:[.41,.59,.62,1],warning:[.95,.72,.12,1],
+    balustrade:[.45,.71,.77,.32],beading:[.70,.86,.87,.58],recess:[.10,.14,.16,1],accent:[.41,.59,.62,1],warning:[.95,.72,.12,1],
   };
   const box=(min,max,material)=>appendBox(materials[material]??=[],{
     min:min.map(value=>value*stationMeters),max:max.map(value=>value*stationMeters)});
@@ -124,12 +124,10 @@ function stationPortalMesh(kind,level="above",guards=null){
     for(const hand of [-1,1]){
       const [a,b]=[hand*(width-.096),hand*width].sort((a,b)=>a-b);
       const height=escalator?.89:.91,slope=final/depth;
-      const partition=guards?.[hand===-1?0:1]?.map(([from,to])=>[Math.max(-depth,from),to])
-        .filter(([from,to])=>to-from>.025)??[[-depth,0]];
-      const rail=(bottom,top,material,spans)=>{
+      const rail=(bottom,top,material,spans,inset=0)=>{
         const vertices=materials[material]??=[];
         const start=vertices.length;
-        for(const [from,to] of spans)box([from,bottom,a],[to,top,b],material);
+        for(const [from,to] of spans)box([from,bottom,a+inset],[to,top,b-inset],material);
         for(let i=start;i<vertices.length;i+=6){
           vertices[i+1]-=vertices[i]*slope;
           const normal=unit([vertices[i+3]+vertices[i+4]*slope,vertices[i+4],vertices[i+5]]);
@@ -137,15 +135,19 @@ function stationPortalMesh(kind,level="above",guards=null){
         }
       };
       if(escalator){
-        rail(-.21,.18,"steel",partition);
-        rail(.18,height-.09,"accent",partition);
-        rail(height-.09,height,"steel",partition);
-        rail(.16,.19,"warning",[[-depth,0]]);
+        const span=[[-depth,0]];
+        rail(-.34,.16,"steel",span);
+        rail(-.29,-.24,"recess",span,-.002);
+        rail(.06,.10,"edge",span,-.004);
+        rail(.155,.184,"warning",span,-.002);
+        rail(.184,.23,"steel",span,.008);
+        rail(.23,height-.064,"balustrade",span,.038);
+        rail(.245,.257,"beading",span,.035);
+        rail(height-.064,height,"steel",span,.018);
         // Glass panel mullions and black flexible newel returns.
         for(let i=0;i<=steps;i+=3){
           const x=-i*run;
-          if(partition.some(([start,end])=>x>=start && x<=end))
-            box([x-.009,.18-x*slope,a-.001],[x+.009,height-.05-x*slope,b+.001],"steel");
+          box([x-.008,.22-x*slope,a+.032],[x+.008,height-.063-x*slope,b-.032],"steel");
         }
         for(const end of [0,-depth]){
           const outward=end===0?1:-1;
@@ -157,7 +159,13 @@ function stationPortalMesh(kind,level="above",guards=null){
             appendTube(materials.edge,last.map(n=>n*stationMeters),next.map(n=>n*stationMeters),.03*stationMeters);
             last=next;
           }
-          box([end-.07,y-.21,a],[end+.07,y+.015,b],"steel");
+          const nose=end+outward*.16;
+          box([Math.min(end,nose),y-.175,a+.032],[Math.max(end,nose),y+.04,b-.032],"balustrade");
+          box([end-.072,y-.21,a],[end+.072,y-.158,b],"steel");
+          box([end-.067,y-.182,a+.035],[end+.067,y+.05,b-.035],"balustrade");
+          const base=-end*slope;
+          box([end-.10,base,a],[end+.10,base+.34,b],"steel");
+          box([end-.107,base+.14,a+.005],[end+.107,base+.255,b-.005],"recess");
         }
       }else{
         for(const lift of [.64,.93]){
@@ -167,12 +175,11 @@ function stationPortalMesh(kind,level="above",guards=null){
           appendTube(materials.steel,handrail(.24,lift),handrail(.24,lift-.10),.022*stationMeters,true);
         }
       }
-      for(let index=0;index<steps;index+=escalator?3:2){
-        const x=-(index+.5)*run;
-        if(!escalator || !partition.some(([from,to])=>x>=from && x<=to))
-          box([x-.024,index*rise,a+.015],[x+.024,height-x*slope,b-.015],"steel");
-      }
       if(escalator)rail(height-.018,height+.032,"edge",[[-depth,0]]);
+      else for(let index=0;index<steps;index+=2){
+        const x=-(index+.5)*run;
+        box([x-.024,index*rise,a+.015],[x+.024,height-x*slope,b-.015],"steel");
+      }
     }
   }
   const meshes=Object.entries(materials).map(([material,data])=>
@@ -292,7 +299,9 @@ function stationMonitorSpeakerPoint(board){
 
 // Office coordinates are in metres. The front desk is the origin shared
 // by the service target, staff home, console and gate hinges.
-function stationOfficeMesh(){
+function stationOfficeMesh(item={}){
+  const entries=stationOfficeEntries(item);
+  const hasSide=sign=>entries.includes(sign>0?"left":"right");
   const shell=[],roof=[],curves=new Map(),m=stationMeters;
   const stone=[.82,.79,.68,1],wall=[.91,.89,.82,1],metal=[.65,.68,.69,1],shadow=[.27,.29,.29,1];
   const glass=[.44,.74,.86,.18],ink=[.11,.17,.21,1],blue=[.065,.29,.55,1],light=[1,.99,.87,1];
@@ -313,16 +322,23 @@ function stationOfficeMesh(){
     box(.14,.231,y,Y,-1.29,1.29,color);
     for(const sign of [-1,1]){
       const z=sign*1.5;
-      box(-2,-.024,y,Y,z-.045,z+.045,color);
+      if(y<2.08 && hasSide(sign)){
+        box(-2,-1.84,y,Y,z-.045,z+.045,color);
+        box(-.80,-.024,y,Y,z-.045,z+.045,color);
+      }else box(-2,-.024,y,Y,z-.045,z+.045,color);
       corner(sign,y,Y,color);
     }
   }
   for(const side of [-1,1]){
     const z=side*1.50;
-    box(-2,-1.05,1.025,2.08,z-.045,z+.045,wall);
-    box(-1.05,-.024,1.025,2.08,z-.013,z+.013,glass);
-    box(-1.06,-1.012,1.025,2.08,z-.05,z+.05,metal);
-    box(-1.015,-.024,1.32,1.37,z-.048,z+.048,blue);
+    const sideDoor=hasSide(side),post=sideDoor?-.78:-1.05;
+    if(sideDoor){
+      box(-2,-1.84,1.025,2.08,z-.045,z+.045,wall);
+      box(-1.89,-1.84,0,2.1,z-.056,z+.056,metal);
+    }else box(-2,post,1.025,2.08,z-.045,z+.045,wall);
+    box(post,-.024,1.025,2.08,z-.013,z+.013,glass);
+    box(post-.018,post+.02,sideDoor?0:1.025,2.08,z-.05,z+.05,metal);
+    box(post+.02,-.024,1.32,1.37,z-.048,z+.048,blue);
     corner(side,1.025,2.08,glass,.236);
     corner(side,1.32,1.37,blue);
     const span=(a,b)=>side>0?[a,b]:[-b,-a];
@@ -333,6 +349,7 @@ function stationOfficeMesh(){
     box(-2,-1.91,0,2.7,...span(.52,1.55),wall);
     box(-2.012,-1.9,0,2.17,...span(.515,.56),metal);
     box(-1.93,-1.89,.02,.12,...span(.52,1.55),shadow);
+    if(sideDoor)continue;
     // Framed side notice with timetable stripes.
     const face=sign=>side*(1.556+sign);
     const sheet=(x,X,y,Y,depth,col)=>box(x,X,y,Y,Math.min(face(depth),face(depth+.006)),Math.max(face(depth),face(depth+.006)),col);
@@ -341,6 +358,7 @@ function stationOfficeMesh(){
     sheet(-1.80,-1.23,1.75,1.91,.016,blue);
     for(let i=0;i<6;i++)sheet(-1.76,-1.27,1.13+i*.099,1.16+i*.099,.016,i===3?blue:metal);
   }
+  if(!entries.includes("rear"))box(-2,-1.91,0,2.1,-.52,.52,wall);
   box(-2,-1.89,2.12,2.71,-.54,.54,wall);
   box(-2,-1.88,2.08,2.14,-.55,.55,metal);
   box(-.24,.27,.97,1,-1.29,1.29,metal);
@@ -369,11 +387,49 @@ function stationOfficeMesh(){
   return meshes;
 }
 
-function stationCounterMesh(style){
-  const key="counter:"+style;
+// Door panels share their geometry across all rooms. Access is controlled
+// by the same jamb positions used for staff and the player.
+const officeDoorMotion=new WeakMap();
+function drawOfficeDoors(item,time){
+  let panels=stationFacilityMeshes.get("office-sliding-door");
+  if(!panels){
+    const alloy=[.56,.60,.60,1],ivory=[.82,.81,.75,1];
+    const blocks=[[[-.025,0,0],[.025,.95,1.04],ivory],[[-.025,1.84,0],[.025,2.08,1.04],ivory],
+      [[-.02,.95,.13],[.02,1.84,.91],[.23,.41,.51,1]],
+      [[-.026,.95,0],[.026,1.84,.13],ivory],[[-.026,.95,.91],[.026,1.84,1.04],ivory],
+      [[-.04,1.27,.13],[.04,1.31,.91],[.1,.31,.55,1]],
+      [[-.04,.015,0],[.04,.108,1.04],alloy],[[-.064,.84,.049],[.064,1.19,.085],alloy]];
+    panels=stationBlockMeshes(blocks,"駅務室引き戸");
+    stationFacilityMeshes.set("office-sliding-door",panels);
+  }
+  let animation=officeDoorMotion.get(item);
+  if(!animation){animation={};officeDoorMotion.set(item,animation);}
+  const visitors=Array.from(stationStaff.values());
+  if(stationPlayer||passenger)visitors.push(stationPlayer??passenger);
+  for(const side of stationOfficeEntries(item)){
+    const rear=side==="rear",sign=side==="left"?1:-1;
+    const [x,,z]=stationFixturePoint(item,[(rear?-1.86:-1.32)*stationMeters,0,rear?0:1.41*sign*stationMeters]);
+    const angle=stationFixtureAngle(item)+(rear?0:sign*Math.PI/2);
+    const c=Math.cos(angle),s=Math.sin(angle),m=stationMeters;
+    const near=visitors.some(p=>{
+      const pos=stationPassengerScenePoint(p),dx=(pos.x-x)/m,dz=(pos.z-z)/m;
+      return Math.abs(dx*c-dz*s)<.98 && Math.abs(dx*s+dz*c)<.79;
+    });
+    const door=animation[side]??={at:time,t:near?1:0};
+    const dt=clamp(time-door.at,0,100)/1000;
+    door.at=time;
+    door.t=clamp(door.t+(near?4:-1.8)*dt,0,1);
+    if(door.t!==Number(near))schedule();
+    const slide=((rear?1:sign)*door.t*1.04-.52)*m;
+    const pose=[c,s,x+slide*s,z+slide*c];
+    for(const part of panels)draw(part,pose);
+  }
+}
+function stationCounterMesh(style,item={}){
+  const key="counter:"+style+(style==="office"?stationOfficeEntries(item).join():"");
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
   if(style==="office"){
-    const parts=stationOfficeMesh();
+    const parts=stationOfficeMesh(item);
     stationFacilityMeshes.set(key,parts);
     return parts;
   }
@@ -825,16 +881,26 @@ function stationGateLabelTexture(kind){
   const canvas=document.createElement("canvas");
   canvas.width=kind==="flap"?532:48;
   canvas.height=kind==="flap"?268:528;
-  if(kind==="office"){canvas.width=780;canvas.height=230;}
+  if(kind==="office" || kind==="staffed"){canvas.width=780;canvas.height=230;}
   if(kind==="counter"){canvas.width=720;canvas.height=180;}
   const ctx=canvas.getContext("2d");
   if(typeof ctx?.fillText!=="function")return null;
-  if(kind==="office"){
+  const central=shinkansenOperator==="central";
+  if(kind==="staffed"){
+    const accent=central?"#ed7511":"#138046";
+    ctx.fillStyle="#fffdf1";ctx.fillRect(0,0,780,230);
+    ctx.fillStyle=accent;ctx.fillRect(0,208,780,22);
+    ctx.fillStyle=central?"#0d407d":accent;ctx.fillRect(20,19,162,170);
+    ctx.fillStyle="#fff";ctx.font="bold 134px sans-serif";ctx.fillText("↓",34,146);
+    ctx.fillStyle="#21282b";ctx.font="bold 80px sans-serif";ctx.fillText(central?"精算・ご案内":"有人改札口",214,104);
+    ctx.font="39px sans-serif";ctx.fillText(central?"Fare Adjustment & Help":"Staffed Gate",218,166);
+  }else if(kind==="office"){
     ctx.fillStyle="#fffce9";ctx.fillRect(0,0,780,230);
     ctx.fillStyle="#252d33";ctx.font="bold 93px sans-serif";ctx.fillText("改札口",451,151);
     ctx.font="bold 52px sans-serif";ctx.fillText("精算・ご案内",35,104);
     ctx.font="34px sans-serif";ctx.fillText("Fare adjustment",34,166);
     ctx.fillRect(397,34,3,162);
+    ctx.fillStyle=central?"#ed7511":"#138046";ctx.fillRect(0,213,780,17);
   }else if(kind==="counter"){
     ctx.fillStyle="#143f50";ctx.fillRect(0,0,720,180);
     ctx.fillStyle="#ffb531";ctx.fillRect(0,0,12,180);
@@ -1033,7 +1099,7 @@ function pickStationConsoles(now,picks,occluders){
     if(!stationHasSwingGate(passage))continue;
     if(occluders){
       const pose=stationFixturePose(counter);
-      for(const part of stationCounterMesh(counter.style)){
+      for(const part of stationCounterMesh(counter.style,counter)){
         if(part.color[3]===1)draw(part,pose);
       }
       draw(stationConsoleShell,stationConsoleButtonPose(counter,0));
@@ -1091,12 +1157,30 @@ function drawStationFence(id,fence,pose){
   for(const mesh of parts.rails)draw(mesh,leafPose);
 }
 
+function drawStaffedPassageSign(edge){
+  const height=byId("station-environment").value==="interior" && stationInterior?stationInterior.height/stationMeters:3.44;
+  let parts=stationFacilityMeshes.get("staffed-sign");
+  if(parts?.height!==height){
+    if(parts)for(const mesh of parts)gl.deleteBuffer(mesh.buffer);
+    const steel=[.18,.2,.22,1];
+    parts=stationBlockMeshes([[[-.073,2.21,-.63],[.073,2.61,.63],steel],
+      ...[-.42,.42].map(z=>[[-.017,2.61,z-.018],[.017,height,z+.018],steel])],"有人通路案内");
+    for(const face of [-1,1]){
+      const label=stationGateLabel("staffed",face*.075,2.235,2.59,-.606,.606);
+      if(label.artwork)parts.push({...label.mesh,plate:label.artwork});
+    }
+    parts.height=height;
+    stationFacilityMeshes.set("staffed-sign",parts);
+  }
+  for(const part of parts)draw(part,[1,0,edge.x,edge.z],!!part.plate,1,part.plate);
+}
 function drawStationPassage(time,passages){
   if(!passages.length)return;
   const meshes=stationPassageMesh();
   for(const passage of passages){
     const {id,edge}=passage;
     draw(meshes.floor,[1,0,edge.x,edge.z]);
+    drawStaffedPassageSign(edge);
     if(!stationHasSwingGate(passage))continue;
     const gate=stationGateState(id);
     for(const hand of [-1,1]){
@@ -1145,7 +1229,8 @@ function drawStation(time,cameraMatrix,eye){
       offerSceneAction(cameraMatrix,id,"監視盤",screen(stationMonitorRise/2,0),()=>byId("monitor-open").click(),
         [0,stationMonitorRise].flatMap(y=>[-1,1].map(side=>screen(y,side*stationMonitorFace.halfWidth))));
     }else if(kind==="counter"){
-      for(const part of stationCounterMesh(item.style)){
+      if(item.style==="office" && item.doors)drawOfficeDoors(item,time);
+      for(const part of stationCounterMesh(item.style,item)){
         if(part.officeRoof && eye[1]>2.70*stationMeters)continue;
         if(part.color[3]<1)glass.push({part,pose});
         else draw(part,pose,!!part.plate,1,part.plate);
@@ -1157,7 +1242,9 @@ function drawStation(time,cameraMatrix,eye){
     }else if(kind==="settlement"){
       drawSettlement(id,item,cameraMatrix,time);
     }else if(isStationPortal(kind)){
-      for(const part of stationPortalMesh(kind,item.level,stationDescendingGuards(id,item)))draw(part,pose);
+      for(const part of stationPortalMesh(kind,item.level,stationDescendingGuards(id,item))){
+        if(part.color[3]<1)glass.push({part,pose});else draw(part,pose);
+      }
       if(kind==="escalator")drawStationEscalatorSteps(item,time);
       if(kind==="elevator")drawStationLiftDoors(id,item,stationTime??time);
     }else if(isStationFence(kind)){
@@ -1273,7 +1360,8 @@ function setupStation(){
   byId("station-environment").addEventListener("change",()=>schedule());
   setupStationExtras();
   byId("station-staff-pause").addEventListener("click",toggleStationStaffPause);
-  byId("station-staff-uniform").addEventListener("change",()=>{
+  for(const id of ["station-staff-uniform","station-season"])byId(id).addEventListener("change",()=>{
+    updateStationProfile();
     for(const staff of stationStaff.values())staff.uniformStyle=stationStaffUniformFor(staff);
     schedule();
   });
@@ -1293,6 +1381,37 @@ function setupStation(){
   for(const id of ["station-clock","station-day","station-clock-time"]){
     byId(id).addEventListener("change",()=>{updateStationProfile();updateStationStatus();schedule();});
   }
+  for(const [i] of stationTravelPurposes.entries()){
+    byId("station-share-"+i).addEventListener("input",()=>{
+      byId("station-mix-enabled").checked=true;
+      updateStationProfile();
+    });
+  }
+  byId("station-mix-enabled").addEventListener("change",()=>updateStationProfile());
+  byId("credit-add").addEventListener("click",()=>{
+    const lane=selectedLane(),side=byId("credit-direction").value==="rx"?"rx":"tx";
+    const kind=byId("credit-kind").value==="child"?"child":"adult";
+    const status=byId("credit-note");
+    if(!stationLaneDirection(lane,side) || !lane.fare || lane.reset || lane.pendingMode!=null){
+      status.textContent="対象通路の運転方向と稼働状態を確認してください。";
+      return;
+    }
+    const state=lane.fare;
+    if(state.errorKind || state.read || pendingUnfinished(state) || state.credits.length && state.side!==side){
+      status.textContent="処理中・エラー中・逆方向の正券があるときは追加できません。";
+      return;
+    }
+    const now=stationTraffic.size?stationTime??performance.now():performance.now();
+    const credit=addFareCredit(state,kind,"試験正券");
+    Object.assign(credit,{side,transfer:stationIsTransfer()});
+    Object.assign(state,{side,closeAt:null,surplusAt:null});
+    markFareSurplus(state);
+    const tracking=stationTraffic.get(lane.id)?.passage??(lane===activeLane()?passage:null);
+    updateFareOccupancy(state,now,!!tracking?.side);
+    status.textContent=laneNumber(lane)+"号機　"+stationSideLabel(side)+"からの正券　計"+state.credits.length+"件";
+    logEvent("通過テスト",status.textContent,{kind,side});
+    schedule();
+  });
   const editStationProfile=()=>{
     byId("station-clock").value="custom";
     updateStationProfile(readStationProfile(),true);

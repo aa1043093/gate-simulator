@@ -1,16 +1,13 @@
-function stationEquipmentObstacles(p){
+function stationEquipmentObstacles(p,enterOffice=!!p.stationRole){
   const radius=stationWalkingRadius(p);
   const board=stationFixtures.board;
   const boardInReach=board && board.height*stationMeters<p.height+.05*stationMeters;
-  const key="equipment:"+radius+":"+Boolean(boardInReach)+":"+Boolean(p.stationRole);
+  const key="equipment:"+radius+":"+Boolean(boardInReach)+":"+enterOffice;
   if(stationNavigationCache.has(key))return stationNavigationCache.get(key);
   const obstacles=[];
   for(const [,counter] of stationCounters(stationFixtures)){
     const pose=stationFixturePose(counter);
-    // Customers walk around the office. Staff can leave through the rear opening.
-    const shell=counter.style==="office" && p.stationRole?
-      [[-.24,.24,-1.55,1.55],[-2,-.24,-1.55,-1.46],[-2,-.24,1.46,1.55],
-       [-2,-1.91,-1.46,-.52],[-2,-1.91,.52,1.46]]:stationCounterFootprint(counter);
+    const shell=counter.style==="office" && enterOffice?stationOfficeWalls(counter):stationCounterFootprint(counter);
     for(const bounds of shell)
       obstacles.push(stationObstacle(radius,pose,bounds.map(value=>value*stationMeters)));
   }
@@ -409,13 +406,39 @@ function walkStationToExit(item,x,z,elapsed){
     p.hallExit=exit;
   }
   if(!exit)return false;
-  if(exit.kind==="stairs" && Math.hypot(p.x-exit.x,p.z-exit.z)<1.3*stationMeters &&
-    stationStairAhead(item,exit,false)?.portalTrip.stairs.distance<.54){
-    const [x,,z]=stationFixturePoint(exit.fixture,[(exit.near+.48)*stationMeters,0,exit.lateral*stationMeters]);
+  if(exit.kind==="stairs"){
     const [c,s]=stationFixturePose(exit.fixture);
-    if((p.x-x)*c-(p.z-z)*s>0)walkStationHall(p,x,z,elapsed);
-    else advancePassengerGait(p,0,elapsed);
-    exit.movedAt=stationTime;
+    const dx=p.x-exit.fixture.x,dz=p.z-exit.fixture.z;
+    const along=(dx*c-dz*s)/stationMeters,across=(dx*s+dz*c)/stationMeters;
+    // Enter anywhere on the clear part of the landing, even if another
+    // walker occupies the original aim point. Never cross the side rails.
+    if(along>=0 && along<1.65 && Math.abs(across)<1.25){
+      const choices=portals.filter(q=>q.fixture===exit.fixture);
+      // Use the outside strip too when no one is coming up that side.
+      // This also lets the first person in a dense crowd get off the landing
+      // without having to sidestep across two occupied streams.
+      if(across<-.22){
+        const [x,,z]=stationFixturePoint(exit.fixture,[exit.near*stationMeters,0,-.52*stationMeters]);
+        choices.push({...exit,x,z,lateral:-.52});
+      }
+      choices.sort((a,b)=>Math.abs(a.lateral-across)-Math.abs(b.lateral-across));
+      const clear=choices.find(q=>stationStairClear(q,false));
+      if(clear && along<=.57 && Math.abs(across)<=.66 && Math.abs(clear.lateral-across)<=.30 &&
+          stationClearSegment(p.x,p.z,clear.x,clear.z,obstacles)){
+        startStationPortalTrip(item,{...clear,near:along,entryLateral:across},false,stationTime);
+        return false;
+      }
+      const goal=clear??choices[0];
+      if(goal && Math.abs(across-goal.lateral)<.82){
+        if(clear || along>.84){
+          const wait=clear?0:.54*stationMeters;
+          walkStationHall(p,goal.x+c*wait,goal.z-s*wait,elapsed);
+        }else advancePassengerGait(p,0,elapsed);
+        return false;
+      }
+    }
+    // Still approaching from the side. A stair trip only starts on the landing.
+    walkStationHall(p,exit.x,exit.z,elapsed);
     return false;
   }
   if(exit.kind==="escalator" && Math.hypot(p.x-exit.x,p.z-exit.z)<1.3*stationMeters){
@@ -428,15 +451,11 @@ function walkStationToExit(item,x,z,elapsed){
       return false;
     }
   }
-  const reached=()=>(exit.id?Math.hypot(exit.x-p.x,exit.z-p.z)<=(exit.kind==="stairs"?.18:.10)*stationMeters:
+  const reached=()=>(exit.id?Math.hypot(exit.x-p.x,exit.z-p.z)<=.10*stationMeters:
     direction*(p.x-exit.x)>=-.14*stationMeters) &&
     stationClearSegment(p.x,p.z,exit.x,exit.z,obstacles);
   if(!reached())walkStationHall(p,exit.x,exit.z,elapsed);
   if(!reached())return false;
-  if(exit.kind==="stairs" && stationStairAhead(item,exit,false)?.portalTrip.stairs.distance<.54){
-    exit.movedAt=stationTime;
-    return false;
-  }
   if(exit.id){startStationPortalTrip(item,exit,false,stationTime);return false;}
   return true;
 }

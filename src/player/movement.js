@@ -60,7 +60,7 @@ function advancePassengerMovement(time){
     const world=gateLocalPoint(lane,p.x,p.z),wanted=gateLocalPoint(lane,nextX,nextZ);
     const worldNext=resistStationGate(p,world.x,world.z,wanted.x,wanted.z,elapsed);
     ({x:nextX,z:nextZ}=gateRelativePoint(lane,...worldNext));
-    const equipment=stationEquipmentObstacles(p);
+    const equipment=stationEquipmentObstacles(p,true);
     const clear=(x,z)=>{
       const point=gateLocalPoint(lane,x,z);
       return (!stationLaneContext || Math.abs(point.x)<=reach && point.z>=left && point.z<=right) &&

@@ -108,6 +108,14 @@ function cancelManualFenceMotion(actor){
   schedule();
   return true;
 }
+// Positive X is down on the plan. A vertical hinge line uses positive
+// screen X instead. Reversing the hinge must not reverse the chosen side.
+function stationFenceSwingSign(fixture,from){
+  const direction=stationDoorOpening(fixture.opening);
+  if(direction==="both")return from>0?-1:1;
+  const [c,s]=stationFixturePose(fixture);
+  return Math.sign(Math.abs(c)>.0001?c:s)*(direction==="backward"?-1:1);
+}
 function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,standFrom=null){
   const fixture=stationFixtures[id];
   if(!actor || !fixture || stationFixtureKind(id)!=="fenceDoor" || actor.fenceMotion)return false;
@@ -117,8 +125,7 @@ function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,st
   const [hx,,hz]=stationFenceHandle(id,fixture,gate.angle);
   const [c,s]=stationFenceDoorPose(id,fixture,gate.angle);
   const from=standFrom??(Math.sign(c*(position.x-hx)-s*(position.z-hz))||1);
-  const direction=stationDoorOpening(fixture.opening);
-  const sign=direction==="backward" || direction==="both" && from>0?-1:1;
+  const sign=stationFenceSwingSign(fixture,from);
   const target=opening?stationFenceSwingLimit(id,fixture,sign):0;
   if(Math.abs(target-gate.angle)<.015)return false;
   gate.target=target;

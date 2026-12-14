@@ -3,6 +3,7 @@ const simulatorModel=shinkansenOperator==="east"?"eg30":shinkansenOperator==="ce
 const stationManualRateIds=["station-entry-rate","station-exit-rate","station-ticket-rate","station-pass-rate","station-error-rate"];
 const settingsFieldIds=[
   "view-mode","sensor-positions","sensor-beams","through","reflective","detection-show-signals","detection-show-tracks",
+  "station-season","station-mix-enabled",...Array.from({length:12},(_,i)=>"station-share-"+i),
   "station-environment","station-gate-type","station-clock","station-day","station-clock-time","station-reset-policy","station-crossing-policy",
   "station-snap","station-scenario","station-wave-enabled","station-wave-interval","station-wave-count",
   "station-world-depth","station-world-margin","station-staff-uniform","station-group-enabled","station-group-side",

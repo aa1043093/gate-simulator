@@ -201,7 +201,7 @@ function cycleStationFixture(direction){
   }
 }
 function rememberStationPlacement(){
-  stationPlacementHistory.push({paths:pavingPaths,paving:byId("layout-paving").value,fixtures:{...stationFixtureDraft},cabinets:stationCabinetDraft,frame:stationDraftFrame,
+  stationPlacementHistory.push({world:readStationWorldDraft(),paths:pavingPaths,paving:byId("layout-paving").value,fixtures:{...stationFixtureDraft},cabinets:stationCabinetDraft,frame:stationDraftFrame,
     selection:stationSelectedCabinet??selectedStationFixture(),group:stationPlanSelection});
   if(stationPlacementHistory.length>30)stationPlacementHistory.shift();
 }
@@ -209,6 +209,7 @@ function undoStationPlacement(){
   const previous=stationPlacementHistory.pop();
   if(!previous)return;
   pavingStart=null;
+  if(previous.world)for(const id of stationWorldFields)byId(id).value=previous.world[id];
   pavingPaths=previous.paths;
   byId("layout-paving").value=previous.paving;
   stationFixtureDraft=previous.fixtures;
@@ -442,6 +443,8 @@ function readStationFixture(){
   }
   else if(counter){
     byId("station-counter-style").value=item.style;
+    for(const side of stationOfficeSides)byId("office-"+side).checked=stationOfficeEntries(item).includes(side);
+    byId("office-doors").checked=!!item.doors;
     byId("station-counter-clerk").checked=item.clerk;
     byId("station-counter-clerks").value=String(stationClerkCount(item)||1);
     byId("station-counter-staffed").checked=item.staffed;
@@ -496,7 +499,9 @@ function stationFixtureForm(){
   if(kind==="counter"){
     const style=byId("station-counter-style").value,clerks=Math.min(Number(byId("station-counter-clerks").value)||1,style==="compact"?2:3);
     const consoleOffset=stationConsoleOffset(style,-byId("station-console-offset").valueAsNumber);
-    return {...position,style,clerk:byId("station-counter-clerk").checked,...(clerks>1?{clerks}:{}),
+    const entries=stationOfficeSides.filter(side=>byId("office-"+side).checked);
+    if(style==="office" && !entries.length){entries.push("rear");byId("office-rear").checked=true;}
+    return {...position,style,...(style==="office"?{entries,doors:byId("office-doors").checked}:{}),clerk:byId("station-counter-clerk").checked,...(clerks>1?{clerks}:{}),
       staffed:byId("station-counter-staffed").checked,gate:stationCounterGate(byId("station-counter-gate").value),
       ...(consoleOffset?{consoleOffset}:{})};
   }
@@ -816,7 +821,8 @@ function renderStationPlan(){
         <g transform="rotate(${-fixture.yaw})">
           <rect x="${-w/2-4}" y="-11" width="${w+8}" height="22" rx="3" fill="${focused?"#d5eee7":"transparent"}"/>
           <path d="M ${-w/2} 0 H ${w/2}" stroke="${style}" stroke-width="${door?2:4}" ${door?'stroke-dasharray="5 3"':""}/>
-          ${door?`<path d="M ${w/2} 0 a ${w} ${w} 0 0 0 ${-w} ${-w}" fill="none" stroke="${style}" stroke-dasharray="2 3"/>`:""}
+          ${door?(fixture.opening==="both"?[-1,1]:[stationFenceSwingSign(fixture,1)]).map(sign=>
+            `<path d="M ${-w/2} 0 a ${w} ${w} 0 0 ${sign>0?0:1} ${w} ${w*sign} V 0" fill="none" stroke="${style}" stroke-width="1.5" stroke-dasharray="4 3"/>`).join(""):""}
           ${[-1,1].map(end=>focused && !stationPlanSelection?`<circle data-fence-end="${end}" cx="${-end*w/2}" r="7" fill="#fff"
             stroke="${style}" stroke-width="2"><title>端をドラッグして長さを調整</title></circle>`:
             `<circle cx="${-end*w/2}" r="3" fill="${style}"/>`).join("")}
@@ -850,7 +856,7 @@ function renderStationPlan(){
         ${wings}
         ${fixture.style==="office"?`<rect x="${-halfWidth+2}" y="${-2*meter+2}" width="${halfWidth*2-4}" height="${1.76*meter-4}" fill="#efe7d8"/>
           <text x="0" y="${-meter}" text-anchor="middle" class="station-plan-name">駅務室</text>
-          <path d="M${-.52*meter},${-2*meter}h${1.04*meter}" stroke="white" stroke-width="4"/>`:""}
+          ${stationOfficeEntries(fixture).map(side=>`<path d="${side==="rear"?"M"+(-.52*meter)+","+(-2*meter)+"h":"M"+((side==="left"?-1:1)*1.5*meter)+","+(-1.84*meter)+"v"}${1.04*meter}" stroke="white" stroke-width="5"/>`).join("")}`:""}
         <rect x="${-halfWidth}" y="${-halfDepth}" width="${2*halfWidth}" height="${2*halfDepth}" rx="3" fill="${fill}" ${outline}/>
         <path d="M 0 ${halfDepth-2} V ${lineEnd} m -4 -5 l 4 5 4 -5" fill="none" stroke="${outlineColor}" stroke-width="2"/>
         ${type==="counter" && passages.some(passage=>passage.id===name && stationHasSwingGate(passage))?
@@ -866,8 +872,7 @@ function renderStationPlan(){
   const viewPoint=layoutFramePoint(stationDraftFrame,stationPlanView.centerX,stationPlanView.centerZ,true);
   const span=Math.hypot(width,height)/scale;
   const sections=stationBoundarySections(cabinets,planFixtures,[viewPoint.z-span,viewPoint.z+span]);
-  const line=key=>stationBoundaryEdges(sections,key).map(point=>stationPlanPoint(point.x,point.z).join(",")).join(" ");
-  const inside=line("inside"),outside=line("outside"),double=inside!==outside;
+  const inside=sections.flatMap(({from,to})=>[from,to]).map(p=>stationPlanPoint((p.inside+p.outside)/2,p.z).join(",")).join(" ");
   const [zeroX,zeroY]=stationPlanDisplayPoint(0,0);
   const transform=`translate(${zeroX} ${zeroY}) rotate(${-stationDraftFrame.yaw}) translate(${-gridX} ${-axis})`;
   const [viewX,viewY]=stationPlanPoint(viewPoint.x,viewPoint.z),reach=span*scale;
@@ -905,17 +910,22 @@ function renderStationPlan(){
     <g clip-path="url(#station-plan-field)">
       <rect y="${top}" width="${width}" height="${bottom-top}" fill="#f7fbfc"/>
       <g transform="${transform}">
-      ${double?`<polygon points="${extentLeft},${extentTop} ${extentRight},${extentTop} ${outside}" fill="#ece9dd"/>`:""}
       <polygon points="${extentLeft},${extentTop} ${extentRight},${extentTop} ${inside}" fill="#e5f0ec"/>
       ${step<meter?`<rect ${gridRect} fill="url(#station-plan-snap-grid)"/>`:""}
       <rect ${gridRect} fill="url(#station-plan-grid)"/>
       <polyline points="${inside}" fill="none" stroke="#688e90" stroke-width="1.4" stroke-dasharray="4 4"/>
-      ${double?`<polyline points="${outside}" fill="none" stroke="#8b7650" stroke-width="1.4" stroke-dasharray="4 4"/>`:""}
       ${pavingPlanSVG(lanes,meter)}
       ${passageMarkers}${laneMarkers}${cabinetMarkers}${fixtures}${rotation}
       </g>
       <path d="M 0 ${top} H ${width} V ${bottom} H 0 Z M ${worldOutline} Z" fill="#f7fbfc" fill-opacity=".52" fill-rule="evenodd" pointer-events="none"/>
       <polygon data-station-world points="${worldOutline}" fill="none" stroke="#166d60" stroke-width="1.6" pointer-events="none"/>
+      ${pavingTool?"":[[-depth,(left+right)/2],[depth,(left+right)/2],[0,left],[0,right]].map(([x,z],i)=>{
+        const [cx,cy]=stationPlanPoint(x,z);
+        return `<g data-world-handle="${i}" transform="translate(${cx} ${cy}) rotate(${i<2?0:90})" style="cursor:${i<2?"ns":"ew"}-resize">
+          <title>${i<2?"奥行き":"横幅"}を調整</title><rect x="-22" y="-13" width="44" height="26" fill="transparent"/>
+          <rect x="-17" y="-6" width="34" height="12" rx="6" fill="#087768" stroke="white" stroke-width="2"/>
+          <path d="M-8 0H8" stroke="white" stroke-width="2"/></g>`;
+      }).join("")}
     </g>
     ${pavingStart?`<path id="paving-preview" d="M${stationPlanPoint(...pavingStart).join(",")}l.1,.1" stroke="#f7aa0d" stroke-width="${Math.max(4,.3*meter)}" stroke-linecap="round" opacity=".85"/>`:""}
     ${sideLabels}
@@ -968,6 +978,9 @@ function updateStationPlacementInspector(id,kind,item,range,cabinets,lanes){
   byId("station-fixture-add").textContent=stationRoleNames[kind]+"を追加";
   byId("station-board-on-counter").disabled=!stationCounters(stationFixtureDraft).length;
   byId("station-counter-clerks").disabled=!byId("station-counter-clerk").checked;
+  byId("office-entries").hidden=byId("station-counter-style").value!=="office";
+  const entries=stationOfficeSides.map(side=>byId("office-"+side));
+  for(const field of entries)field.disabled=field.checked && !entries.some(other=>other!==field && other.checked);
   byId("station-counter-clerk-third").disabled=byId("station-counter-style").value==="compact";
 }
 
@@ -987,6 +1000,14 @@ function placeStationPlanPoint(event,drag){
   if(drag.group){moveStationPlanGroup(drag,stationPlanLocalPoint(point));return;}
   const {width,height,top,bottom}=stationPlanSize;
   const {scale,centerX,centerZ}=stationPlanView;
+  if(drag.world!=null){
+    rememberStationMovement();
+    const depth=drag.world<2;
+    const size=drag.start+(depth?point.y-drag.mapY:point.x-drag.mapX)*(drag.world===0 || drag.world===3?-1:1)/scale/stationMeters;
+    byId(stationWorldFields[depth?0:1]).value=clamp(size,depth?3:1,depth?60:45).toFixed(1);
+    renderStationPlan();
+    return;
+  }
   if(drag.pan){
     stationPlanView.centerX=drag.centerX-(point.y-drag.mapY)/scale;
     stationPlanView.centerZ=drag.centerZ+(point.x-drag.mapX)/scale;
@@ -1425,7 +1446,7 @@ function setupStationLayout(){
     if(stationFixtureDraft[selectedStationFixture()] && stationFixtureForm())placeStationFixture();
     else renderStationPlan();
   }
-  for(const id of [...stationFixturePositionFields,"station-board-height","station-board-pitch","station-counter-style","station-counter-clerk",
+  for(const id of [...stationFixturePositionFields,"office-rear","office-left","office-right","office-doors","station-board-height","station-board-pitch","station-counter-style","station-counter-clerk",
     "station-counter-clerks","station-counter-staffed","station-counter-gate","station-console-offset","station-fence-length","station-door-opening","station-staff-gaze","station-staff-strictness","station-staff-patrol",
     "station-portal-level","station-escalator-direction","station-escalator-standing"]){
     byId(id).addEventListener("change",adjustFixture);
@@ -1464,7 +1485,16 @@ function setupStationLayout(){
     const machine=event.target.closest("[data-cabinet],[data-passage]");
     const cabinet=machine?.dataset.cabinet??machine?.dataset.passage;
     const drag={id:event.pointerId,x:event.clientX,y:event.clientY};
-    if(!explicitPan && (event.shiftKey || stationPlanSelectMode)){
+    const handle=event.target.closest("[data-world-handle]");
+    if(handle && !explicitPan){
+      const world=Number(handle.dataset.worldHandle);
+      const {cabinets,lanes}=deriveLayout(stationProposedLayout());
+      const bounds=stationWorldBounds(cabinets,lanes,stationFixtureDraft,readStationWorldDraft()??stationWorldSize);
+      const range=layoutBounds(cabinets,lanes);
+      const start=world<2?bounds.depth-Math.max(0,...cabinets.map(c=>Math.abs(gateLocalPoint(c,0,0).x))):
+        Math.abs(bounds.lateral[world-2]-range[world-2]);
+      Object.assign(drag,{world,start:start/stationMeters,mapX:point.x,mapY:point.y});
+    }else if(!explicitPan && (event.shiftKey || stationPlanSelectMode)){
       const {width,top,bottom}=stationPlanSize;
       Object.assign(drag,{marquee:true,subtract:stationPlanSubtract || event.altKey,
         start:{x:clamp(point.x,0,width),y:clamp(point.y,top,bottom)},marker,cabinet});

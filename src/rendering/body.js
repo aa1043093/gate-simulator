@@ -2,7 +2,7 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
   const h=p.height,shape=passengerDimensions(p),armSwing=Math.cos(p.walk)*(p.gaitStep??0);
   const lean=upperBody.point;
   const {hip,head,shoulder,depth,thigh,calf,ankle}=shape;
-  const collar=shape.collar+(drape?h*(p.uniform?.009:.020):0);
+  const collar=shape.collar+(drape?h*(p.uniform?.012:.025):0);
   const garment=passengerGarment(p),bulk=drape?(garment.bulk??1):1;
   const impact=passengerContactMotion(p,time);
   const mix=(a,b,t)=>a+(b-a)*t;
@@ -13,21 +13,21 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
   const legFit=drape && p.figure?.looseFit && !p.uniform?1.27:1;
   const uniformHem=drape && p.uniform && p.uniformStyle!=="summer";
   const torso=[
-    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22+drop*2:uniformHem?1.09:1.02)*bulk,shoulder*(overcoat?1.19:uniformHem?.97:.99)*bulk),
+    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22+drop*2:uniformHem?1.09:1.02)*bulk,shoulder*(overcoat?1.09:uniformHem?.98:1.02)*bulk),
     ring(lean([0,mix(torsoBase,collar,.34),0]),depth*(overcoat?.96:uniformHem?.90:.82)*bulk,
-      shoulder*(overcoat?.86:uniformHem?.82:.81)*bulk),
-    ring(lean([0,mix(torsoBase,collar,.73),0]),depth*bulk,shoulder*.92*bulk),
-    ring(lean([0,mix(torsoBase,collar,.91),0]),depth*.90*bulk,shoulder*.99*bulk),
-    ring(lean([0,collar,0]),depth*.67,shoulder*.42),
+      shoulder*(overcoat?.91:uniformHem?.89:p.figure?.longHair?.825:.88)*bulk),
+    ring(lean([0,mix(torsoBase,collar,.68),-h*.003]),depth*bulk,shoulder*.957*bulk),
+    ring(lean([0,mix(torsoBase,collar,.87),0]),depth*.86*bulk,shoulder*.952*bulk),
+    ring(lean([0,collar,0]),depth*.61,shoulder*.395),
   ];
   const limbs=[
     {start:torso[0].point,end:torso.at(-1).point,rings:torso,axes:upperBody,mesh:"clothing"},
     {mesh:"skin",axes:upperBody,rings:[
       ...(drape?[
         ring(lean([0,collar-h*.022,head.rz*.065]),head.rz*.52,head.rx*.67),
-        ring(lean([0,collar+h*.002,head.rz*.05]),head.rz*.50,head.rx*.56),
-        ring(lean([0,collar+h*.019,head.rz*.07]),head.rz*.48,head.rx*.47),
-        ring(lean([0,head.center-head.ry*.77,head.rz*.10]),head.rz*.54,head.rx*.50),
+        ring(lean([0,collar,head.rz*.04]),head.rz*.55,head.rx*.67),
+        ring(lean([0,collar+h*.015,head.rz*.065]),head.rz*.53,head.rx*.59),
+        ring(lean([0,head.center-head.ry*.78,head.rz*.08]),head.rz*.56,head.rx*.58),
         ring(lean([0,head.center-head.ry*.59,head.rz*.15]),head.rz*.57,head.rx*.57),
       ]:[
         ring(lean([0,collar-h*.018,0]),head.rz*.52,head.rx*.57),
@@ -45,7 +45,25 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const foot=p.seated?{z:-39/cabinetLengthCm,lift:0}:passengerFootfall(p,side);
     const {base,ankle:heel,knee,toe}=passengerLeg(p,shape,side,foot);
     const between=(a,b,t)=>a.map((value,i)=>mix(value,b[i],t));
-    limbs.push({mesh:"trousers",rings:[
+    const skirt=drape && p.figure?.skirt && !p.seated && !p.uniform;
+    if(skirt && side<0){
+      // Fit the hem to both knees so the cloth opens along the stride.
+      const other=passengerLeg(p,shape,1,passengerFootfall(p,1));
+      const pelvis=between(base,other.base,.5),knees=between(knee,other.knee,.5);
+      const delta=Math.abs(knee[2]-other.knee[2])*.60;
+      const hipPoint=between(pelvis,knees,.19),hem=between(pelvis,knees,.94);
+      limbs.push({mesh:"trousers",rings:[
+        ring(pelvis,depth*.92,shoulder*.88),
+        ring(hipPoint,depth*1.07+delta*.2,shoulder*1.06),
+        ring(between(pelvis,knees,.56),depth*1.06+delta*.67,shoulder*1.11),
+        ring(hem,depth*1.05+delta,shoulder*1.18),
+      ]});
+    }
+    limbs.push({mesh:skirt?"skin":"trousers",rings:skirt?[
+      ring(between(base,knee,.68),calf*.88),ring(knee,calf*.85),
+      ring(between(knee,heel,.33),calf*.95,calf*.82),
+      ring(between(knee,heel,.85),ankle*.78,ankle*.73),ring(heel,ankle*.86,ankle*.79)
+    ]:[
       ring(base,thigh*.89,thigh*.94),
       ring(between(base,knee,.44),thigh*.97,thigh*.93),
       ring(knee,calf*1.02*legFit,calf*.92*legFit),
@@ -104,8 +122,8 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     // Sink the sleeve cap into the sloping shoulder. Its top stays
     // attached to the clavicle even when the hand reaches forward.
     const upperRings=[
-      profile(lean([side*shoulder*.61,collar-h*.023,0]),upperBody.vector([side*.67,-.742,0]),upperArm*.43),
-      profile(lean([side*shoulder*.86,collar-h*.039,0]),upperBody.vector([side*.45,-.893,0]),upperArm*.91),
+      profile(lean([side*shoulder*.61,collar-h*.035,0]),upperBody.vector([side*.67,-.742,0]),upperArm*.43),
+      profile(lean([side*shoulder*.86,collar-h*.051,0]),upperBody.vector([side*.45,-.893,0]),upperArm*.91),
       profile(along(upperArmStart,elbow,.14),upperAxis,upperArm),
     ];
     const elbowRing=profile(elbow,elbowAxis,forearm*(garment.longSleeves?1.12:.89));
@@ -417,7 +435,7 @@ function appendGarmentDetails(out,torso,kind){
     band(3.85,3.98,-.34,.34);
     return;
   }
-  if(["blazer","coat","cardigan"].includes(kind)){
+  if(kind==="cardigan"){
     band(.12,2.2,-.023,.023);
     for(const side of [-1,1]){
       const edge=(level,u)=>onCloth(level,side*u);
@@ -519,7 +537,12 @@ function appendUniformDetails(meshes,torso,style,distant=false){
       panel("uniformShirt",[row(3.41,.17,.17),row(3.83,.035,.38),row(4,.13,.49)],.0038);
     }
     panel("uniformTie",[[2.18,0,0],[2.45,-.08,.08],[3.53,-.063,.063],[3.96,-.13,.13]],.0032);
-    patch("uniformShirt",2.75,2.87,-.72,-.41,.0027);
+    for(const hand of [-1,1]){
+      const row=(y,a,b)=>[y,...(hand>0?[a,b]:[-b,-a])];
+      panel("garmentTrim",[row(1.96,.03,.04),row(2.88,.26,.57),row(3.10,.32,.48),row(3.16,.32,.56),row(4,.46,.73)],.002);
+    }
+    button("garmentTrim",1.79,0,.006);
+    button("garmentTrim",1.28,0,.006);
     return;
   }
   if(style==="sport"){

@@ -1,5 +1,6 @@
 function startStation(){
   if(!ensureStationRuntime())return;
+  if(!stationOperating)stationLastWave=null;
   stationOperating=true;
   stationAccepting=true;
   if(!stationAudioRunning)stationExtrasSeed=stationSeed;
@@ -10,6 +11,7 @@ function startStation(){
 
 function stopStationInflux(){
   stationAccepting=false;
+  stationLastWave=null;
   stationNextWaveAt=null;
   stationWaves.length=0;
   stationBacklog={tx:[],rx:[]};
@@ -52,6 +54,7 @@ function finishStation(){
   }
   stationAccepting=false;
   stationOperating=false;
+  stationLastWave=null;
   stationNextWaveAt=null;
   stationWaves.length=0;
   stationBacklog={tx:[],rx:[]};

@@ -206,7 +206,9 @@ function renderReplay(time,w,h){
       used.add(part.data);
       mesh.color=part.color;
       mesh.finish=part.finish;
-      draw(mesh,part.pose,part.light,part.scale,part.artwork);
+      if(mesh.finish===9)drawLightBatch(mesh);
+      else if(mesh.finish===10)drawRouteLed(mesh,part.pose);
+      else draw(mesh,part.pose,part.light,part.scale,part.artwork);
     }
   }
   gl.depthMask(true);

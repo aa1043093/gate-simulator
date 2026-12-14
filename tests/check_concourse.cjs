@@ -99,5 +99,65 @@ module.exports=({context,assert})=>{
     stepStationConcourse(performance.now(),.04);
     assert(runtime.queues.tx.includes(companion),"先に通過した車いす利用者の付き添いも列に合流できる");
     assert(!stationDestinations.some(it=>it.p===companion));
+    {
+      byId("station-mix-enabled").checked=true;
+      byId("station-season").value="summer";
+      byId("station-staff-uniform").value="season";
+      assert.equal(stationStaffUniformFor({}),"summer");
+      assert.equal(stationTravelPurposes.length,12);
+      for(const [i,purpose] of stationTravelPurposes.entries()){
+        stationTravelPurposes.forEach((_,j)=>{byId("station-share-"+j).value=i===j?"3.5":"0";});
+        const p=stationNextArrival("tx",{...readStationProfile(),errors:0});
+        assert.equal(p.purpose,purpose);
+        assert.equal(p.season,"summer");
+        if(purpose==="admission")assert.equal(p.magneticTicket.type,"admission");
+        if(purpose==="pupil")assert.equal(p.kind,"child");
+        if(purpose==="senior")assert(p.figure.stoop);
+      }
+      byId("station-share-11").value="0";
+      assert.equal(stationComposition(),null);
+      byId("station-season").value="winter";
+      assert.equal(stationStaffUniformFor({}),"jacket");
+    }
+    {
+      const positions={rear:[-2.4,0],left:[-1.32,1.95],right:[-1.32,-1.95]};
+      assert.deepEqual(stationOfficeEntries({entries:[]}),["rear"]);
+      for(const side of Object.keys(positions)){
+        const office={x:0,z:0,yaw:90,style:"office",entries:[side],doors:true};
+        stationFixtures.counter=office;
+        stationNavigationCache.clear();
+        const point=([x,z])=>stationFixturePoint(office,[x*stationMeters,0,z*stationMeters]);
+        const [cx,,cz]=point([-1.32,0]);
+        for(const [wall,position] of Object.entries(positions)){
+          const [x,,z]=point(position);
+          assert.equal(stationClearSegment(x,z,cx,cz,stationEquipmentObstacles(actor,true)),side===wall);
+          assert(!stationClearSegment(x,z,cx,cz,stationEquipmentObstacles(actor,false)));
+        }
+      }
+      delete stationFixtures.counter;
+      stationNavigationCache.clear();
+      for(const yaw of [0,90,180,270]){
+        const fixture={yaw,opening:"forward"};
+        const signed=stationFenceSwingSign(fixture,-1);
+        assert.equal(signed,stationFenceSwingSign(fixture,1));
+        assert.equal(signed,yaw<180?1:-1);
+        fixture.opening="backward";
+        assert.equal(stationFenceSwingSign(fixture,1),-signed);
+        fixture.opening="both";
+        assert.equal(stationFenceSwingSign(fixture,-1),-stationFenceSwingSign(fixture,1));
+      }
+    }
+    {
+      const portal={id:"stairs",lateral:0};
+      const trip={portal,arriving:true,stairs:{distance:.2}};
+      stationDestinations.push({portalTrip:trip});
+      assert(!stationStairClear(portal,true));
+      assert(stationStairClear({...portal,lateral:.52},false));
+      trip.stairs.distance=2;
+      assert(stationStairClear(portal,true));
+      assert(!stationStairClear(portal,false));
+      stationDestinations.pop();
+      assert(stationStairClear(portal,false));
+    }
   `);
 };

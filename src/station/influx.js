@@ -2,6 +2,25 @@ function stationNumber(id,limit){
   const value=byId(id).valueAsNumber;
   return Number.isFinite(value)?clamp(value,0,limit):0;
 }
+const stationTravelPurposes=["work","college","teen","pupil","errand","tour","visitor","business","senior","family","admission","railfan"];
+function stationSeason(){
+  const value=byId("station-season").value;
+  return ["spring","summer","autumn","winter"].includes(value)?value:
+    ["winter","spring","summer","autumn","winter"][Math.floor((new Date().getMonth()+1)/3)];
+}
+function stationComposition(){
+  const weights=stationTravelPurposes.map((_,i)=>stationNumber("station-share-"+i,100));
+  const sum=weights.reduce((a,b)=>a+b,0);
+  const enabled=byId("station-mix-enabled").checked && sum>0;
+  const text=enabled?"合計 "+Number(sum.toFixed(2))+"　"+(Math.abs(sum-100)<.001?"指定どおりの割合":"比率を100%に換算"):"自動設定";
+  if(byId("station-mix-total").textContent!==text)byId("station-mix-total").textContent=text;
+  return enabled?{sum,weights}:null;
+}
+function stationPurpose(mix){
+  if(!mix)return null;
+  let draw=stationRandom()*mix.sum;
+  return stationTravelPurposes.find((_,i)=>(draw-=mix.weights[i])<0);
+}
 function readStationProfile(date=new Date()){
   const mode=byId("station-clock").value;
   const custom=mode!=="now" && mode!=="specified";
@@ -17,7 +36,7 @@ function readStationProfile(date=new Date()){
     hour<10?"weekdayAM":hour>=16?"weekdayPM":"weekdayDay";
   const transfer=stationIsTransfer();
   const [label,tx,rx,ticket,ic,errors,luggage,children,older]=(transfer && stationUseShinkansen?stationTransferProfiles:stationProfiles)[segment];
-  const current={label,day,clock,custom,luggage,children,older,transfer,
+  const current={mix:stationComposition(),season:stationSeason(),label,day,clock,custom,luggage,children,older,transfer,
     rates:{tx:custom?stationNumber(stationRateIds.tx,120):tx,rx:custom?stationNumber(stationRateIds.rx,120):rx},
     ticket:custom?stationNumber("station-ticket-rate",100):ticket,
     ic:custom?stationNumber("station-pass-rate",100):ic,
@@ -257,6 +276,7 @@ const stationTravelStyles={
 };
 function makeStationActor(side,options={},profile=readStationProfile(),arrivalMagnetic){
   const direction=side==="tx"?1:-1;
+  const purpose=options.purpose,season=profile.season??stationSeason();
   const magnetic=options.magnetic??arrivalMagnetic??(stationRandom()*100<profile.ticket);
   const bad=options.bad??(!!options.fareFault || stationRandom()*100<profile.errors);
   const specialIc=!magnetic && stationRandom()*100<profile.ic;
@@ -268,17 +288,18 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const product=!stationUseShinkansen || magnetic?null:options.product??(shinkansenOperator==="east"?
     reserved?"eticket":rare%6===0?"frex":"go":reserved?"ex":"frex");
   const ex=product==="ex";
-  const commuter=!magnetic && (stationUseShinkansen?product==="frex" || product==="commuter":specialIc);
-  const unfamiliar=stationUseShinkansen && options.figure==null && rare%100<(profile.transfer?43:22);
+  const commuter=purpose?["work","college","teen"].includes(purpose):!magnetic && (stationUseShinkansen?product==="frex" || product==="commuter":specialIc);
+  const unfamiliar=purpose?["visitor","tour"].includes(purpose):stationUseShinkansen && options.figure==null && rare%100<(profile.transfer?43:22);
   // A scenario can select the outcome. Automatic EX travelers use an approximate 20% share.
   const forgetExSlip=ex && side==="tx" && (options.forgetExSlip??(options.figure==null && rare%5===1));
   const seated=options.wheelchair??(options.figure==null && rare<20);
   // Automatic scenarios use about one deliberate attempt per 16,384 arrivals.
   // The manually selected scenarios still produce the requested behavior.
   const age=stationRandom(), woman=stationRandom()<.50;
-  const baseFigure=stationFigures[options.figure??(age<profile.children*.22?"schoolChild":
+  const customFigure=purpose==="pupil"?"child":purpose==="senior"?(woman?"olderWoman":"olderMan"):purpose?(woman?"woman":"man"):null;
+  const baseFigure=stationFigures[options.figure??customFigure??(age<profile.children*.22?"schoolChild":
     age<profile.children+profile.older?(woman?"olderWoman":"olderMan"):(woman?"woman":"man"))];
-  const hairstyles=baseFigure.longHair?["bob","ponytail","layered","part","bun","fringe"]:["cropped","part","wavy","side-swept","quiff","fringe"];
+  const hairstyles=baseFigure.longHair?["bob","ponytail","layered","part","bun","fringe","curtain"]:["cropped","part","wavy","side-swept","quiff","fringe","curtain"];
   const hairStyle=hairstyles[(behaviorKey>>>19)%hairstyles.length];
   // Cosmetic choices have a separate stream. Changing a palette must not
   // change a trip, a fare, the person's habits or subsequent arrivals.
@@ -299,10 +320,14 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
     mask:appearance()<(profile.transfer?.24:.15),coatLength:appearance()*.068,
     looseFit:appearance()<.42};
   const stature=stationRandom();
-  const height=Math.round(seated?126+stature*16:figure.min+stature*(figure.max-figure.min))/cabinetLengthCm;
+  const height=Math.round(seated?126+stature*16:purpose==="teen"?148+stature*(woman?18:29):
+    figure.min+stature*(figure.max-figure.min))/cabinetLengthCm;
   const bagRoll=stationRandom();
+  const travelBag=purpose==="visitor" || purpose==="tour" || purpose==="business";
+  const purposeBag=travelBag && bagRoll<.57?"suitcase":(["teen","pupil","college","railfan"].includes(purpose)?"pack":
+    purpose==="errand" && bagRoll<.58?"shopping":purpose==="family"?"shoulder":purpose==="work"?"shoulder":null);
   const smallBags=stationUseShinkansen?["pack","shoulder","duffel","pack"]:["pack","shoulder","shopping","pack"];
-  const baggage=seated?"wheelchair":options.baggage??(figure.label!=="子供" && bagRoll<profile.children*.10?"stroller":
+  const baggage=seated?"wheelchair":options.baggage??purposeBag??(figure.label!=="子供" && bagRoll<profile.children*.10?"stroller":
     bagRoll<profile.luggage*(stationUseShinkansen?.72:.135)?"suitcase":
     bagRoll<(stationUseShinkansen?.79:.59)?smallBags[Math.floor(stationRandom()*smallBags.length)]:null);
   const largeCase=baggage==="suitcase" && (options.largeCase??stationRandom()<(stationUseShinkansen?.46:.24));
@@ -341,18 +366,24 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const wrongRecord=fareFault==="wrong-record";
   const paperEntry=paperType==="local-transfer" || (side==="rx")!==wrongRecord?
     {lane:null,at:null,transferSide:paperType==="local-transfer"?(wrongRecord?oppositeSide(side):side):null}:null;
-  const style=kind==="child"?"school":figure.stoop?"senior":baggage==="stroller"?"parent":
+  const style=purpose==="business"?"office":purpose==="family"?"parent":purpose==="railfan"?"dayTrip":purpose==="teen" || kind==="child"?"school":figure.stoop?"senior":baggage==="stroller"?"parent":
     unfamiliar || baggage==="suitcase"?"dayTrip":commuter?"office":running || baggage==="duffel"?"sport":"casual";
   const attire=stationTravelStyles[style];
-  const layered=style!=="school" && style!=="sport" && appearance()<(profile.transfer?.52:.32);
-  const clothing=layered?["wool","coat","puffer","coat","fieldJacket"][Math.floor(appearance()*5)]:
+  const layered=appearance()<(season==="winter"?.87:season==="summer"?0:season==="spring"?.18:.36);
+  const light=["polo","tee","stripe","shirt"],mid=["hoodie","denim","cardigan","fieldJacket","sweatshirt"];
+  let clothing=layered?["wool","coat","puffer","coat","fieldJacket"][Math.floor(appearance()*5)]:
     attire.clothes[(behaviorKey>>>7)%attire.clothes.length];
+  if(season==="summer")clothing=style==="office" || purpose==="teen"?"shirt":light[behaviorKey%light.length];
+  else if(!layered && (season==="winter" || ["puffer","coat","wool"].includes(clothing)))clothing=mid[behaviorKey%mid.length];
+  if(!layered && purpose==="teen" && season!=="summer")clothing="blazer";
+  const skirt=!seated && baseFigure.longHair && kind==="adult" && !running && !passagePosture && appearance()<(purpose==="teen"?.65:season==="winter"?.24:.38);
+  Object.assign(figure,{skirt,curvature:figure.stoop?.18+.53*appearance():0});
   const outfit=appearance()<(layered?.74:.47)?Math.floor(appearance()*5):Math.floor(appearance()*stationWardrobe.length);
   const variation=((behaviorKey>>>4)%101)/100;
   Object.assign(figure,{style,turnRate:attire.turn*(.94+variation*.12),swing:attire.arm*(.85+variation*.3),
     spacing:attire.spacing,glasses:(behaviorKey>>>17)%100<(figure.stoop?56:style==="office"?32:13),
     scarf:["coat","wool","puffer"].includes(clothing) && variation<.32});
-  return {number,side,queueOffset:(number%3-1)*.068,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
+  return {number,side,purpose,season,queueOffset:(number%3-1)*.068,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
     originZ,exitZ,
     reactionMs:180+(behaviorKey>>>14)%630,impatience:.72+(behaviorKey>>>9)%65/100,
     idleSide:behaviorKey%2?1:-1,idleWidth:seated?0:.18+(rare%7)*.075,
@@ -360,7 +391,7 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
     leavePaperBehind:options.forgetTicket??(magnetic && !bad && options.figure==null && rare%251===53),
     figure,height,npcMotion:true,baggage,largeCase,caseHand,bagStyle:(behaviorKey>>>17)%6,baggageParts:stationBagParts(baggage,height,largeCase,caseHand),reaction,shortTap,kind,commuter,ex,fareFault,
     unfamiliar,fareMisuse,phone,phoneHand,preferredHand,phoneTap:phone && !magnetic,phoneBrowsing:phone && (options.phone ?? rare%3!==0),
-    routeStrategy:options.routeStrategy??(commuter?"habit":unfamiliar?"inspect":rare%4===0?"follow":"direct"),
+    routeStrategy:options.routeStrategy??(purpose==="railfan"?"inspect":purpose==="pupil"?"follow":commuter?"habit":unfamiliar?"inspect":rare%4===0?"follow":"direct"),
     exSlipPending:false,exSlip:null,forgetExSlip,
     withoutFare:forcedPass||!!options.withoutFare,freeChild:!!options.withoutFare && !forcedPass,forcedPass,passagePosture,seated,
     hurry:options.hurry??stationRandom()<.022,
@@ -413,8 +444,20 @@ function stationNextArrival(side,profile){
   stationTicketShare[side]+=profile.ticket/100;
   const magnetic=stationTicketShare[side]>=1-1e-9;
   if(magnetic)stationTicketShare[side]-=1;
-  stationArrivalMedia[magnetic?"ticket":"ic"]++;
-  return makeStationActor(side,{},profile,magnetic);
+  const purpose=stationPurpose(profile.mix);
+  const admission=purpose==="admission";
+  const p=makeStationActor(side,{purpose,...(admission?{magnetic:true,count:1,forcedPass:false,passagePosture:false,fareMisuse:false}:{}),
+    ...(purpose==="visitor"?{stopAtReader:stationRandom()<.55,reaction:"pause"}:{}),
+    ...(purpose==="railfan"?{stopAtReader:true,running:false}:{}),
+    ...(purpose==="family"?{wheelchair:false,forcedPass:false,fareMisuse:false,passagePosture:false,running:false}:{}),
+    ...(purpose==="pupil"?{wheelchair:false,forcedPass:false}:{}),
+    ...(purpose==="business"?{hurry:true}: {})},profile,magnetic);
+  if(admission && p.magneticTicket.type!=="invalid" && !p.fareFault){
+    p.magneticTicket={type:"admission",kind:p.kind,count:1,exit:null,entry:side==="rx" || (profile.transfer && stationUseShinkansen)?
+      {lane:null,at:null,network:side==="tx"?"conventional":"shinkansen"}:null};
+  }
+  stationArrivalMedia[p.magnetic?"ticket":"ic"]++;
+  return p;
 }
 
 function stationFareForStaffedGate(p){
@@ -434,7 +477,8 @@ function staffedStationDestination(p,contact){
 
 function stationPortalPoints(p,side,arriving){
   const needsStepFree=p.seated || p.baggage==="stroller";
-  const key="traveler-portals:"+side+":"+Boolean(needsStepFree)+":"+arriving;
+  const surge=arriving && !!p.waveArrival;
+  const key="traveler-portals:"+side+":"+Boolean(needsStepFree)+":"+arriving+":"+surge;
   const obstacles=stationNavigationObstacles(p);
   const cache=stationNavigationCache.get(stationEquipmentObstacles(p));
   if(!cache[key]){
@@ -447,13 +491,17 @@ function stationPortalPoints(p,side,arriving){
         const goingUp=arriving===(item.level==="below");
         if(goingUp!==(item.travel!=="down"))continue;
       }
-      const lateral=stationPortalSizes[kind][1]*(arriving?-.42:.42);
-      const reach=arriving?.50:kind==="elevator"?.93:needsStepFree?.43:.26;
-      const [x,,z]=stationFixturePoint(item,[reach*stationMeters,0,lateral*stationMeters]);
-      const edge=stationBoundaryAt(z);
-      if((side==="tx"?x<=edge.outside:x>=edge.inside) ||
-         !stationClearSegment(x,z,x,z,obstacles))continue;
-      points.push({id,kind,fixture:item,x,z,lateral,near:reach});
+      // The landing is a cross-section. Leave the far side clear for
+      // counterflow, with two usable paths in the prevailing direction.
+      const offsets=kind==="stairs"?(arriving?(surge?[-.52,0]:[-.52]):[.52,0]):[stationPortalSizes[kind][1]*(arriving?-.42:.42)];
+      for(const lateral of offsets){
+        const reach=arriving?.50:kind==="elevator"?.93:needsStepFree?.43:.26;
+        const [x,,z]=stationFixturePoint(item,[reach*stationMeters,0,lateral*stationMeters]);
+        const edge=stationBoundaryAt(z);
+        if((side==="tx"?x<=edge.outside:x>=edge.inside) ||
+           !stationClearSegment(x,z,x,z,obstacles))continue;
+        points.push({id,kind,fixture:item,x,z,lateral,near:reach});
+      }
     }
     cache[key]=points;
   }
@@ -483,11 +531,21 @@ function stationEscalatorAhead(item,portal,arriving,left){
   return nearest;
 }
 
+// Both ends can feed the centre stream, but only once the last
+// opposing walker has actually left it. Outside streams stay available.
+function stationStairClear(portal,arriving){
+  for(const {portalTrip:trip} of stationDestinations){
+    if(!trip?.stairs || trip.portal.id!==portal.id || Math.abs(trip.portal.lateral-portal.lateral)>.46)continue;
+    if(trip.arriving!==arriving || trip.stairs.distance<.55)return false;
+  }
+  return true;
+}
 function stationStairAhead(item,portal,arriving){
   let nearest=null;
   for(const other of stationDestinations){
     const trip=other.portalTrip;
     if(other===item || !trip?.stairs || trip.portal.id!==portal.id || trip.arriving!==arriving)continue;
+    if(Math.abs(trip.portal.lateral-portal.lateral)>.46)continue;
     if(!nearest || trip.stairs.distance<nearest.portalTrip.stairs.distance)nearest=other;
   }
   return nearest;

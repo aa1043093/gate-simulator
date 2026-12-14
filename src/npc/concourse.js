@@ -56,7 +56,8 @@ function stepStationConcourse(now,elapsed){
     if(item.clearPortal){
       const {choices,from,fixture}=item.clearPortal;
       const [c,s]=stationFixturePose(fixture);
-      if((p.x-from.x)*c-(p.z-from.z)*s<.45*stationMeters){
+      if((p.x-from.x)*c-(p.z-from.z)*s<.43*stationMeters &&
+         Math.abs((p.x-from.x)*s+(p.z-from.z)*c)<.58*stationMeters){
         const people=stationPeopleInBounds(p,p.x,p.z,p.x,p.z,1.1*stationMeters);
         const destination=choices.find(({x,z})=>!stationWalkingBlocked(p,p.x,p.z,x,z,people))??choices[0];
         walkStationHall(p,destination.x,destination.z,elapsed);
@@ -477,7 +478,8 @@ function createStationClerk(id,role,appearance){
   return staff;
 }
 
-const stationStaffUniformFor=staff=>byId("station-staff-uniform").value==="summer"?
+const stationStaffUniformFor=staff=>(byId("station-staff-uniform").value==="summer" ||
+  byId("station-staff-uniform").value==="season" && stationSeason()==="summer")?
   staff.figure?.stationFeminine?"vest":"summer":"jacket";
 
 function syncStationStaff(){

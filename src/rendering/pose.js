@@ -1,4 +1,5 @@
 function passengerHeadTransform(p,upper,head,pitch=0){
+  if(p.posture==="stoop" && p.figure?.curvature)pitch+=.30*p.figure.curvature;
   const yaw=p.headTurn??0;
   if(!yaw && !pitch)return upper;
   const c=Math.cos(yaw),s=Math.sin(yaw);

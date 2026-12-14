@@ -805,8 +805,8 @@ function passengerDimensions(p){
   const h=p.height, age=clamp((h*cabinetLengthCm-65)/105,0,1);
   // Blend infant-to-adult proportions by stature, keeping an adult-sized
   // head at tall statures. Dimensions are in the scene's length units.
-  const headHeight=Math.min(h*(.235-.097*age),25/cabinetLengthCm);
-  const ry=headHeight/2,rx=headHeight*(.396-.052*age),rz=headHeight*.436;
+  const headHeight=Math.min(h*(.228-.095*age),24/cabinetLengthCm);
+  const ry=headHeight/2,rx=headHeight*(.384-.049*age),rz=headHeight*.421;
   const hip=p.seated?52/cabinetLengthCm:h*(.45+.069*age);
   const collar=h-headHeight-h*(p.uniform?.022:.038+.004*age);
   const width=p.figure?.width??1;
@@ -821,6 +821,7 @@ function passengerLeanAngle(p){
   const tilt=upperBodyTilts[p.posture];
   if(!tilt)return 0;
   const weight=p.postureBlend??1;
+  if(p.posture==="stoop" && p.figure?.curvature)return (7+27*p.figure.curvature)*weight;
   if(!["bow-right","bow-left","lean-diagonal"].includes(p.posture))return tilt.angle*weight;
   const lane=p.station?.lane??activeLane();
   if(!(lane.width>0) || Math.abs(p.z)>=lane.width/2)return tilt.angle*weight;
@@ -858,7 +859,7 @@ function upperBodyTransform(p,impact=null){
   const enabled=tilt || pelvis.rise || pelvis.sway || impact || yaw || roll || radians;
   if(!enabled)return {vector:value=>value,point:value=>value};
   const {hip,collar}=passengerDimensions(p);
-  const arch=p.npcMotion && p.posture==="arch-back"?radians-pelvis.pitch-(impact?.pitch??0):0;
+  const arch=p.posture==="stoop" && p.figure?.curvature ? .60*radians:p.npcMotion && p.posture==="arch-back"?radians-pelvis.pitch-(impact?.pitch??0):0;
   const rotate=([x,y,z],angle)=>{
     const cos=Math.cos(angle),sin=Math.sin(angle);
     const along=x*toward[0]+z*toward[2];

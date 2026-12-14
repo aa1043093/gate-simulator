@@ -55,9 +55,24 @@ function placeStationPortalTraveler(item,now,elapsed){
       const leader=stairs.leader?.portalTrip?.stairs;
       const length=Math.hypot(depth+near,rise);
       const unblocked=stairs.distance+Math.max(0,now-stairs.at)/1000*length/duration;
-      stairs.distance=Math.max(stairs.distance,Math.min(unblocked,length,leader?leader.distance-.54:length));
+      let limit=leader?leader.distance-.54:length;
+      // A landing is shared by the stair flight and the hall. Feed a
+      // blocked landing back into the following distances up the flight.
+      if(arriving && !leader && length-unblocked<.85){
+        const [c,s]=stationFixturePose(fixture);
+        for(const other of stationDestinations){
+          if(other===item || other.done || other.portalTrip)continue;
+          const dx=(other.p.x-portal.x)/stationMeters,dz=(other.p.z-portal.z)/stationMeters;
+          const ahead=dx*c-dz*s,side=dx*s+dz*c;
+          if(ahead<-.65 || ahead>.6 || Math.abs(side)>.52)continue;
+          const gap=stationBodyClearance(p,other.p)/stationMeters;
+          if(Math.abs(side)<gap)limit=Math.min(limit,length+(ahead-Math.sqrt(gap*gap-side*side))*length/(depth+near));
+        }
+      }
+      stairs.distance=Math.max(stairs.distance,Math.min(unblocked,length,limit));
       stairs.at=now;
       progress=stairs.distance/length;
+      if(portal.entryLateral!=null)across+=(portal.entryLateral-lateral)*Math.max(0,1-stairs.distance/.9);
     }
     const fromFar=arriving?1-progress:progress;
     along=near-(depth+near)*fromFar;
@@ -96,7 +111,9 @@ function startStationPortalTrip(item,portal,arriving,now){
     const leader=stationEscalatorAhead(item,portal,arriving,ride.left);
     item.portalTrip.escalator={...ride,leader,at:now,distance:0};
   }else if(portal.kind==="stairs"){
-    item.portalTrip.stairs={leader:stationStairAhead(item,portal,arriving),at:now,distance:0};
+    const leader=stationStairAhead(item,portal,arriving);
+    const distance=arriving && leader?Math.min(0,leader.portalTrip.stairs.distance-.54):0;
+    item.portalTrip.stairs={leader,at:now,distance};
   }
   placeStationPortalTraveler(item,now,0);
   return item;
@@ -115,7 +132,7 @@ function routeStationArrivals(now,elapsed){
     }
     const available=[...stationTraffic.values()].filter(station=>stationLaneDirection(station.lane,side) &&
       !stationLaneReserved(station.lane) && station.lane.pendingMode==null);
-    const availableSpace=station=>stationQueueLoad(station,side)<3;
+
     for(const station of stationTraffic.values()){
       const queue=station.queues[side];
       for(let index=0;index<queue.length;){
@@ -138,7 +155,8 @@ function routeStationArrivals(now,elapsed){
     const pending=stationBacklog[side];
     const direction=side==="tx"?1:-1;
     let visible=stationDestinations.filter(({p,done})=>!done && p.x*direction>.54).length;
-    const visibleLimit=6+available.length*4;
+    const waveActive=side==="rx" && (stationWaves.length || pending.some(p=>p.waveArrival));
+    const visibleLimit=6+available.length*(waveActive?8:4);
     for(let index=0;index<pending.length;){
       if(visible>=visibleLimit)break;
       const p=pending[index];
@@ -146,15 +164,19 @@ function routeStationArrivals(now,elapsed){
       const wide=(p.seated || p.baggage==="stroller") && compatible.filter(({lane})=>laneWidthKind(lane)==="wide");
       const preferred=wide?.length?wide:compatible;
       const portals=stationPortalPoints(p,side,true);
-      const entry=portals.filter(({id,x,z,kind})=>
-        !stationDestinations.some(({p:other,done,portalTrip})=>!done && (portalTrip?
-          portalTrip.arriving && portalTrip.portal.id===id && now-portalTrip.at<(kind==="elevator"?550:900):
-          Math.hypot(other.x-x,other.z-z)<stationBodyClearance(p,other)+.14*stationMeters)))
-        .sort((a,b)=>Math.abs(a.z-p.originZ)-Math.abs(b.z-p.originZ));
+      const entry=portals.filter(portal=>{
+        const {id,x,z,kind}=portal;
+        if(kind==="stairs" && !stationStairClear(portal,true))return false;
+        return !stationDestinations.some(({p:other,done,portalTrip})=>!done && (portalTrip?
+          portalTrip.arriving && portalTrip.portal.id===id &&
+            (kind!=="stairs" || Math.abs(portalTrip.portal.lateral-portal.lateral)<.46) &&
+            now-portalTrip.at<(kind==="elevator"?550:900):
+          Math.hypot(other.x-x,other.z-z)<stationBodyClearance(p,other)+.14*stationMeters));
+      }).sort((a,b)=>Math.abs(a.z-p.originZ)-Math.abs(b.z-p.originZ));
       if(portals.length && !entry.length){index++;continue;}
       const origin=entry[0]??{x:direction*(stationFloorDepth()-.24),z:p.originZ};
       const spawnX=origin.x;
-      const station=chooseStationApproach(preferred.filter(availableSpace),p,origin,now);
+      const station=chooseStationApproach(preferred.filter(station=>stationQueueLoad(station,side)<(p.waveArrival?7:3)),p,origin,now);
       const staffed=stationAssistanceTarget(side,{p,staffedOnly:true});
       const staffedLoad=staffed?stationDestinations.filter(item=>!item.done && item.counterId===staffed.id &&
         ["walk","queue","service","staffed-cross"].includes(item.state)).length:0;
@@ -182,13 +204,25 @@ function routeStationArrivals(now,elapsed){
       const added=(item,lateral=0)=>{
         if(entry.length)startStationPortalTrip(item,{...origin,lateral:origin.lateral+lateral},true,now);
         stationDestinations.push(item);
+        if(item.p.waveArrival)item.p.waveArrival.entered++;
+      };
+      const bringChild=(destination)=>{
+        const child=makeStationChild(p);
+        child.x=spawnX+direction*.085;
+        child.z=spawnZ+(spawnZ<stationCenter()?.12:-.12);
+        child.queueOffset=p.queueOffset+.055;
+        const lateral=origin.kind==="stairs" ? 0 : .39;
+        added({...destination,p:child},lateral);
+        visible++;
       };
       if(useStaffed){
-        added(staffedStationDestination(p,staffed));
+        const destination=staffedStationDestination(p,staffed);
+        added(destination);
+        if(p.purpose==="family")bringChild({state:"walk",counterId:staffed.id,staffedHelp:true,staffedPass:destination.staffedPass});
         visible++;
         logEvent("駅運用","有人改札へ向かう",{traveler:p.number,side,window:staffed.id});
       }else if(station){
-        if(stationStaff.size && p.number%41===0 && !p.seated && !p.forcedPass){
+        if(stationStaff.size && p.number%41===0 && !p.seated && !p.forcedPass && p.purpose!=="family"){
           noteStationIncident(p,"question",station.lane,side,now);
           added({p,state:"walk",resumeArrival:station.lane.id});
           visible++;
@@ -203,20 +237,17 @@ function routeStationArrivals(now,elapsed){
           companion.z=spawnZ+(spawnZ<stationCenter()?.16:-.16);
           added({p:companion,target:station.lane.id,state:"arrival"},.43);
           visible++;
-        }else if(!p.seated && !p.forcedPass && p.kind==="adult" && !p.shortTap && !p.stationCard?.invalid && stationQueueLoad(station,side)<3 &&
-          stationRandom()<stationProfile.children*.90){
-          const child=makeStationChild(p);
-          child.x=spawnX+direction*.085;
-          child.z=spawnZ+(spawnZ<stationCenter()?.12:-.12);
-          child.queueOffset=p.queueOffset+.055;
-          added({p:child,target:station.lane.id,state:"arrival"},.39);
-          visible++;
+        }else if(p.purpose==="family" || (!p.purpose && !p.seated && !p.forcedPass && p.kind==="adult" &&
+          !p.shortTap && !p.stationCard?.invalid && stationQueueLoad(station,side)<3 && stationRandom()<stationProfile.children*.90)){
+          bringChild({target:station.lane.id,state:"arrival"});
         }
       }else if((p.magnetic || p.seated) && (available.length || stationAssistanceTarget(side))){
         const passage=!p.forcedPass && !p.fareMisuse?staffed:null;
         const contact=passage??stationAssistanceTarget(side,{p});
         const staffedPass=!!passage;
-        added(passage?staffedStationDestination(p,passage):{p,state:"walk",counterId:contact?.id});
+        const destination=passage?staffedStationDestination(p,passage):{p,state:"walk",counterId:contact?.id};
+        added(destination);
+        if(p.purpose==="family")bringChild({state:"walk",counterId:contact?.id,staffedHelp:!!passage,staffedPass:destination.staffedPass});
         visible++;
         logEvent("駅運用",staffedPass?"対応する自動改札がなく、有人改札へ移動":
           p.seated?"車椅子で通れる通路がなく、改札列から離れる":"きっぷ対応の通路がなく、改札列から離れる",{traveler:p.number,side});

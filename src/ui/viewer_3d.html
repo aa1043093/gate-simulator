@@ -481,7 +481,7 @@ __MOBILE_CSS__
 </div>
 <button id="monitor-open" type="button" aria-controls="gate-monitor" aria-expanded="false">監視盤</button>
 <button id="layout-open" type="button" aria-haspopup="dialog">改札口レイアウト</button>
-<label>ワールド <select id="station-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select></label>
+
 <button id="station-layout-open" type="button" aria-haspopup="dialog">駅レイアウト編集</button>
 </div>
 </header>
@@ -635,6 +635,11 @@ __MONITOR_HTML__
 </div>
 <p class="model-note" id="lane-message" role="status"></p>
 <p class="model-note" id="lane-help"></p>
+<details><summary>正券クレジットの追加</summary>
+<div class="fields"><label>方向<select id="credit-direction"><option value="tx">入場方向</option><option value="rx">出場方向</option></select></label>
+<label>区分<select id="credit-kind"><option value="adult">大人</option><option value="child">子供</option></select></label>
+<button id="credit-add" type="button" class="station-tool-button full">対象通路に正券を1件追加</button></div>
+<p class="model-note" role="status" id="credit-note">通路が空のときは余りタイムアウトが始まります。</p></details>
 <details><summary>通路の構成</summary><div class="fields"><label class="full">通路の種類 <select id="lane-machine"><option value="dual">入出場兼用</option><option value="entry">入場専用</option><option value="exit">出場専用</option></select></label></div></details>
 </div>
 <div id="inspection-banner" class="inspection-banner" hidden>
@@ -668,9 +673,30 @@ __MONITOR_HTML__
 <label class="full"><span><input id="station-wave-enabled" type="checkbox"> 電車到着に合わせて出場客が流入</span></label>
 <label>到着間隔（秒） <input id="station-wave-interval" type="number" min="15" max="900" step="1" value="120"></label>
 <label>1回の出場旅客数 <input id="station-wave-count" type="number" min="1" max="120" step="1" value="28"></label>
+<p id="station-wave-progress" class="model-note full" role="status"></p>
 <button id="station-wave-now" class="station-tool-button" type="button" disabled>出場の波を今発生</button>
 </div>
 </details>
+<div class="station-section">
+<div class="fields"><label class="full">季節<select id="station-season"><option value="auto">現在の季節</option><option value="spring">春</option><option value="summer">夏</option><option value="autumn">秋</option><option value="winter">冬</option></select></label></div>
+<details><summary>通常旅客の構成比率</summary>
+<label><input type="checkbox" id="station-mix-enabled"> 手動で指定</label>
+<p class="model-note">流入する本人の比率です。付き添い・同行児童と団体は別に発生します。合計に応じて100%に換算し、全て0のときは自動に戻ります。</p>
+<div class="fields" id="station-mix"><label>通勤客<input type="number" min="0" max="100" step="any" value="25" id="station-share-0"></label>
+<label>通学客（大学・専門学校）<input type="number" min="0" max="100" step="any" value="8" id="station-share-1"></label>
+<label>通学客（中高生）<input type="number" min="0" max="100" step="any" value="7" id="station-share-2"></label>
+<label>通学客（小学生）<input type="number" min="0" max="100" step="any" value="2" id="station-share-3"></label>
+<label>買い物・私用客<input type="number" min="0" max="100" step="any" value="14" id="station-share-4"></label>
+<label>国内観光客<input type="number" min="0" max="100" step="any" value="10" id="station-share-5"></label>
+<label>外国人観光客<input type="number" min="0" max="100" step="any" value="6" id="station-share-6"></label>
+<label>出張客<input type="number" min="0" max="100" step="any" value="9" id="station-share-7"></label>
+<label>高齢旅客<input type="number" min="0" max="100" step="any" value="9" id="station-share-8"></label>
+<label>子供連れ旅客<input type="number" min="0" max="100" step="any" value="6" id="station-share-9"></label>
+<label>入場券利用者<input type="number" min="0" max="100" step="any" value="2" id="station-share-10"></label>
+<label>鉄道ファン<input type="number" min="0" max="100" step="any" value="2" id="station-share-11"></label></div>
+<p class="model-note" id="station-mix-total"></p>
+</details>
+</div>
 <div class="station-section">
 <div class="station-operation-head"><h2>旅客操作</h2><button id="station-traveler-link" class="station-tool-button" type="button">旅客の設定</button></div>
 <div id="station-traveler-controls"></div>
@@ -713,7 +739,7 @@ __MONITOR_HTML__
 <div class="station-section station-operation-head"><h2>駅の設備</h2></div>
 <p id="station-equipment-summary" class="model-note station-section-status"></p>
 <div class="station-equipment-actions"><button id="station-staff-pause" class="station-tool-button" type="button" aria-pressed="false">駅員の動作を一時停止</button></div>
-<div class="fields"><label>駅員の制服 <select id="station-staff-uniform"><option value="jacket">ジャケット</option><option value="summer">夏服</option></select></label></div>
+<div class="fields"><label>駅員の制服 <select id="station-staff-uniform"><option value="season">季節に合わせる</option><option value="jacket">ジャケット</option><option value="summer">夏服</option></select></label></div>
 <details><summary>駅の方針</summary>
 <div class="fields"><label class="full">駅員のリセットボタン操作
 <select id="station-reset-policy"><option value="allowed">許可する</option><option value="prohibited">使用しない</option></select>
@@ -918,6 +944,7 @@ __MONITOR_HTML__
 <section class="station-world-options" aria-labelledby="station-world-heading">
 <h3 id="station-world-heading">ワールド・床仕上げ</h3>
 <div class="fields">
+<select hidden aria-hidden="true" id="station-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select>
 <label>ワールド<select id="layout-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select></label>
 <label>天井高（m）<input id="layout-ceiling" type="number" min="3.5" max="18" step="any" placeholder="自動（3.5〜18）"></label>
 <label>奥行き（片側・m） <input id="station-world-depth" type="number" min="3" max="60" step="any" placeholder="自動"></label>
@@ -925,6 +952,7 @@ __MONITOR_HTML__
 <label>床のデザイン<select id="layout-surface"><option value="auto">標準</option><option value="ivory">白磁タイル</option><option value="slate">黒御影・菱形</option><option value="sand">砂岩調・長方形</option><option value="check">グレー市松</option></select></label>
 <label>点字ブロック<select id="layout-paving"><option value="auto">自動</option><option value="custom">手動</option><option value="none">非表示</option></select></label>
 </div>
+<p class="model-note">外枠の緑のハンドルをドラッグして広さを調整できます。設備が収まる広さは自動で確保されます。</p>
 <div class="paving-tools" id="paving-tools">
 <button type="button" id="paving-line" aria-pressed="false">誘導線</button><button type="button" id="paving-dot" aria-pressed="false">警告点</button><button type="button" id="paving-erase" aria-pressed="false">消しゴム</button><button type="button" id="paving-clear">全消去</button>
 </div>
@@ -979,6 +1007,12 @@ __MONITOR_HTML__
 <div id="station-counter-options" hidden>
 <div class="fields">
 <label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option><option value="office">駅務室（ガラス張り）</option></select></label>
+<fieldset class="full" id="office-entries" hidden><legend>駅務室の出入口</legend>
+<p class="model-note">窓口に向かって見た位置。1か所以上を選択</p>
+<label><input type="checkbox" id="office-rear" checked> 後ろ</label>
+<label><input type="checkbox" id="office-left"> 左</label>
+<label><input type="checkbox" id="office-right"> 右</label>
+<label><input type="checkbox" id="office-doors"> 引き戸を付ける</label></fieldset>
 <label><span><input id="station-counter-clerk" type="checkbox" checked> 窓口駅員を配置</span></label>
 <label>窓口駅員の人数<select id="station-counter-clerks"><option value="1">1人</option><option value="2">2人</option><option id="station-counter-clerk-third" value="3">3人</option></select></label>
 </div>
@@ -1003,7 +1037,7 @@ __MONITOR_HTML__
 <div id="station-fence-options" hidden>
 <div class="fields"><label class="full">幅（m） <input id="station-fence-length" type="number" min=".70" max="6" step=".05" value="1.2"></label>
 <label class="full" id="station-door-opening-field" hidden>開く方向
-<select id="station-door-opening"><option value="forward">前へ</option><option value="backward">後ろへ</option><option value="both">両側（開ける人から離れる向き）</option></select></label></div>
+<select id="station-door-opening"><option value="forward">図の下側（垂直な柵は右）</option><option value="backward">図の上側（垂直な柵は左）</option><option value="both">両側</option></select></label></div>
 <p class="model-note" id="station-fence-hint"></p>
 <div class="station-fixture-actions"><button id="station-fence-parallel" type="button" hidden>平行に複製</button></div>
 </div>
@@ -1144,6 +1178,21 @@ uniform int finishKind;
 varying mediump vec3 finishPosition,localPosition;
 varying vec3 surfaceNormal;
 void main() {
+  if(finishKind==10){
+    // Each LED fan carries a radial coordinate independent of camera yaw.
+    float r=surfaceNormal.y;
+    float lens=1.-smoothstep(.50,.71,r);
+    float core=1.-smoothstep(.02,.56,r);
+    float fringe=1.-smoothstep(.55,1.,r);
+    gl_FragColor=vec4(mix(color.rgb,vec3(1.),.29*core),lens+.18*(1.-lens)*fringe);
+    return;
+  }
+  if(finishKind==9){
+    // Interpolated light intensity from the centre of the lens to the edge.
+    float strength=max(surfaceNormal.r,max(surfaceNormal.g,surfaceNormal.b));
+    gl_FragColor=vec4(surfaceNormal*strength*strength,1.);
+    return;
+  }
   vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   float intensity = 0.62 + 0.38 * max(0.0, dot(n, normalize(vec3(0.25,1.0,0.55))));
   gl_FragColor = vec4(color.rgb * (luminous || color.a < 0.99 ? 1.0 : intensity), color.a);
@@ -1276,7 +1325,10 @@ for (const mesh of model.meshes) {
       const key=side.toLowerCase()+"-"+variant;
       if(!routeDisplays.has(key))routeDisplays.set(key,{});
       const display=routeDisplays.get(key);
-      (display[part]??=[]).push(upload(data,color,material.name));
+      const lit=!["frame","board","lenses"].includes(part);
+      const piece=upload(lit?routeLensVertices(data):data,color,material.name);
+      if(lit)piece.finish=10;
+      (display[part]??=[]).push(piece);
       continue;
     }
     if(mesh.name.includes(" outlet-lamp ")){
@@ -1308,7 +1360,6 @@ for (const mesh of model.meshes) {
 const floors=[
   {min:0,max:1.32,color:[.29,.36,.44,1]},
   {min:-1.32,max:0,color:[.20,.43,.36,1]},
-  {min:0,max:0,color:[.39,.37,.29,1]},
 ].map(({min,max,color})=>{
   const data=[];
   appendQuad(data,[[min,-.008,-2.5],[min,-.008,.8],[max,-.008,.8],[max,-.008,-2.5]],[0,1,0]);
@@ -1368,15 +1419,12 @@ function resizeLayoutFloor(){
     const data=[];
     for(const {from:a,to:b} of boundary){
       const point=(entry,x)=>[x,-.008,entry.z];
-      const low=index===0?[a.outside,b.outside]:index===1?[-depth,-depth]:[a.inside,b.inside];
-      const high=index===0?[depth,depth]:index===1?[a.inside,b.inside]:[a.outside,b.outside];
-      if(index<2 || high[0]-low[0]>geometryTolerance || high[1]-low[1]>geometryTolerance){
-        appendStationFloor(data,[point(a,low[0]),point(b,low[1]),point(b,high[1]),point(a,high[0])],openings);
-      }
+      const middle=[(a.inside+a.outside)/2,(b.inside+b.outside)/2];
+      const low=index===1?[-depth,-depth]:middle;
+      const high=index===0?[depth,depth]:middle;
+      appendStationFloor(data,[point(a,low[0]),point(b,low[1]),point(b,high[1]),point(a,high[0])],openings);
       if(index===0){
-        lineData.push(a.inside,.001,a.z,0,1,0,b.inside,.001,b.z,0,1,0);
-        if(a.outside-a.inside>geometryTolerance || b.outside-b.inside>geometryTolerance)
-          lineData.push(a.outside,.001,a.z,0,1,0,b.outside,.001,b.z,0,1,0);
+        lineData.push(middle[0],.001,a.z,0,1,0,middle[1],.001,b.z,0,1,0);
       }
     }
     updateMesh(mesh,data);
@@ -1749,6 +1797,7 @@ function render(time){
   setFinishEye(eye);
   drawStationEnvironment(eye);
   drawCabinetMeshes();
+  beginGateLights(m);
   for(const lane of layoutLanes)drawLane(lane,time);
   for(const face of detachedFaces)drawLane(face,time);
   const focus=focusedCabinet();
@@ -1764,6 +1813,7 @@ function render(time){
   drawStation(time,m,eye);
   const objectLane=placedTestObject && !stationTraffic.size && layoutLanes.find(lane=>lane.id===testObjectLaneId);
   if(!passenger && objectLane)draw(targetMesh,gateRenderPose(objectLane,gatePose(objectLane)));
+  flushGateLights();
   if(replay.frame)replay.frame.beams=replay.frame.parts.length;
   gl.enable(gl.BLEND);
   gl.enable(gl.CULL_FACE);

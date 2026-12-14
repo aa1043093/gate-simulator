@@ -55,21 +55,80 @@ function mountedRouteDisplay(lane,face){
   const key=face.side+"-"+shape;
   return routeDisplays.get(key+(face.cabinet.icOnly?"-ic":""))??routeDisplays.get(key);
 }
-const shinkansenLitColors=new WeakMap();
+// One depth-tested additive batch for the whole station. Cache lens
+// centroids by static vertex buffer and skip the dark and unpowered states.
+const gateLightLenses=new WeakMap(),gateLightData=[];
+const gateLightMesh={...upload(new Float32Array(),[1,1,1,1],"発光"),finish:9};
+let lightView=null;
+function beginGateLights(matrix){
+  gateLightData.length=0;
+  const right=unit([matrix[0],matrix[4],matrix[8]]),up=unit([matrix[1],matrix[5],matrix[9]]);
+  const rim=passengerProfileCircles.get(12).map(([a,b])=>right.map((v,i)=>v*a+up[i]*b));
+  lightView={rim,eye:cross(right,up)};
+}
+function drawGateLight(mesh,pose,lit=true){
+  draw(mesh,pose,lit);
+  if(lit)collectGateLight(mesh,pose);
+}
+function collectGateLight(mesh,pose){
+  if(!lightView || mesh.tag==="stop-bar" || !mesh.count)return;
+  let lens=gateLightLenses.get(mesh.buffer);
+  if(!lens){
+    const data=meshVertices.get(mesh.buffer);
+    if(!data?.length)return;
+    const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<data.length;i+=6)for(let j=0;j<3;j++){
+      low[j]=Math.min(low[j],data[i+j]);high[j]=Math.max(high[j],data[i+j]);
+    }
+    const span=high.map((v,i)=>v-low[i]);
+    lens={center:low.map((v,i)=>v+span[i]/2),radius:clamp(Math.max(...span)*1.13,.030*stationMeters,.123*stationMeters)};
+    gateLightLenses.set(mesh.buffer,lens);
+  }
+  const [c,s,x,z]=drawingGate?gateRenderPose(drawingGate,pose):pose;
+  const [a,b,d]=lens.center, {rim,eye}=lightView;
+  const lift=lens.radius*.19;
+  const X=x+c*a+s*d+eye[0]*lift,Y=b+eye[1]*lift,Z=z-s*a+c*d+eye[2]*lift;
+  const [r,g,blue]=mesh.color;
+  const edge=dir=>gateLightData.push(X+dir[0]*lens.radius,Y+dir[1]*lens.radius,Z+dir[2]*lens.radius,0,0,0);
+  for(let i=0;i<rim.length;i++){
+    gateLightData.push(X,Y,Z,r*.65,g*.65,blue*.65);
+    edge(rim[i]);edge(rim[(i+1)%rim.length]);
+  }
+}
+function drawLightBatch(mesh){
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE,gl.ONE);
+  gl.depthMask(false);
+  draw(mesh,fixedPose,true);
+  gl.depthMask(true);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.BLEND);
+}
+function flushGateLights(){
+  lightView=null;
+  if(!gateLightData.length)return;
+  updateMesh(gateLightMesh,gateLightData);
+  drawLightBatch(gateLightMesh);
+}
+// gate_profiles.led_panel emits fans with the lens centre first. Keep
+// the glow on the panel surface and never pool light across the whole sign.
+function routeLensVertices(data){
+  const out=data.slice();
+  for(let i=0;i<out.length;i+=18){
+    out[i+4]=0;
+    for(const j of [i+6,i+12]){
+      for(let axis=0;axis<3;axis++)out[j+axis]=data[i+axis]+1.54*(data[j+axis]-data[i+axis]);
+      out[j+4]=1;
+    }
+  }
+  return out;
+}
 function drawRouteLed(mesh,pose){
-  if(!model.extras.station_shinkansen){
-    draw(mesh,pose,true);
-    return;
-  }
-  let color=shinkansenLitColors.get(mesh.color);
-  if(!color){
-    // Lift the illuminated lens channels while retaining the signal hue.
-    const [r,g,b,alpha]=mesh.color;
-    const lift=channel=>Math.min(1,channel*1.15+.12);
-    color=[lift(r),lift(g),lift(b),alpha];
-    shinkansenLitColors.set(mesh.color,color);
-  }
-  draw({...mesh,color},pose,true);
+  if(mesh.finish!==10){draw(mesh,pose,true);return;}
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  draw(mesh,pose,true);
+  gl.disable(gl.BLEND);
 }
 function drawIndicators(time,lane){
   for(const side of laneSides){
@@ -95,6 +154,7 @@ function drawIndicators(time,lane){
       const colors={blue:[.15,.52,.91,1],red:[1,.13,.20,1],off:[.065,.085,.10,1]};
       object.color=colors[state];
       draw(object,offset,state!=="off");
+      if(state!=="off")collectGateLight(object,offset);
     }
   }
 }
@@ -204,25 +264,25 @@ function drawPanels(time,lane){
         !live?operatingWindowIndicator(lane,side,object.tag,time):
         isOperating() ? operationIndicator(side,object.tag,time) : individual==="linked"?byId(side+"-window").value:individual;
       object.color=windowColors[state];
-      draw(object,offset,state!=="off");
+      drawGateLight(object,offset,state!=="off");
     } else if(object.tag==="return-guide"){
       if(!hasLaneMagneticReader(lane,side))continue;
       const outlet=lane.ticketOutlets?.[side];
       const shown=lane.reset?false:live && !isOperating()?inspectValue(side,"return-guide")==="green":
         outlet?.phase==="ready" || outlet?.phase==="returning" ||
           lane.ticketHandler?.side===side && lane.ticketHandler.phase==="returning";
-      if(shown)draw(object,offset,true);
+      if(shown)drawGateLight(object,offset);
     } else if(object.tag==="display-warning"){
       if(!hasLaneReader(lane,side) || face.cabinet.icOnly)continue;
       const color=live && !isOperating()?inspectValue(side,"display-warning"):displayLampColor(lane,side,time);
       object.color=color==="red"?defaultColor:color==="blue"?windowColors.blue:[.07,.10,.12,1];
-      draw(object,offset,color!=="off");
+      drawGateLight(object,offset,color!=="off");
     } else {
       if(!hasCabinetSignals(face))continue;
       const isLit=lane.valid && (live && !isOperating()?byId(side+"-"+object.tag).checked:
         operatingRoofLamp(side,object.tag,time,lane));
       object.color=isLit?defaultColor:[.16,.19,.20,1];
-      draw(object,offset,isLit);
+      drawGateLight(object,offset,isLit);
     }
   }
 }
@@ -604,7 +664,7 @@ function drawMagnetic(lane,time){
     if(magneticOutletMeshes[side].length && hasLaneMagneticReader(lane,side)){
       const {count,color}=magneticOutletLamps(lane,side,time);
       const pose=facePose(lane.faceData[side]);
-      magneticOutletMeshes[side].forEach((mesh,i)=>draw(i<count?{...mesh,color:outletLampColors[color]}:mesh,pose,i<count));
+      magneticOutletMeshes[side].forEach((mesh,i)=>drawGateLight(i<count?{...mesh,color:outletLampColors[color]}:mesh,pose,i<count));
       if(lane.ticketOutlets?.[side]?.outletLampAt!=null)schedule();
     }
     const bit=side==="tx"?1:2;

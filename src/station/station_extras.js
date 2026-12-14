@@ -15,8 +15,7 @@ function* stationPartyRoutes(side){
     const [c,s]=stationFixturePose(door);
     if(Math.abs(c)<.60 || door.length<.66)continue;
     const sign=direction*Math.sign(c);
-    const opening=stationDoorOpening(door.opening);
-    const swing=opening==="backward" || opening==="both" && sign>0?-1:1;
+    const swing=stationFenceSwingSign(door,sign);
     const current=stationFenceDoorState(id).angle;
     const openAngle=Math.abs(current)>1.43?current:stationFenceSwingLimit(id,door,swing);
     if(Math.abs(openAngle)<1.43)continue;
