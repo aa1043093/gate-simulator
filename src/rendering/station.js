@@ -51,6 +51,45 @@ function stationDescendingGuards(id,item){
   return guards;
 }
 
+// Reserve the wall cap and clearance even on a shared edge. The moving
+// treads, skirt, handrail and adjacent stair posts then have distinct spans.
+const stationRailInset=stationPortalGuardThickness+.078;
+const stationSkirtHalfWidth=.060;
+const stationTreadInset=stationRailInset+stationSkirtHalfWidth;
+
+function stationEscalatorReturn(materials,box,end,base,height,a,b){
+  const direction=end===0?1:-1;
+  const radius=.205,x=end+direction*.088,y=base+height-radius;
+  const stub=(extension,low,high,inset,material)=>{
+    const tip=end+direction*extension;
+    box([Math.min(end,tip),low,a+inset],[Math.max(end,tip),high,b-inset],material);
+  };
+  stub(.166,base,base+.465,0,"steel");
+  stub(.133,base+.465,y-radius+.029,.008,"recess");
+  stub(.088,y-radius+.029,y+radius-.024,.026,"cladding");
+  stub(.088,y+radius-.024,y+radius+.024,.018,"edge");
+  // A closed steel newel with a continuous flat rubber band around the nose.
+  const point=(angle,r,z)=>[(x+direction*r*Math.sin(angle))*stationMeters,
+    (y+r*Math.cos(angle))*stationMeters,z*stationMeters];
+  for(let i=0;i<12;i++){
+    const t=i*Math.PI/12,u=(i+1)*Math.PI/12;
+    for(const side of [-1,1]){
+      const z=side===1?b-.026:a+.026,w=side===1?b-.018:a+.018;
+      const [p,q]=side===direction?[u,t]:[t,u];
+      for(const v of [point(0,0,z),point(p,radius-.024,z),point(q,radius-.024,z)])
+        materials.cladding.push(...v,0,0,side);
+      appendQuad(materials.edge,[point(p,radius-.024,w),point(p,radius+.024,w),
+        point(q,radius+.024,w),point(q,radius-.024,w)],[0,0,side]);
+    }
+    for(const sign of [-1,1]){
+      const r=radius+sign*.024,[p,q]=sign===direction?[t,u]:[u,t];
+      appendQuad(materials.edge,[point(p,r,b-.018),point(q,r,b-.018),
+        point(q,r,a+.018),point(p,r,a+.018)],
+        [sign*direction*Math.sin((p+q)/2),sign*Math.cos((p+q)/2),0]);
+    }
+  }
+}
+
 function stationPortalMesh(kind,level="above",guards=null){
   const key="portal:"+kind+":"+level+":"+JSON.stringify(guards);
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
@@ -58,7 +97,7 @@ function stationPortalMesh(kind,level="above",guards=null){
   const landing=stationPortalLanding(kind,level);
   const colors={
     structure:[.64,.64,.59,1],edge:[.145,.16,.17,1],steel:[.71,.74,.73,1],
-    balustrade:[.45,.71,.77,.32],beading:[.70,.86,.87,.58],recess:[.10,.14,.16,1],accent:[.41,.59,.62,1],warning:[.95,.72,.12,1],
+    cladding:[.55,.59,.61,1],recess:[.10,.14,.16,1],accent:[.41,.59,.62,1],warning:[.95,.72,.12,1],
   };
   const box=(min,max,material)=>appendBox(materials[material]??=[],{
     min:min.map(value=>value*stationMeters),max:max.map(value=>value*stationMeters)});
@@ -110,7 +149,7 @@ function stationPortalMesh(kind,level="above",guards=null){
       const sides=guards??[[[back,0]],[[back,0]]];
       const guard=(from,to,left,right)=>{
         box([from,-.05,left],[to,1.01,right],"structure");
-        box([from,1.01,left-.007],[to,1.065,right+.007],"steel");
+        box([from,1.01,Math.max(-width,left-.007)],[to,1.065,Math.min(width,right+.007)],"steel");
       };
       guard(back-stationPortalGuardThickness,back,-width,width);
       sides.forEach((segments,index)=>{
@@ -122,68 +161,50 @@ function stationPortalMesh(kind,level="above",guards=null){
       });
     }
     for(const hand of [-1,1]){
-      const [a,b]=[hand*(width-.096),hand*width].sort((a,b)=>a-b);
-      const height=escalator?.89:.91,slope=final/depth;
-      const rail=(bottom,top,material,spans,inset=0)=>{
-        const vertices=materials[material]??=[];
-        const start=vertices.length;
-        for(const [from,to] of spans)box([from,bottom,a+inset],[to,top,b-inset],material);
-        for(let i=start;i<vertices.length;i+=6){
-          vertices[i+1]-=vertices[i]*slope;
-          const normal=unit([vertices[i+3]+vertices[i+4]*slope,vertices[i+4],vertices[i+5]]);
-          vertices[i+3]=normal[0];vertices[i+4]=normal[1];vertices[i+5]=normal[2];
-        }
-      };
+      const center=hand*(width-stationRailInset);
+      const slope=final/depth;
       if(escalator){
-        const span=[[-depth,0]];
-        rail(-.34,.16,"steel",span);
-        rail(-.29,-.24,"recess",span,-.002);
-        rail(.06,.10,"edge",span,-.004);
-        rail(.155,.184,"warning",span,-.002);
-        rail(.184,.23,"steel",span,.008);
-        rail(.23,height-.064,"balustrade",span,.038);
-        rail(.245,.257,"beading",span,.035);
-        rail(height-.064,height,"steel",span,.018);
-        // Glass panel mullions and black flexible newel returns.
-        for(let i=0;i<=steps;i+=3){
-          const x=-i*run;
-          box([x-.008,.22-x*slope,a+.032],[x+.008,height-.063-x*slope,b-.032],"steel");
-        }
-        for(const end of [0,-depth]){
-          const outward=end===0?1:-1;
-          const y=height-end*slope-.175,z=(a+b)/2;
-          let last=[end,y+.18,z];
-          for(let i=1;i<=10;i++){
-            const angle=Math.PI*i/10;
-            const next=[end+outward*.18*Math.sin(angle),y+.18*Math.cos(angle),z];
-            appendTube(materials.edge,last.map(n=>n*stationMeters),next.map(n=>n*stationMeters),.03*stationMeters);
-            last=next;
+        const a=center-stationSkirtHalfWidth,b=center+stationSkirtHalfWidth,height=.89;
+        const rail=(bottom,top,material,inset=0)=>{
+          const vertices=materials[material]??=[];
+          const start=vertices.length;
+          box([-depth,bottom,a+inset],[0,top,b-inset],material);
+          for(let i=start;i<vertices.length;i+=6){
+            vertices[i+1]-=vertices[i]*slope;
+            const normal=unit([vertices[i+3]+vertices[i+4]*slope,vertices[i+4],vertices[i+5]]);
+            vertices[i+3]=normal[0];vertices[i+4]=normal[1];vertices[i+5]=normal[2];
           }
-          const nose=end+outward*.16;
-          box([Math.min(end,nose),y-.175,a+.032],[Math.max(end,nose),y+.04,b-.032],"balustrade");
-          box([end-.072,y-.21,a],[end+.072,y-.158,b],"steel");
-          box([end-.067,y-.182,a+.035],[end+.067,y+.05,b-.035],"balustrade");
-          const base=-end*slope;
-          box([end-.10,base,a],[end+.10,base+.34,b],"steel");
-          box([end-.107,base+.14,a+.005],[end+.107,base+.255,b-.005],"recess");
+        };
+        rail(-.34,.16,"steel");
+        rail(-.29,-.24,"recess",-.002);
+        rail(.06,.10,"edge",-.004);
+        rail(.155,.184,"warning",-.002);
+        rail(.184,.23,"steel",.008);
+        rail(.23,height-.064,"cladding",.026);
+        rail(.245,.257,"steel",.024);
+        rail(height-.064,height-.024,"steel",.023);
+        rail(height-.024,height+.024,"edge",.018);
+        for(let i=3;i<steps;i+=3){
+          const x=-i*run;
+          box([x-.004,.257-x*slope,a+.024],[x+.004,height-.064-x*slope,b-.024],"recess");
         }
+        for(const end of [0,-depth])stationEscalatorReturn(materials,box,end,-end*slope,height,a,b);
       }else{
         for(const lift of [.64,.93]){
-          const handrail=(x,y)=>[x*stationMeters,y*stationMeters,(a+b)*.5*stationMeters];
+          const handrail=(x,y)=>[x*stationMeters,y*stationMeters,center*stationMeters];
           appendTube(materials.steel,handrail(0,lift),handrail(-depth,final+lift),.022*stationMeters,true);
           appendTube(materials.steel,handrail(0,lift),handrail(.24,lift),.022*stationMeters,true);
           appendTube(materials.steel,handrail(.24,lift),handrail(.24,lift-.10),.022*stationMeters,true);
         }
-      }
-      if(escalator)rail(height-.018,height+.032,"edge",[[-depth,0]]);
-      else for(let index=0;index<steps;index+=2){
-        const x=-(index+.5)*run;
-        box([x-.024,index*rise,a+.015],[x+.024,height-x*slope,b-.015],"steel");
+        for(let index=0;index<steps;index+=2){
+          const x=-(index+.5)*run;
+          box([x-.024,index*rise,center-.024],[x+.024,.93-x*slope,center+.024],"steel");
+        }
       }
     }
   }
   const meshes=Object.entries(materials).map(([material,data])=>
-    ({...upload(new Float32Array(data),colors[material],stationFacilities[kind]),finish:material==="steel"?1:0}));
+    ({...upload(new Float32Array(data),colors[material],stationFacilities[kind]),finish:material==="steel" || material==="cladding"?1:0}));
   stationFacilityMeshes.set(key,meshes);
   return meshes;
 }
@@ -191,18 +212,18 @@ function drawStationEscalatorSteps(item,time){
   const [depth,width]=stationPortalSize("escalator",item.level),run=depth/18;
   const key="escalator-tread:"+item.level;
   if(!stationFacilityMeshes.has(key)){
-    // All treads share the same fractional travel. Move the whole flight as
-    // two rigid material batches instead of issuing two draws per step.
+    // All treads share the same fractional travel, batched by material.
+    const half=width-stationTreadInset-.005;
     const blocks=[];
     for(let i=0;i<18;i++){
       const x=-i*run,y=(item.level==="below"?-1:1)*i*stationPortalRise/18;
-      blocks.push([[x-run,y-.23,-width+.10],[x+.003,y,width-.10],concoursePaint.slate],
-        [[x-.032,y,-width+.10],[x+.002,y+.007,width-.10],concoursePaint.ochre]);
+      blocks.push([[x-run,y-.23,-half],[x+.003,y,half],concoursePaint.slate],
+        [[x-.032,y,-half],[x+.002,y+.007,half],concoursePaint.ochre]);
       for(const side of [-1,1]){
-        const z=side*(width-.122);
+        const z=side*(half-.022);
         blocks.push([[x-run,y,z-.015],[x-.032,y+.007,z+.015],concoursePaint.ochre]);
       }
-      for(let z=-width+.165;z<width-.155;z+=.034)
+      for(let z=-half+.065;z<half-.055;z+=.034)
         blocks.push([[x-run,y,z],[x-.032,y+.004,z+.009],concoursePaint.ink]);
     }
     stationFacilityMeshes.set(key,stationBlockMeshes(blocks,"エスカレーター踏段"));
@@ -1390,7 +1411,6 @@ function setupStation(){
   byId("station-mix-enabled").addEventListener("change",()=>updateStationProfile());
   byId("credit-add").addEventListener("click",()=>{
     const lane=selectedLane(),side=byId("credit-direction").value==="rx"?"rx":"tx";
-    const kind=byId("credit-kind").value==="child"?"child":"adult";
     const status=byId("credit-note");
     if(!stationLaneDirection(lane,side) || !lane.fare || lane.reset || lane.pendingMode!=null){
       status.textContent="対象通路の運転方向と稼働状態を確認してください。";
@@ -1402,14 +1422,14 @@ function setupStation(){
       return;
     }
     const now=stationTraffic.size?stationTime??performance.now():performance.now();
-    const credit=addFareCredit(state,kind,"試験正券");
-    Object.assign(credit,{side,transfer:stationIsTransfer()});
-    Object.assign(state,{side,closeAt:null,surplusAt:null});
+    addFareRight(state);
+    state.side=side;
     markFareSurplus(state);
     const tracking=stationTraffic.get(lane.id)?.passage??(lane===activeLane()?passage:null);
     updateFareOccupancy(state,now,!!tracking?.side);
     status.textContent=laneNumber(lane)+"号機　"+stationSideLabel(side)+"からの正券　計"+state.credits.length+"件";
-    logEvent("通過テスト",status.textContent,{kind,side});
+    logEvent("通過テスト",status.textContent,{side});
+    if(lane===activeLane()){applyStandby();updateCreditDisplay();}
     schedule();
   });
   const editStationProfile=()=>{

@@ -1,18 +1,48 @@
+// Keep a full car's next passengers at the other floor, outside the scene,
+// until the current car has left that floor.
+function stationLiftArrivalFits(id,now,count=1){
+  const trips=stationPortalTrips.get(id);
+  const boarding=trips?.find(t=>t.arriving && now<t.moveAt);
+  return !boarding || (boarding===trips.at(-1) && boarding.riders+count<=4 && now<=boarding.moveAt-700);
+}
+
 function stationLiftReservation(portal,arriving,now){
   let trips=stationPortalTrips.get(portal.id);
   if(!trips){trips=[];stationPortalTrips.set(portal.id,trips);}
   while(trips.length && now>trips[0].endsAt)trips.shift();
   const previous=trips.at(-1);
   if(previous?.arriving===arriving && previous.riders<4 && now<=previous.moveAt-700){
+    // A late boarder still needs a full walk through the doorway.
+    const start=Math.max(previous.boardAt+previous.hold+previous.riders*720,now);
+    previous.moveAt=Math.max(previous.moveAt,start+2300);
+    previous.exitAt=previous.moveAt+3700;
+    previous.endsAt=previous.exitAt+1800+previous.riders*720;
     previous.riders++;
     return previous;
   }
   const reposition=previous && previous.arriving===arriving?3300:0;
   const boardAt=Math.max(now+1100,(previous?.endsAt??now)+reposition);
   const moveAt=boardAt+2400,exitAt=moveAt+3700;
-  const trip={arriving,boardAt,moveAt,exitAt,endsAt:exitAt+1800,riders:1};
+  const trip={arriving,boardAt,moveAt,exitAt,endsAt:exitAt+1800,riders:1,hold:0};
   trips.push(trip);
   return trip;
+}
+
+// Back pressure at the landing holds the doors and shifts subsequent rides.
+// A shared car's clock must only be delayed once per simulation step.
+function holdStationLift(trip,now,elapsed){
+  const {lift,portal}=trip;
+  if(lift.heldAt===now)return;
+  lift.heldAt=now;
+  const delay=elapsed*1000;
+  lift.hold+=delay;
+  if(!lift.arriving){lift.moveAt+=delay;lift.exitAt+=delay;}
+  lift.endsAt+=delay;
+  const trips=stationPortalTrips.get(portal.id);
+  for(let i=trips.indexOf(lift)+1;i<trips.length;i++){
+    const next=trips[i];
+    next.boardAt+=delay;next.moveAt+=delay;next.exitAt+=delay;next.endsAt+=delay;
+  }
 }
 
 function placeStationPortalTraveler(item,now,elapsed){
@@ -23,20 +53,26 @@ function placeStationPortalTraveler(item,now,elapsed){
   const rise=stationElevationKind(kind)?(fixture.level==="below"?-1:1)*stationPortalRise:0;
   let along,y,done,moving=true,across=lateral;
   if(lift){
-    const {boardAt,moveAt,exitAt,endsAt}=lift;
-    const {seat}=trip;
-    const cabin=-.76-(seat>>1)*.51;
-    const offset=seat*.16;
-    const queue=clamp((now-boardAt-offset*1000)/(moveAt-boardAt-630),0,1);
+    const {boardAt,moveAt,exitAt,hold}=lift;
+    const seat=trip.seat;
+    // Board rear positions first, vacate the front row first when arriving.
+    const cabin=(seat<2)===arriving?-.57:-1.22;
+    const side=seat%2===0?-.32:.32;
+    const remote=-depth-.35-(seat>>1)*.68;
+    const boardStart=Math.max(trip.at-trip.holdAtStart,boardAt+seat*720);
+    const queue=clamp((now-boardStart-(arriving?0:hold))/1850,0,1);
     const ride=smoothWalletStep(clamp((now-moveAt)/(exitAt-moveAt),0,1));
-    const leave=clamp((now-exitAt-250-offset*1000)/(endsAt-exitAt-780),0,1);
-    along=arriving?(-depth+(cabin+depth)*queue+(near-cabin)*leave):
-      (near+(cabin-near)*queue+(-depth-cabin)*leave);
+    const leave=clamp((now-exitAt-330-seat*720-(arriving?hold:0))/1080,0,1);
+    along=arriving?remote+(cabin-remote)*queue+(near-cabin)*leave:
+      trip.fromAlong+(cabin-trip.fromAlong)*queue+(remote-cabin)*leave;
     y=rise*(arriving?1-ride:ride);
-    const aboard=queue*(1-leave);
-    across=lateral+((seat%2===0?-.27:.27)-lateral)*aboard;
+    // Funnel through the door before spreading out in the wider cabin.
+    const threshold=arriving?-.14:.14;
+    const outside=arriving?lateral:trip.fromAcross;
+    across=along>0?threshold+(outside-threshold)*clamp(along/(arriving?near:trip.fromAlong),0,1):
+      threshold+(side-threshold)*clamp(along/cabin,0,1);
     moving=queue>0 && queue<1 || leave>0 && leave<1;
-    done=now>=endsAt;
+    done=leave===1;
   }else{
     const escalator=trip.escalator,stairs=trip.stairs;
     const duration=kind==="stairs"?Math.hypot(depth,rise)/clamp(p.speed/stationMeters*.72,.55,1.15):depth/1.15;
@@ -80,6 +116,24 @@ function placeStationPortalTraveler(item,now,elapsed){
     done=progress===1;
   }
   const [x,height,z]=stationFixturePoint(fixture,[along*stationMeters,y*stationMeters,across*stationMeters]);
+  if(lift){
+    const landing=y===0 && along>-.30;
+    if(elapsed && moving && (landing || p.liftPosition==="landing")){
+      const people=stationPeopleInBounds(p,p.x,p.z,x,z,.65*stationMeters);
+      if(stationFirstBodyContact(p,p.x,p.z,x,z,people)){
+        holdStationLift(trip,now,elapsed);
+        advancePassengerGait(p,0,elapsed);
+        return;
+      }
+    }
+    const previous=p.liftPosition;
+    p.liftPosition=landing?"landing":"car";
+    if(stationPeopleGrid){
+      if(previous && previous!==p.liftPosition)refreshStationPeople();
+      if(landing)indexStationMovement(p,x,z);
+    }
+    if(done)delete p.liftPosition;
+  }
   const distance=moving?Math.hypot(x-p.x,z-p.z):0;
   Object.assign(p,{x,z,sceneLift:height,facing:(fixture.yaw+(arriving?-90:90))*Math.PI/180});
   p.baggageFacing=p.facing;
@@ -104,7 +158,19 @@ function placeStationPortalTraveler(item,now,elapsed){
 
 function startStationPortalTrip(item,portal,arriving,now){
   const lift=portal.kind==="elevator"?stationLiftReservation(portal,arriving,now):null;
+  // A returning officer may hold the outbound portal, and families may
+  // have a side offset. Everyone alights through the same clear doorway.
+  if(lift && arriving)portal=stationPortalPoints(item.p,portal.fixture.side,true)
+    .find(point=>point.id===portal.id)??portal;
   item.portalTrip={portal,arriving,lift,at:now,seat:(lift?.riders??1)-1};
+  if(lift)item.portalTrip.holdAtStart=lift.hold;
+  if(lift && !arriving){
+    // Do not snap a passenger from their real waiting position to a shared point.
+    const [c,s]=stationFixturePose(portal.fixture);
+    const dx=item.p.x-portal.fixture.x,dz=item.p.z-portal.fixture.z;
+    item.portalTrip.fromAlong=(c*dx-s*dz)/stationMeters;
+    item.portalTrip.fromAcross=(s*dx+c*dz)/stationMeters;
+  }
   if(portal.kind==="escalator"){
     const ride=stationEscalatorRide(item.p,portal.fixture,arriving);
     if(item.p.stationRole && !item.returning)ride.walks=true;
@@ -167,6 +233,7 @@ function routeStationArrivals(now,elapsed){
       const entry=portals.filter(portal=>{
         const {id,x,z,kind}=portal;
         if(kind==="stairs" && !stationStairClear(portal,true))return false;
+        if(kind==="elevator" && !stationLiftArrivalFits(id,now,p.purpose==="family" || p.seated?2:1))return false;
         return !stationDestinations.some(({p:other,done,portalTrip})=>!done && (portalTrip?
           portalTrip.arriving && portalTrip.portal.id===id &&
             (kind!=="stairs" || Math.abs(portalTrip.portal.lateral-portal.lateral)<.46) &&

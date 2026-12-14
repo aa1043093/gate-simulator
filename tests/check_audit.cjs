@@ -68,9 +68,22 @@ module.exports=({context,assert,advance})=>{
       assert.equal(activeLane().unpaidAlarm,null);assert.equal(passenger.noTicket,false);
       assert.equal(fare.credits.length,1);assert.equal(fare.surplus,true);
 
+      // A fare class belongs to the read, never to the sensor decision.
+      for(const kind of [null,"child","adult"]){
+        fixture(side);fare.side=side;
+        const right=kind?addFareCredit(fare,kind,"ICカード"):addFareRight(fare);
+        markFareSurplus(fare);
+        measured(side,false);exit(opposite);
+        assert.equal(fare.credits[0],right);
+        assert.equal(fare.ticketInfo.length,kind?1:0);
+        measured(side,true);exit(opposite);
+        assert.equal(fare.credits.length,0);
+        assert.equal(fare.ticketInfo.length,0);
+      }
+
       // Opposite entry is silent on EG40 and chime-only on Shinkansen gates.
       for(const surplus of [false,true]){
-        fixture(opposite);fare.credits.push({kind:"adult"});fare.side=side;fare.surplus=surplus;
+        fixture(opposite);addFareCredit(fare,"adult","ICカード");fare.side=side;fare.surplus=surplus;
         const remaining=fare.credits[0];
         applyStandby();updateCreditDisplay();
         const lamps=()=>["tx","rx"].flatMap(end=>["low","center","high"].map(zone=>operationIndicator(end,"window-led-"+zone,now())));

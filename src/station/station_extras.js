@@ -15,14 +15,11 @@ function* stationPartyRoutes(side){
     const [c,s]=stationFixturePose(door);
     if(Math.abs(c)<.60 || door.length<.66)continue;
     const sign=direction*Math.sign(c);
-    const swing=stationFenceSwingSign(door,sign);
     const gate=stationFenceDoorState(id);
     // A following party may take over from the previous closing operator.
     const closing=gate.motion && gate.motion.actor===stationPartyClearances.get(id)?.operator;
     if(gate.remote || gate.motion && !closing)continue;
-    const current=closing?0:gate.angle;
-    // stationPartyChannels tests the physical clearance at the actual swing.
-    const openAngle=current||stationFenceSwingLimit(id,door,swing);
+    const openAngle=stationFenceOpenAngle(id,door,sign);
     if(!openAngle)continue;
     const point=(x,z)=>{
       const [px,,pz]=stationFixturePoint(door,[sign*x,0,z]);
@@ -354,7 +351,7 @@ function stationPartyChannels(group,openAngle){
 function stationPartyEntry(group,now){
   if(group.id){
     const gate=stationFenceDoorState(group.id);
-    if(gate.remote || gate.motion || Math.abs(gate.angle-group.openAngle)>.01){
+    if(gate.remote || gate.motion || gate.angle!==group.openAngle){
       group.open=false;
       group.waitingAt=now;
       return;
@@ -413,7 +410,8 @@ function nextStationPartyArrival(group){
     const stairs=portals.filter(portal=>portal.kind==="stairs");
     const usable=stairs.length?stairs:portals;
     usable.sort((a,b)=>Math.hypot(a.x-spot.x,a.z-spot.z)-Math.hypot(b.x-spot.x,b.z-spot.z));
-    const portal=usable.find(point=>!(point.kind==="stairs" &&
+    const portal=usable.find(point=>(point.kind!=="elevator" || stationLiftArrivalFits(point.id,stationTime)) &&
+      !(point.kind==="stairs" &&
       stationStairAhead(null,point,true)?.portalTrip.stairs.distance<.54) && !stationDestinations.some(item=>!item.done && (
       item.portalTrip?item.portalTrip.arriving && item.portalTrip.portal.id===point.id &&
         stationTime-item.portalTrip.at<850:
@@ -486,7 +484,7 @@ function stepStationParty(now){
   if(!group.open){
     if(group.id){
       const gate=stationFenceDoorState(group.id);
-      if(Math.abs(gate.angle-group.openAngle)<.01 && !gate.motion && !gate.remote){
+      if(gate.angle===group.openAngle && !gate.motion && !gate.remote){
         group.open=true;
         group.openedAt=now;
         if(!group.operator){

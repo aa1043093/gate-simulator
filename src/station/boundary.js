@@ -58,7 +58,7 @@ function stationFenceHandle(id,fixture,angle){
 
 function stationFenceSwingLimit(id,fixture,sign){
   const length=fixture.length*stationMeters;
-  const margin=.027*stationMeters;
+  const rail=.021*stationMeters;
   const obstructions=[];
   for(const [otherId,other] of Object.entries(stationFixtures)){
     const kind=stationFixtureKind(otherId);
@@ -67,18 +67,33 @@ function stationFenceSwingLimit(id,fixture,sign){
     const span=other.length*stationMeters;
     const pose=kind==="fenceDoor"?stationFenceDoorPose(otherId,other):stationFixturePose(other);
     const low=kind==="fenceDoor"?0:-span/2;
-    obstructions.push(stationObstacle(margin,pose,[-margin,margin,low,low+span]));
+    // Rails stop at the posts. Inflating the post at a shared hinge as if
+    // it were a projecting rail can stop a perpendicular swing just short.
+    const inset=(kind==="fenceDoor"?.033:.023)*stationMeters;
+    obstructions.push(stationObstacle(rail,pose,[-rail,rail,low+inset,low+span-inset]));
   }
   const full=stationDoorRadians(fixture);
   if(!obstructions.length)return sign*full;
-  let clear=0;
-  for(let step=1;step<=32;step++){
-    const angle=sign*full*step/32,[c,s,x,z]=stationFenceDoorPose(id,fixture,angle);
-    const from=.035*stationMeters,to=length-.039*stationMeters;
-    if(!stationClearSegment(x+s*from,z+c*from,x+s*to,z+c*to,obstructions))break;
-    clear=angle;
+  const clear=angle=>{
+    const [c,s,x,z]=stationFenceDoorPose(id,fixture,sign*angle);
+    const from=.033*stationMeters,to=length-from;
+    return stationClearSegment(x+s*from,z+c*from,x+s*to,z+c*to,obstructions);
+  };
+  // Sample by distance at the tip, then refine contact instead of snapping
+  // the maximum angle to one of a fixed number of animation frames.
+  const steps=Math.ceil(full*length/(2*rail));
+  for(let step=1;step<=steps;step++){
+    let high=full*step/steps;
+    if(clear(high))continue;
+    let low=full*(step-1)/steps;
+    for(let i=0;i<12;i++){
+      const mid=(low+high)/2;
+      if(clear(mid))low=mid;
+      else high=mid;
+    }
+    return sign*low;
   }
-  return clear;
+  return sign*full;
 }
 
 function releaseStationFenceMotion(gate){
@@ -116,6 +131,11 @@ function stationFenceSwingSign(fixture,from){
   const [c,s]=stationFixturePose(fixture);
   return Math.sign(Math.abs(c)>.0001?c:s)*(direction==="backward"?-1:1);
 }
+function stationFenceOpenAngle(id,fixture,from){
+  // When resuming a partially open two-way door, continue on its current side.
+  const sign=Math.sign(stationFenceDoorState(id).angle)||stationFenceSwingSign(fixture,from);
+  return stationFenceSwingLimit(id,fixture,sign);
+}
 function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,standFrom=null){
   const fixture=stationFixtures[id];
   if(!actor || !fixture || stationFixtureKind(id)!=="fenceDoor" || actor.fenceMotion)return false;
@@ -125,11 +145,10 @@ function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,st
   const [hx,,hz]=stationFenceHandle(id,fixture,gate.angle);
   const [c,s]=stationFenceDoorPose(id,fixture,gate.angle);
   const from=standFrom??(Math.sign(c*(position.x-hx)-s*(position.z-hz))||1);
-  const sign=stationFenceSwingSign(fixture,from);
-  const target=opening?stationFenceSwingLimit(id,fixture,sign):0;
-  if(Math.abs(target-gate.angle)<.015)return false;
+  const target=opening?stationFenceOpenAngle(id,fixture,from):0;
+  if(target===gate.angle)return false;
   gate.target=target;
-  gate.motion={id,actor,fixture,authorized,from,opening,started:null,reached:null,moved:null};
+  gate.motion={id,actor,fixture,authorized,from,opening,reached:null,moved:false};
   actor.fenceMotion=gate.motion;
   schedule();
   return true;
@@ -142,7 +161,7 @@ function toggleStationFenceDoor(id,actor=null){
   if(actor && gate.motion?.actor===actor && cancelManualFenceMotion(actor))return true;
   if(!actor){
     if(gate.motion || stationFixtureKind(id)!=="fenceDoor")return false;
-    const target=gate.target?0:stationFenceSwingLimit(id,fixture,stationFenceSwingSign(fixture,1));
+    const target=gate.target?0:stationFenceOpenAngle(id,fixture,1);
     if(!target && !gate.target)return false;
     Object.assign(gate,{target,remote:true,authorized:true,openedBy:null});
     schedule();
@@ -159,29 +178,27 @@ function stationFencePathObstacles(p){
   return [...obstacles,...stationDoorEntries().map(([id,door])=>stationFenceLeafObstacle(id,door,radius))];
 }
 
-function stationFenceOperatorStep(actor,x,z,elapsed){
+function stationFenceOperatorStep(actor,x,z,elapsed,obstacles){
   const lane=actor.station?.lane??(actor===passenger?activeLane():null);
-  if(!lane){walkStationHallDirect(actor,x,z,elapsed,true,stationFencePathObstacles(actor));return;}
+  if(!lane){walkStationHallDirect(actor,x,z,elapsed,true,obstacles);return;}
   const yaw=(lane.setFrame?.yaw??0)*Math.PI/180;
   Object.assign(actor,gateLocalPoint(lane,actor.x,actor.z));
   actor.facing+=yaw;
   actor.steeringTurn=null;
-  walkStationHallDirect(actor,x,z,elapsed,true,stationFencePathObstacles(actor));
+  walkStationHallDirect(actor,x,z,elapsed,true,obstacles);
   Object.assign(actor,gateRelativePoint(lane,actor.x,actor.z));
   actor.facing-=yaw;
   actor.steeringTurn=null;
 }
 
 function stationFenceSweepClear(id,fixture,next,actor={}){
-  const scale=stationMeters;
-  const across=stationFenceDoorPose(id,fixture,next);
-  const [,,hingeX,hingeZ]=across,length=fixture.length*scale;
-  const people=stationPeopleInBounds(actor,hingeX,hingeZ,hingeX,hingeZ,length+.22*scale);
+  const {x,z,c,s,right,low,high}=stationFenceLeafObstacle(id,fixture,0,next);
+  const people=stationPeopleInBounds(actor,x,z,x,z,high+.42*stationMeters);
   return people.every(entry=>{
     const person=entry.person??entry;
-    if(person===actor || Math.hypot(entry.x-hingeX,entry.z-hingeZ)>length+.18*scale)return true;
-    const leaf=stationObstacle(stationWalkingRadius(person),across,[-.017*scale,.017*scale,.04*scale,length-.03*scale]);
-    return stationClearSegment(entry.x,entry.z,entry.x,entry.z,[leaf]);
+    if(person===actor)return true;
+    const dx=entry.x-x,dz=entry.z-z,along=s*dx+c*dz,radius=stationWalkingRadius(person);
+    return along<=low-radius || along>=high+radius || Math.abs(c*dx-s*dz)>=right+radius;
   });
 }
 
@@ -191,37 +208,51 @@ function stepStationFenceMotion(id,gate,now,elapsed){
     releaseStationFenceMotion(gate);
     return;
   }
-  if(actor.stationRole && stationStaffPausedAt!=null){motion.started=null;return;}
-  motion.started??=now;
-  if(now-motion.started>18000 || motion.settledAt!=null && now-motion.settledAt>=135){
+  if(actor.stationRole && stationStaffPausedAt!=null){motion.progress=null;return;}
+  if(motion.settledAt!=null && now-motion.settledAt>=135){
     releaseStationFenceMotion(gate);
     return;
   }
-  const angle=gate.angle,delta=clamp(gate.target-angle,-elapsed*1.72,elapsed*1.72);
+  const angle=gate.angle,step=Math.min(elapsed*1.72,.070/fixture.length);
+  const delta=clamp(gate.target-angle,-step,step);
   const handle=stationFenceHandle(id,fixture,angle);
-  const [c,s]=stationFenceDoorPose(id,fixture,angle);
   const point=stationPassengerScenePoint(actor),distance=Math.hypot(point.x-handle[0],point.z-handle[2]);
   const scale=stationMeters;
-  if(actor.manual){
-    const remaining=Math.abs(gate.target-angle)*fixture.length*scale+Math.max(0,distance-.48*scale);
-    if(motion.progress==null || remaining<motion.progress.remaining-.025*scale){
-      motion.progress={remaining,at:now};
-    }else if(now-motion.progress.at>1150){
-      releaseStationFenceMotion(gate);
-      return;
-    }
+  const remaining=Math.abs(gate.target-angle)*fixture.length*scale+Math.max(0,distance-.48*scale);
+  if(motion.progress==null || remaining<motion.progress.remaining-.025*scale){
+    motion.progress={remaining,at:now};
+  }else if(now-motion.progress.at>(actor.manual && !motion.moved?1150:18000)){
+    releaseStationFenceMotion(gate);
+    return;
   }
-  const offset=motion.reached==null?.34:.32,along=.30;
-  const target={x:handle[0]+(from*c*offset-s*along)*scale,z:handle[2]-(from*s*offset+c*along)*scale};
+  // Follow the next handle position on both pushes and pulls. Distance to the
+  // current handle alone would allow the leaf to rotate through its operator.
+  const next=motion.reached!=null && now-motion.reached>=285?angle+delta:angle;
+  const [c,s]=stationFenceDoorPose(id,fixture,next);
+  const gripping=stationFenceHandle(id,fixture,next);
+  const obstacles=stationFencePathObstacles(actor);
+  const radius=stationWalkingRadius(actor);
+  const offset=from*Math.max(.34*scale,radius+.08*scale);
+  let target;
+  for(const along of [.30,.38,.16,0]){
+    const x=gripping[0]+c*offset-s*along*scale,z=gripping[2]-s*offset-c*along*scale;
+    if(stationClearSegment(x,z,x,z,obstacles)){target={x,z};break;}
+  }
   const lane=actor.station?.lane??(actor===passenger?activeLane():null);
   const local=lane?gateRelativePoint(lane,handle[0],handle[2]):{x:handle[0],z:handle[2]};
-  if(distance>.48*scale || !actor.manual && motion.reached==null && Math.hypot(target.x-point.x,target.z-point.z)>.12*scale){
-    stationFenceOperatorStep(actor,target.x,target.z,elapsed);
+  if(target && (distance>.60*scale || Math.hypot(target.x-point.x,target.z-point.z)>(motion.reached==null?.12:.025)*scale)){
+    const facing=actor.facing;
+    stationFenceOperatorStep(actor,target.x,target.z,elapsed,obstacles);
     if(motion.reached==null){schedule();return;}
+    // Once gripping the handle, step backwards when pulling it toward us.
+    actor.facing=facing;
+  }else if(motion.reached==null && distance>.60*scale){
+    schedule();
+    return;
   }else{
-    stationStaffFace(actor,local.x,local.z,elapsed);
     advancePassengerGait(actor,0,elapsed);
   }
+  stationStaffFace(actor,local.x,local.z,elapsed);
   motion.reached??=now;
   const hand=lane?[local.x,handle[1],local.z]:handle;
   const reach=smoothWalletStep(clamp((now-motion.reached)/330,0,1));
@@ -229,9 +260,11 @@ function stepStationFenceMotion(id,gate,now,elapsed){
   actor.stationGesture.grip=true;
   actor.stationGesture.gripClosed=.72;
   if(motion.settledAt!=null){schedule();return;}
-  if(distance<=.60*scale && now-motion.reached>=285){
-    const next=angle+delta;
-    if(stationFenceSweepClear(id,fixture,next,actor)){
+  if(next!==angle){
+    const at=stationPassengerScenePoint(actor);
+    const clearance=from*(c*(at.x-gripping[0])-s*(at.z-gripping[2]));
+    if(clearance>=radius+.021*scale && Math.hypot(at.x-gripping[0],at.z-gripping[2])<=.60*scale &&
+      stationFenceSweepClear(id,fixture,next,actor)){
       if(!motion.moved && delta){
         motion.moved=true;
         if(motion.opening){
@@ -243,7 +276,6 @@ function stepStationFenceMotion(id,gate,now,elapsed){
         if(!motion.authorized && motion.opening)reportStationFenceIncident(actor,id,"fence-opening",now);
       }
       gate.angle=next;
-      const gripping=stationFenceHandle(id,fixture,next);
       if(lane){
         const point=gateRelativePoint(lane,gripping[0],gripping[2]);
         actor.stationGesture.point=[point.x,gripping[1],point.z];

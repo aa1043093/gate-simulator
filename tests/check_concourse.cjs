@@ -103,6 +103,7 @@ module.exports=({context,assert})=>{
     const item={level:"below",yaw:0,x:0,z:0};
     drawStationEscalatorSteps(item,500);
     assert.equal(stationFacilityMeshes.get("escalator-tread:below").length,3);
+    for(const level of ["above","below"])assert(stationPortalMesh("escalator",level).every(part=>part.color[3]===1));
     const crowd=Array.from({length:24},(_,i)=>makeStationActor("tx",{figure:i%2?"woman":"man",baggage:"",phone:false}));
     const frames=24;
     let updates=0;
@@ -191,6 +192,63 @@ module.exports=({context,assert})=>{
       assert(!stationStairClear(portal,false));
       stationDestinations.pop();
       assert(stationStairClear(portal,false));
+    }
+    for(const level of ["above","below"]){
+      const m=stationMeters,dir=level==="above"?1:-1,side=dir>0?"rx":"tx";
+      const fixture={x:-3*dir,z:stationCenter(),yaw:dir>0?0:180,side,level};
+      stationFixtures.elevator=fixture;
+      stationNavigationCache.clear();
+      const before=stationTime;
+      stationTime=0;
+      const make=(side,i)=>makeStationActor(side,{figure:"man",baggage:"",wheelchair:i===0,phone:false});
+      const entry=stationPortalPoints(make(side),side,true)[0];
+      const exit=stationPortalPoints(make(side),side,false)[0];
+      const incoming=Array.from({length:4},(_,i)=>startStationPortalTrip(
+        {p:make(side,i),returning:i===3},i===3?exit:entry,true,0));
+      assert.equal(incoming[3].portalTrip.portal.lateral,entry.lateral,"復路も乗車列の反対側に降りる");
+      const car=incoming[0].portalTrip.lift;
+      assert(!stationLiftArrivalFits("elevator",0));
+      const waiting=Array.from({length:5},(_,i)=>{
+        const p=make(oppositeSide(side),i);
+        Object.assign(p,{x:exit.x+.65*i*m*dir,z:exit.z,passed:true});
+        return {p,state:"depart",x:stationApronX(-dir,stationDepth-.08),z:p.z};
+      });
+      const obstruction={p:Object.assign(make(side),{x:entry.x,z:entry.z})};
+      stationDestinations.push(...incoming,...waiting,obstruction);
+      for(let i=0;i<1100 && waiting.some(item=>!item.done);i++){
+        stationTime+=50;
+        if(stationTime>car.exitAt+2500)obstruction.done=true;
+        refreshStationPeople();
+        for(const item of stationDestinations){
+          if(item.done || item===obstruction)continue;
+          if(item.portalTrip)placeStationPortalTraveler(item,stationTime,.05);
+          else if(waiting.includes(item))walkStationToExit(item,item.x,item.z,.05);
+          else{
+            const p=item.p;
+            walkStationHall(p,fixture.x+2*dir,p.z,.05);
+            if((p.x-fixture.x)*dir>1.35)item.done=true;
+          }
+        }
+        if(stationTime===3000){
+          const head=waiting[0].p,other=waiting[1].p;
+          assert.equal(head.liftPosition,"landing");
+          assert(stationWalkingPeople(other,true).includes(head));
+          assert(stationPeopleInBounds(other,head.x,head.z,head.x,head.z,.1).some(e=>e.person===head));
+          assert(stationWalkingBlocked(other,other.x,other.z,head.x,head.z,[head]));
+          for(const a of waiting)for(const b of waiting)if(a!==b)
+            assert(Math.hypot(a.p.x-b.p.x,a.p.z-b.p.z)>.40*m,"乗車待ちの身体が重ならない");
+        }
+        if(stationTime===car.exitAt+2500){
+          assert(car.hold>0 && incoming.every(item=>item.portalTrip),"降り口が塞がっている間は車内で待つ");
+        }
+        stationPeopleGrid=null;
+      }
+      assert(incoming.every(item=>item.done) && waiting.every(item=>item.done),"降車後に定員を超える乗車列も次の便で解消");
+      stationDestinations.splice(stationDestinations.indexOf(incoming[0]),incoming.length+waiting.length+1);
+      stationPortalTrips.clear();
+      delete stationFixtures.elevator;
+      stationNavigationCache.clear();
+      stationTime=before;
     }
     // Opposing streams in an open hall, with no gate or queue to wait for.
     {

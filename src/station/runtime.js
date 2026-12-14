@@ -422,13 +422,18 @@ function stationCounterHome(counter,index){
   return homes[index];
 }
 
+function stationSharingSpace(p,other){
+  if(!p || p.liftPosition || other.liftPosition || (p.hallExit?.kind==="elevator" && p.hallExit.id===other.hallExit?.id))return false;
+  return p.familyParent===other || other.familyParent===p || p.assists===other || other.assists===p;
+}
+
 function stationWalkingPeople(p,concourse=false){
-  const people=[...stationStaff.values()].filter(person=>!person.portalJourney?.edgeReturnAt);
+  const people=[...stationStaff.values()].filter(person=>!person.portalJourney?.edgeReturnAt && person.liftPosition!=="car");
   if(concourse || p.stationRole){
     if(stationPlayer && p!==stationPlayer)people.push({...stationPassengerScenePoint(stationPlayer),person:stationPlayer});
     for(const {done,portalTrip,p:traveler} of stationDestinations){
-      if(!done && !portalTrip && traveler!==p && p.familyParent!==traveler && traveler.familyParent!==p &&
-        p.assists!==traveler && traveler.assists!==p)people.push(traveler);
+      if(!done && traveler!==p && (!portalTrip || traveler.liftPosition==="landing") &&
+        !stationSharingSpace(p,traveler))people.push(traveler);
     }
     for(const station of stationTraffic.values()){
       for(const other of [...station.actors,...station.queues.tx,...station.queues.rx])
@@ -453,9 +458,9 @@ function refreshStationPeople(){
     entries.set(person,entry);
     indexStationMovement(person,point.x,point.z);
   }
-  for(const person of stationStaff.values())if(!person.portalJourney?.edgeReturnAt)add(person,"staff",person);
+  for(const person of stationStaff.values())if(!person.portalJourney?.edgeReturnAt && person.liftPosition!=="car")add(person,"staff",person);
   if(stationPlayer)add(stationPlayer,"player",stationPassengerScenePoint(stationPlayer));
-  for(const item of stationDestinations)if(!item.done && !item.portalTrip)add(item.p,"hall",item.p,null,item);
+  for(const item of stationDestinations)if(!item.done && (!item.portalTrip || item.p.liftPosition==="landing"))add(item.p,"hall",item.p,null,item);
   for(const station of stationTraffic.values())for(const group of [station.actors,station.queues.tx,station.queues.rx])
     for(const person of group)add(person,"lane",gateLocalPoint(station.lane,person.x,person.z),station);
 }
@@ -492,7 +497,7 @@ function stationPeopleInBounds(p,x,z,tx,tz,margin,concourse=true,lane=null){
         const {person,kind,item}=entry;
         if(person===p || item?.done || entry.x<left || entry.x>right || entry.z<top || entry.z>bottom)continue;
         if(kind!=="staff" && !concourse && !p?.stationRole)continue;
-        if(p && kind==="hall" && (p.familyParent===person || person.familyParent===p || p.assists===person || person.assists===p))continue;
+        if(p && kind==="hall" && stationSharingSpace(p,person))continue;
         if(kind==="lane" && p && !p.stationRole && !p.manual && Math.abs(person.x)<=.59 &&
           !(entry.station===lane && lane.actors.includes(person)))continue;
         result.push(entry);
@@ -565,7 +570,7 @@ function noteStationBodyImpact(p,nx,nz,now,strength){
 }
 
 function pushStationBody(p,other,x,z,dx,dz,people,elapsed,now){
-  if(other.stationHeldBy || p.stationHeldBy || other.staffTask || other===stationRespawn?.staff)return 0;
+  if(other.liftPosition || other.stationHeldBy || p.stationHeldBy || other.staffTask || other===stationRespawn?.staff)return 0;
   const length=Math.hypot(dx,dz);
   if(length<1e-6)return 0;
   const clearance=.043;

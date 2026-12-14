@@ -263,7 +263,7 @@ function requestUnpaidAlarm(event,now,kind="no-ticket",departingCredit=null){
     if(model.extras.station_shinkansen && lane.mode!=="both" && kind==="no-ticket" &&
       !fare.credits.length && shinkansenDisplayedCredit(lane) && fare.side===event.side){
       lane.unpaidAlarm.extinguishedResult=true;
-      fare.lastPassedCredit=fare.paperDisplayCredit=fare.closeAt=null;
+      fare.lastPassedCredit=fare.closeAt=null;
     }
   }
   if(stationLaneContext && newViolation && (kind==="no-ticket" || kind==="direction")){
@@ -621,12 +621,12 @@ function advanceSystemAnnouncement(lane,now){
 function serviceDetectionAudio(lane){
   const state=lane.fare;
   if(state?.errorKind!=="magnetic-detection" || lane.reset)return;
-  schedule();
-  if(!byId("beep-enabled").checked || !chimeContext || lane.unpaidAlarm?.breached)return;
+  schedule(); // Keep the 500 ms lamp phases running even when the alarm is silent.
+  if(state.credits.length || !byId("beep-enabled").checked || !chimeContext || lane.unpaidAlarm?.breached)return;
   const audio=gateAudio(lane),ticket=state.magneticErrorTicket;
   if(ticket?.phase!=="ready" || audio.detection===ticket)return;
   const current=()=>lane.fare===state && state.errorKind==="magnetic-detection" &&
-    state.magneticErrorTicket===ticket && ticket.phase==="ready" && !lane.reset;
+    state.magneticErrorTicket===ticket && !state.credits.length && ticket.phase==="ready" && !lane.reset;
   // Keep any announcement already in progress, including its English tail.
   const bilingual=lane.unpaidAlarm?.announcement?.kind==="unpaid-announcement-en" ||
     audio.system?.kind==="unpaid-announcement" && recordings["unpaid-announcement-en"];

@@ -21,7 +21,7 @@ function finishSensorTraveler(event,now){
   if(stationLaneContext && event.completed && !crossedViolation && traveler.credit && p &&
     (traveler.credit.stationOwner===p.number || traveler.credit.magneticOwner===p.magneticOwner))
     approveStationGateTransit(p,lane,event.side,traveler.credit);
-  const spent=!returningAfterBreach && (event.completed || crossedViolation) && consumeFareCredit(fare,traveler.credit,now);
+  const spent=event.paid && !returningAfterBreach && (event.completed || crossedViolation) && consumeFareCredit(fare,traveler.credit,now);
   if(spent){traveler.credit=null;traveler.session.credit=null;}
   if(event.exitSide===event.side && traveler.credit?.ticketType==="admission" && admissionShutterMode(lane,event.side)){
     traveler.credit.admissionPassageEnded=true;
@@ -181,7 +181,7 @@ function processSensorFrame(blocked,results,now){
          hasMagneticFareError(fare) && fare.side===event.side);
       const assignedBeforeError=hasCredit && traveler.credit===credit;
       const canAssign=hasCredit && (!ordinaryFareError() || priorCreditAvailable || assignedBeforeError);
-      if((event.paid || credit?.kind==="child") && canAssign){
+      if(event.paid && canAssign){
         assignFareCredit(traveler,credit,event.side);
         traveler.violation=null;
       }
@@ -301,9 +301,8 @@ function operatingWindowIndicator(lane,side,part,time){
 }
 function operatingWindowColor(lane,side,part,time,sensorError,unpaidEntering=null){
   const color=windowIndicator(lane.fare,side,part,time,sensorError,unpaidEntering);
-  if(color==="blue" && lane.fare?.errorKind!=="magnetic-detection" && model.extras.station_shinkansen && !lane.fare?.errorWaitsForCredit &&
-    !shinkansenVisibleCredits(lane.fare,lane.mode).some(credit=>!credit.hideResult) &&
-    !lane.fare?.credits.includes(lane.fare.paperDisplayCredit))return "off";
+  if(color==="blue" && model.extras.station_shinkansen && !lane.fare?.errorWaitsForCredit &&
+    !shinkansenDisplayedCredit(lane))return "off";
   return color;
 }
 function windowIndicator(state,side,part,time,sensorError=null,unpaidEntering=null){

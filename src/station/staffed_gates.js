@@ -424,12 +424,11 @@ function stepStationGateClock(now){
     }
     if(door.motion)stepStationFenceMotion(id,door,now,elapsed);
     else if(door.remote){
-      const step=elapsed*1.72,delta=door.target-door.angle;
+      const step=Math.min(elapsed*1.72,.20/stationFixtures[id].length),delta=door.target-door.angle;
       const next=door.angle+clamp(delta,-step,step);
-      if(!stationFenceSweepClear(id,stationFixtures[id],next)){
-        door.target=door.angle;
-        door.remote=false;
-        door.authorized=!!door.angle;
+      if(delta && !stationFenceSweepClear(id,stationFixtures[id],next)){
+        // A pedestrian in the swing path suspends the drive, not the command.
+        schedule();
         continue;
       }
       if(Math.abs(delta)<=step){

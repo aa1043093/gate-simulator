@@ -52,7 +52,10 @@ module.exports=({context,assert})=>{
       let widestGap=0,smallestGap=Infinity,peakWaiting=0,openedWithOperator=false;
       for(let time=40;time<=(members>100?320000:130000) && stationParty;time+=40){
         stepStationSlice(start+time);
-        if(useFence && group.open && group.operator)openedWithOperator=true;
+        if(useFence && group.open && group.operator){
+          assert.equal(stationFenceDoorState(group.id).angle,stationDoorRadians(group.door));
+          openedWithOperator=true;
+        }
         if(time%400)continue;
         const queue=group.queue;
         peakWaiting=Math.max(peakWaiting,queue.length);
@@ -145,6 +148,7 @@ module.exports=({context,assert})=>{
     const scale=stationMeters;
     stationFixtures.fenceDoor=door;
     stationFenceStates.delete("fenceDoor");
+    Object.assign(stationFenceDoorState("fenceDoor"),{angle:.12,target:.12});
     stationFixtures.attendant={...defaultStationFixture("attendant"),side:"tx",yaw:0,patrol:false,
       x:door.x+.76*scale,z:door.z-.12*scale};
     for(const [side,dir] of [["tx",1],["rx",-1]]){
@@ -162,6 +166,7 @@ module.exports=({context,assert})=>{
     const school=stationParty,staff=stationStaff.get("attendant");
     school.intruderAt=null;
     assert.equal(school.door,door);
+    assert.equal(school.openAngle,Math.PI/2,"A partially open leaf is opened fully before admitting a new group");
     assert(staff);
     const arrivals=new Set(),departures=new Set();
     let steppedAside=false,admittedBeforeClear=false;
@@ -182,6 +187,7 @@ module.exports=({context,assert})=>{
     assert.equal(arrivals.size,students+2);
     assert.equal(departures.size,students+2);
     assert(!stationParty && !stationPartyClearances.size);
+    assert.equal(stationFenceDoorState("fenceDoor").angle,0);
     finishStation();
   `);
   console.log("団体が間隔の異なる列を作り、両方向の自動改札と柵の扉から全員通過することを確認");

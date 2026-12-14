@@ -110,7 +110,7 @@ function renderCreditDetails(now){
     const source=Object.hasOwn(cards,credit.cardId)?medium+" "+credit.cardId:
       credit.ticketCount>1?medium+" "+credit.ticketCount+"枚":medium;
     const status=assigned.has(credit)?"割当先 "+assigned.get(credit):state.surplus?"余り・未割当":"通過待ち";
-    return [direction,kind,source,status].join("・");
+    return credit.kind?[direction,kind,source,status].join("・"):[direction,"券情報なし",status].join("・");
   });
   const key=JSON.stringify(rows);
   if(key===lastCreditRows)return;

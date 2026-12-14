@@ -47,6 +47,38 @@ module.exports=({context,elements,assert,advance})=>{
     render(performance.now());
   `);
   run(`
+    const scale=stationMeters,id="fenceDoor-93",fixed="fence-93";
+    const door=stationFixtures[id]={x:0,z:layoutBounds()[0]-4*scale,length:1.2,yaw:0,swingDegrees:90};
+    const gate=stationFenceDoorState(id),priorTime=stationGateTime;
+    stationFixtures[fixed]={x:.03*scale,z:door.z-1.1*scale,length:1,yaw:0};
+    stationNavigationCache.clear();
+    assert.equal(stationFenceSwingLimit(id,door,1),Math.PI/2,"An adjoining rail at the hinge allows a full right angle");
+    const [c,s,x,z]=stationFenceDoorPose(id,door,Math.PI/4);
+    const blocker={p:{x:x+s*.82*scale,z:z+c*.82*scale}};
+    let now=priorTime??0;
+    const tick=()=>stepStationGateClock(now+=25);
+    for(const target of [Math.PI/2,0]){
+      stationDestinations.push(blocker);
+      assert(toggleStationFenceDoor(id));
+      for(let i=0;i<90;i++)tick();
+      assert(gate.angle>0 && gate.angle<Math.PI/2,"The moving leaf stops before a pedestrian");
+      assert(gate.remote && gate.target===target,"A temporary obstruction preserves the remote command");
+      stationDestinations.pop();
+      for(let i=0;i<90 && gate.remote;i++)tick();
+      assert.equal(gate.angle,target);
+      assert(!gate.remote);
+    }
+    stationFixtures[fixed].x=.62*scale;
+    stationFixtures[fixed].z=door.z;
+    const limit=stationFenceSwingLimit(id,door,1);
+    assert(limit>0 && limit<Math.PI/2,"A parallel rail in the arc still limits the swing");
+    delete stationFixtures[id];
+    delete stationFixtures[fixed];
+    stationFenceStates.delete(id);
+    stationGateTime=priorTime;
+    stationNavigationCache.clear();
+  `);
+  run(`
     byId("view-mode").value="fixed";
     const aspect=canvasWidth/canvasHeight;
     const pose=()=>liveCamera(performance.now(),aspect);
@@ -1696,7 +1728,7 @@ module.exports=({context,elements,assert,advance})=>{
     }
     assert(reached,"The person reaches the handle during operation");
     const limit=stationFenceSwingLimit("fenceDoor",door,1);
-    assert(Math.abs(stationFenceDoorState("fenceDoor").angle-limit)<.05,"The leaf respects its available swing");
+    assert.equal(stationFenceDoorState("fenceDoor").angle,limit,"The leaf reaches its available swing");
     releaseStationFenceMotion(stationFenceDoorState("fenceDoor"));
     const gap=(upper.x-door.x)*.40;
     assert(!stationFenceDoorBlocks(door.x-Math.abs(gap),door.z,door.x+Math.abs(gap),door.z));
@@ -1765,7 +1797,19 @@ module.exports=({context,elements,assert,advance})=>{
     for(let i=1;i<=200 && p.fenceMotion;i++)stepStationGateClock(movedAt+i*25);
     assert(!p.fenceMotion,"A successful manual operation returns control");
     const opening=stationFenceDoorState("fenceDoor").angle;
-    assert(Math.abs(opening-requested)<.05,"The manual operator fully opens an unobstructed door ("+opening+" of "+requested+")");
+    assert.equal(opening,requested,"The manual operator fully opens an unobstructed door");
+    assert(toggleStationFenceDoor("fenceDoor",p));
+    const closingAt=stationGateTime;
+    const [mc,ms,mx,mz]=stationFenceDoorPose("fenceDoor",door,opening/2);
+    Object.assign(blocker,{x:mx+ms*length*.66,z:mz+mc*length*.66});
+    stationDestinations.push(obstruction);
+    for(let i=1;i<=140;i++)stepStationGateClock(closingAt+i*25);
+    const partial=stationFenceDoorState("fenceDoor").angle;
+    assert(p.fenceMotion && partial>0 && partial<opening,"The operator waits mid-swing while the path is occupied");
+    stationDestinations.splice(stationDestinations.indexOf(obstruction),1);
+    for(let i=141;i<=370 && p.fenceMotion;i++)stepStationGateClock(closingAt+i*25);
+    assert.equal(stationFenceDoorState("fenceDoor").angle,0,"The same operator brings the door fully shut");
+    assert(!p.fenceMotion);
     Object.assign(stationFenceDoorState("fenceDoor"),{target:Math.PI*.48,angle:Math.PI*.48});
     p.x=to-gateX(laneOfPlayer);
     p.z=door.z-laneOfPlayer.offset;

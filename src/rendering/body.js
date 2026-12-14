@@ -17,19 +17,19 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     ring(lean([0,mix(torsoBase,collar,.34),0]),depth*(overcoat?.96:uniformHem?.90:.82)*bulk,
       shoulder*(overcoat?.91:uniformHem?.89:p.figure?.longHair?.825:.88)*bulk),
     ring(lean([0,mix(torsoBase,collar,.68),-h*.003]),depth*bulk,shoulder*.957*bulk),
-    ring(lean([0,mix(torsoBase,collar,.87),0]),depth*.86*bulk,shoulder*.952*bulk),
+    ring(lean([0,drape?collar-h*.017:mix(torsoBase,collar,.87),0]),depth*.86*bulk,shoulder*(drape?.939:.952)*bulk),
     ring(lean([0,collar,0]),depth*.61,shoulder*.395),
   ];
   const limbs=[
     {start:torso[0].point,end:torso.at(-1).point,rings:torso,axes:upperBody,mesh:"clothing"},
     {mesh:"skin",axes:upperBody,rings:[
       ...(drape?[
-        ring(lean([0,collar-h*.022,head.rz*.065]),head.rz*.52,head.rx*.67),
-        ring(lean([0,collar,head.rz*.115]),head.rz*.50,head.rx*.615),
-        ring(lean([0,collar+h*.015,head.rz*.135]),head.rz*.46,head.rx*.54),
-        ring(lean([0,head.center-head.ry*.78,head.rz*.167]),head.rz*.518,head.rx*.552),
-        ring(lean([0,head.center-head.ry*.59,head.rz*.174]),head.rz*.551,head.rx*.566),
-        ring(lean([0,head.center-head.ry*.405,head.rz*.14]),head.rz*.535,head.rx*.57),
+        // Interpolate up from the collar, keeping the nape tangent to the skull.
+        ring(lean([0,collar-h*.015,head.rz*.07]),head.rz*.50,head.rx*.65),
+        ring(lean([0,collar,head.rz*.085]),head.rz*.459,head.rx*.586),
+        ring(lean([0,mix(collar,head.center,.23),head.rz*.11]),head.rz*.435,head.rx*.55),
+        ring(lean([0,mix(collar,head.center,.45),head.rz*.12]),head.rz*.45,head.rx*.55),
+        ring(lean([0,mix(collar,head.center,.66),head.rz*.106]),head.rz*.49,head.rx*.565),
       ]:[
         ring(lean([0,collar-h*.018,0]),head.rz*.52,head.rx*.57),
         ring(lean([0,collar+h*.009,-head.rz*.07]),head.rz*.42,head.rx*.47),
@@ -120,11 +120,11 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const elbowAxis=unit(upperAxis.map((v,i)=>v+forearmAxis[i]));
     const along=(from,to,t)=>from.map((v,i)=>mix(v,to[i],t));
     const profile=(point,axis,radius)=>({point,axis,radius});
-    // Sink the sleeve cap into the sloping shoulder. Its top stays
+    // Round the sleeve cap over the shoulder joint. Its top stays
     // attached to the clavicle even when the hand reaches forward.
     const upperRings=[
-      profile(lean([side*shoulder*.61,collar-h*.035,0]),upperBody.vector([side*.67,-.742,0]),upperArm*.43),
-      profile(lean([side*shoulder*.86,collar-h*.051,0]),upperBody.vector([side*.45,-.893,0]),upperArm*.91),
+      profile(lean([side*shoulder*.802,collar-h*.021,0]),upperBody.vector([side*.62,-.785,0]),upperArm*.55),
+      profile(lean([side*shoulder*.895,collar-h*.030,0]),upperBody.vector([side*.375,-.927,0]),upperArm*.98),
       profile(along(upperArmStart,elbow,.14),upperAxis,upperArm),
     ];
     const elbowRing=profile(elbow,elbowAxis,forearm*(garment.longSleeves?1.12:.89));
@@ -578,7 +578,7 @@ function appendUniformDetails(meshes,torso,style,distant=false){
     for(const hand of [-1,1]){
       const row=(level,a,b)=>[level,...[a*hand,b*hand].sort((x,y)=>x-y)];
       panel(style==="vest"?"uniformShirt":"uniformLapels",[
-        row(2.14,.025,.025),row(2.76,.19,.30),row(3.28,.40,.68),row(3.60,.41,.50),row(4,.42,.66)
+        row(2.10,0,0),row(2.37,.14,.17),row(2.76,.241,.38),row(3.28,.37,.68),row(3.60,.41,.50),row(4,.42,.66)
       ],.0031);
       const [left,right]=[hand*.36,hand*.71].sort((a,b)=>a-b);
       patch("uniformLapels",1.15,1.39,left,right,.0031);

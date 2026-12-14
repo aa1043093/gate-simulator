@@ -475,6 +475,36 @@ function walkStationToExit(item,x,z,elapsed){
     p.hallExit=exit;
   }
   if(!exit)return false;
+  if(exit.kind==="elevator" && Math.hypot(p.x-exit.x,p.z-exit.z)<3.9*stationMeters){
+    // Wait on the boarding side. The person at the head keeps their place
+    // until they have actually moved through the door, not just booked a ride.
+    exit.joinedAt??=stationTime;
+    exit.joinDistance??=Math.hypot(p.x-exit.x,p.z-exit.z);
+    exit.movedAt=stationTime;
+    const [c,s]=stationFixturePose(exit.fixture);
+    let offset=0;
+    for(const entry of stationPeopleInBounds(p,exit.x,exit.z,exit.x,exit.z,4*stationMeters)){
+      const other=entry.person??entry;
+      const goal=other.hallExit;
+      if(goal?.id!==exit.id || goal.joinedAt==null)continue;
+      const order=goal.joinedAt-exit.joinedAt || goal.joinDistance-exit.joinDistance || other.number-p.number;
+      if(order>=0)continue;
+      const ahead=(entry.x-exit.x)*c-(entry.z-exit.z)*s;
+      if(ahead<-.55*stationMeters)continue;
+      offset+=stationBodyClearance(p,other)+.22*stationMeters;
+    }
+    if(offset){
+      // Bend the tail towards the boarding side if a wall cuts the line short.
+      for(let ahead=offset;ahead>=0;ahead-=.55*stationMeters){
+        const turnX=exit.x+c*ahead,turnZ=exit.z-s*ahead;
+        const tx=turnX+s*(offset-ahead),tz=turnZ+c*(offset-ahead);
+        if(!stationClearSegment(exit.x,exit.z,turnX,turnZ,obstacles) ||
+           !stationClearSegment(turnX,turnZ,tx,tz,obstacles))continue;
+        walkStationHall(p,tx,tz,elapsed);
+        return false;
+      }
+    }
+  }
   if(exit.kind==="stairs"){
     const [c,s]=stationFixturePose(exit.fixture);
     const dx=p.x-exit.fixture.x,dz=p.z-exit.fixture.z;

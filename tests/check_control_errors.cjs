@@ -181,12 +181,12 @@ module.exports=({context,assert,assertRecording,advance})=>{
 
     lane.mode=side==="tx"?"entry":"exit";
     assert.equal(fare.credits.length,1);
-    assert.equal(screen("in"),"insert-fare-and-express");
-    assert.equal(screen("out"),"balance-only","One-way operation retains the previous result during surplus");
-    assert.equal(operatingRoofLamp(side,"top-white",now),false);
-    assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"off");
+    assert.equal(screen("in"),"take-ticket");
+    assert.equal(screen("out"),side==="rx"?"thank-you":null,"A debit advances ticket information in both modes");
+    assert.equal(operatingRoofLamp(side,"top-white",now),true);
+    assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"blue");
     const fresh=addFareCredit(fare,"adult","ICカード");
-    assert.equal(screen("in"),"advance","A fresh read remains visible when old surplus is hidden");
+    assert.equal(screen("in"),"take-ticket","A later IC does not replace the current ticket information");
     assert(shinkansenVisibleCredits(fare,lane.mode).includes(fresh));
     lane.mode="both";
     consumeFareCredit(fare,next,now+1);
@@ -303,6 +303,103 @@ module.exports=({context,assert,assertRecording,advance})=>{
  for(const side of ["tx","rx"]){
    e.fixture(side);
    context.runTrafficTest(`
+     const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
+     lane.ticketOutlets={};
+     const front=()=>stationUseShinkansen?eg7000MonitorContent(lane,side,"in",now)?.art:null;
+     const rear=()=>stationUseShinkansen?eg7000MonitorContent(lane,side,"out",now):eg40MonitorContent(lane,side,now);
+     const standby=front();
+     fare.side=side;
+     const manual=addFareRight(fare);
+     markFareSurplus(fare);
+     assert.deepEqual(Object.keys(manual),["serial"]);
+     assert.equal(front(),standby);
+     assert.equal(rear(),null);
+     assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),stationUseShinkansen?"off":"blue");
+     assert.equal(restingFlapClosed(lane,farPair(side)),false);
+     const first=Object.assign(addFareCredit(fare,"child","ICカード"),{side,balanceText:"1200円"});
+     const second=Object.assign(addFareCredit(fare,"adult","ICカード"),{side,balanceText:"800円"});
+     assert.equal(roofLampCredit(lane),first);
+     assert.equal(announceChildAtHead(fare),true);
+     assert.equal(announceChildAtHead(fare),false);
+     assert.equal(consumeFareCredit(fare,manual,now),true);
+     assert.equal(roofLampCredit(lane),second);
+     assert.equal(displayedFareCredit(fare,now+50),second);
+     const ticket=lane.ticketHandler={side,phase:"reading",media:{type:"pass",kind:"child",count:1,entry:side==="rx"?{}:null}};
+     magneticReadResult(lane,ticket,now+100);
+     advanceMagneticHandlers(ticket.readyAt,[lane]);
+     assert.equal(ticket.phase,"ready");
+     assert.equal(fare.credits.length,3);
+     assert.equal(displayedFareCredit(fare,now+100),ticket.credit);
+     assert(removeReadyMagneticFromOutlet(lane,ticket));
+     for(const credit of [first,second]){
+       assert(consumeFareCredit(fare,credit,ticket.readyAt+10));
+       assert.equal(displayedFareCredit(fare,ticket.readyAt+10),ticket.credit);
+       assert.equal(roofLampCredit(lane),ticket.credit);
+     }
+     assert(consumeFareCredit(fare,ticket.credit,ticket.readyAt+20));
+     assert.equal(fare.ticketInfo.length,0);
+     assert.equal(rear(),null);
+     addFareRight(fare);
+     assert.equal(front(),standby);
+     assert.equal(rear(),null);
+     discardResetCredits(fare);
+   `);
+   e.fixture(side);
+   context.runTrafficTest(`
+     const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
+     lane.ticketOutlets={};lane.returnTicketGate=false;
+     const ticket=lane.ticketHandler={side,phase:"reading",owner:passenger.magneticOwner,
+       media:{type:"pass",kind:"adult",count:1,entry:side==="rx"?{}:null}};
+     magneticReadResult(lane,ticket,now);
+     advanceMagneticHandlers(ticket.readyAt,[lane]);
+     stopGateAudio(lane);
+     assert.equal(ticket.phase,"ready");
+     const rear=t=>stationUseShinkansen?eg7000MonitorContent(lane,side,"out",t):eg40MonitorContent(lane,side,t);
+     const result=rear(ticket.readyAt);
+     assert(result);
+     for(const elapsed of [0,5000,10000,29999,30000,30500,60000]){
+       const t=ticket.readyAt+elapsed;
+       advanceFare(fare,t,false);
+       advanceMagneticHandlers(t,[lane]);
+       assert.equal(fare.errorKind,elapsed<30000?null:"magnetic-detection");
+       assert.equal(fare.surplusAt,null);
+       assert.equal(fare.credits.length,1);
+       assert.equal(restingFlapClosed(lane,farPair(side)),false);
+       assert.equal(gateAudio(lane).system?.kind,undefined);
+       assert.equal(gateAudio(lane).detection??null,null);
+       assert.deepEqual(rear(t),result);
+       assert.equal(operatingWindowIndicator(lane,side,"window-led-low",t),"blue");
+       if(elapsed>=30000){
+         assert.equal(operatingWindowIndicator(lane,side,"window-led-high",t),elapsed===30500?"off":"red");
+         if(stationUseShinkansen)assert.equal(eg7000MonitorContent(lane,side,"in",t).art,"other-lane");
+       }
+     }
+     const end=ticket.readyAt+60100;
+     if(side==="rx"){
+       // Pick it up from outside without spending the approval.
+       assert(removeReadyMagneticFromOutlet(lane,ticket));
+       advanceFare(fare,end,false);
+       assert.equal(fare.errorKind,null);
+       assert.equal(fare.credits.length,1);
+       assert.equal(fare.surplusAt,end+surplusTimeoutMs);
+       advanceFare(fare,fare.surplusAt,false);
+       assert.equal(fare.credits.length,0);
+       assert.equal(rear(end+surplusTimeoutMs),null);
+     }else{
+       assert(consumeFareCredit(fare,ticket.credit,end));
+       advanceMagneticHandlers(end,[lane]);
+       assert.equal(restingFlapClosed(lane,farPair(side)),true);
+       assert.equal(gateAudio(lane).system?.kind,"error");
+       assert(removeReadyMagneticFromOutlet(lane,ticket));
+       advanceFare(fare,end+10,false);
+       assert.equal(fare.errorKind,null);
+     }
+   `);
+ }
+
+ for(const side of ["tx","rx"]){
+   e.fixture(side);
+   context.runTrafficTest(`
      const lane=activeLane(), side=${JSON.stringify(side)}, now=performance.now();
      fare.side=side;
      const credit=addFareCredit(fare,"adult","ICカード");
@@ -384,7 +481,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
        const fresh=fare.credits.at(-1);
        fresh.balanceText="3000円";
        const screen=()=>eg7000MonitorContent(lane,"tx","out",now+500);
-       assert.equal(screen().balance,"1000");
+       assert.equal(screen().balance,"2000","Second IC remains displayed while later reads queue");
        const valid=lane.ticketHandler={side:"tx",phase:"reading",media:{type:"pass",kind:"adult",count:1}};
        magneticReadResult(lane,valid,now+200);
        assert.equal(screen().art,"ticket-1");
@@ -1054,13 +1151,22 @@ module.exports=({context,assert,assertRecording,advance})=>{
      assert.equal(windowIndicator(fare,"tx","window-led-high",fault+elapsed),on?"red":"off");
      assert.equal(operatingRoofLamp("tx","top-red",fault+elapsed),on);
    }
+   assert.equal(gateAudio(lane).detection??null,null);
+   assert.equal(gateBlockedSide(lane),null);
+   if(stationUseShinkansen){
+     assert.equal(eg7000MonitorContent(lane,"tx","in",fault).art,"other-lane");
+     assert.equal(eg7000MonitorContent(lane,"tx","out",fault).art,"advance");
+     assert.equal(eg7000MonitorContent(lane,"rx","in",fault),null);
+   }
+   consumeFareCredit(fare,fare.credits[0],fault+1000);
+   assert.equal(windowIndicator(fare,"tx","window-led-low",fault+1000),"red");
+   assert.equal(restingFlapClosed(lane,farPair("tx")),true);
    if(stationUseShinkansen){
      for(const [side,position] of [["tx","in"],["tx","out"],["rx","in"]])
        assert.equal(eg7000MonitorContent(lane,side,position,fault).art,"other-lane");
      assert.equal(eg7000MonitorContent(lane,"rx","out",fault),null);
    }
-   consumeFareCredit(fare,fare.credits[0],fault+1000);
-   assert.equal(windowIndicator(fare,"tx","window-led-low",fault+1000),"red");
+   advanceMagneticHandlers(fault+1000,[lane]);
    prior.onended();
    assert.equal(gateAudio(lane).system.kind,"error");
    if(!stationUseShinkansen)assert.equal(gateAudio(lane).system.source.loop,true);

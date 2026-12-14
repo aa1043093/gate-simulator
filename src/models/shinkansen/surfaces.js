@@ -157,7 +157,10 @@ function eg7000CreditContent(credit,side){
   if(credit.receiptIssued)return eg7000ReceiptContent(credit);
   if(credit.returnedTicketCount)return eg7000ReturnedTicketContent(credit.returnedTicketCount,credit);
   const balance=eg7000Balance(credit),debit=credit.debit??0;
-  if(!balance)return side==="rx" && !(credit.transfer??stationIsTransfer())?lcdScreen("thank-you"):null;
+  if(!balance){
+    if(side==="rx" && !(credit.transfer??stationIsTransfer()))return lcdScreen("thank-you");
+    return credit.ticketType?null:lcdScreen("advance");
+  }
   return credit.journeyProduct==="eticket" || credit.journeyProduct==="ex" && debit===0?
     {art:"balance-ticketless",balance}:{art:"balance-only",debit,balance};
 }
@@ -222,8 +225,7 @@ function eg7000MonitorTracks(lane){
 function eg7000PassedEntranceNotice(track,side){
   const session=track?.session;
   if(!session || session.side!==side)return false;
-  // Crossing the decision beam alone is not a paid passage. A free
-  // traveler can even have a child's credit assigned to their track.
+  // Crossing the decision beam alone is not a paid passage.
   if(!session.paid)return false;
   if(session.decisionSeen)return true;
   const front=session.position?.frontX;
@@ -242,6 +244,12 @@ function eg7000MonitorContent(lane,side,position,time){
   }
   const state=lane.fare,alarm=lane.unpaidAlarm,handler=lane.ticketHandler;
   if(state?.errorKind==="magnetic-detection"){
+    if(state.credits.length){
+      if(side!==state.errorSide)return null;
+      if(position==="in")return {art:"other-lane",error:true};
+      const credit=shinkansenDisplayedCredit(lane);
+      return credit?eg7000CreditContent(credit,side):null;
+    }
     return side===state.errorSide || lane.mode==="both" && position==="in"?{art:"other-lane",error:true}:null;
   }
   const errorTicket=state?.magneticErrorTicket??alarm?.errorTicket;
@@ -286,7 +294,7 @@ function eg7000MonitorContent(lane,side,position,time){
 
   const outlet=lane.ticketOutlets?.[side];
   const paper=[outlet,handler?.side===side?handler:null].find(ticket=>
-    ticket && !ticket.ex && !ticket.errorKind && ["waiting-outlet","returning","ready"].includes(ticket.phase));
+    ticket && !ticket.ex && !ticket.errorKind && ["returning","ready"].includes(ticket.phase));
   const credits=state?.side===side?shinkansenVisibleCredits(state,mode):[];
   if(position==="in"){
     if(handler?.side===side && handler.phase==="reading")return lcdScreen("processing");
@@ -363,7 +371,11 @@ function eg7000ScreenTexture(content){
       uploadEg7000Lcd(key,image);
       schedule();
     };
-    image.onerror=()=>eg7000ScreenLoads.set(key,null);
+    // A failed decode must not leave a permanent blank in the loading cache.
+    image.onerror=()=>setTimeout(()=>{
+      eg7000ScreenLoads.delete(key);
+      schedule();
+    },1000);
     image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(eg7000LcdMarkup(content));
     return null;
   }
@@ -406,6 +418,7 @@ function drawEg7000PassengerScreens(lane,time){
   }
 }
 
-for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you"]){
+for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you",
+    "ticket-1","ticket-2","ticket-3","ticket-4","other-lane","take-and-check","check-display","check-ticket"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

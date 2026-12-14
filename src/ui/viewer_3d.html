@@ -636,10 +636,9 @@ __MONITOR_HTML__
 <p class="model-note" id="lane-message" role="status"></p>
 <p class="model-note" id="lane-help"></p>
 <details><summary>正券クレジットの追加</summary>
-<div class="fields"><label>方向<select id="credit-direction"><option value="tx">入場方向</option><option value="rx">出場方向</option></select></label>
-<label>区分<select id="credit-kind"><option value="adult">大人</option><option value="child">子供</option></select></label>
+<div class="fields"><label class="full">方向<select id="credit-direction"><option value="tx">入場方向</option><option value="rx">出場方向</option></select></label>
 <button id="credit-add" type="button" class="station-tool-button full">対象通路に正券を1件追加</button></div>
-<p class="model-note" role="status" id="credit-note">通路が空のときは余りタイムアウトが始まります。</p></details>
+<p class="model-note" role="status" id="credit-note">券情報は追加されません。通路が空のときは余りタイムアウトが始まります。</p></details>
 <details><summary>通路の構成</summary><div class="fields"><label class="full">通路の種類 <select id="lane-machine"><option value="dual">入出場兼用</option><option value="entry">入場専用</option><option value="exit">出場専用</option></select></label></div></details>
 </div>
 <div id="inspection-banner" class="inspection-banner" hidden>

@@ -295,6 +295,7 @@ function takeMagnetic(now=performance.now()){
 function removeReadyMagneticFromOutlet(lane,ticket){
   if(ticket.phase!=="ready" || lane.ticketOutlets?.[ticket.side]!==ticket)return false;
   delete lane.ticketOutlets[ticket.side];
+  if(ticket.credit)ticket.credit.awaitingPickup=false;
   dismissUnclaimedTicketDisplay(lane,ticket);
   ticket.phase="taken";
   const audio=lane.audio;
@@ -314,7 +315,6 @@ function dismissUnclaimedTicketDisplay(lane,ticket){
   const {fare}=lane, credit=ticket.credit;
   credit.displayDismissed=true;
   if(fare.lastPassedCredit===credit)fare.lastPassedCredit=null;
-  if(fare.paperDisplayCredit===credit)fare.paperDisplayCredit=null;
 }
 
 function finishMagneticTake(lane,ticket){
@@ -452,7 +452,7 @@ function magneticReadResult(lane,ticket,now){
     }
     if(ticket.side==="rx" && media.continuesLocally)media.count=1;
     if(!collect)credit.returnedTicketCount=media.count??1;
-    if(model.extras.station_shinkansen)state.paperDisplayCredit=state.surplus?credit:null;
+    credit.awaitingPickup=!collect;
     if(actor)credit.stationOwner=actor.number;
     else if(stationPlayer && stationPlayer.magneticOwner===ticket.owner){
       credit.stationOwner=0;
@@ -464,16 +464,15 @@ function magneticReadResult(lane,ticket,now){
       const track=liveSensorTravelers().find(traveler=>traveler.id===ticket.trackId)??readerTrackedTraveler(ticket.side);
       if(track && !track.credit && availableFareCredit(track,ticket.side)===credit)assignFareCredit(track,credit,ticket.side);
     }
-    state.surplusAt=state.closeAt=state.lastPassedCredit=null;
     clearFareError(state);
-    if(announceChildAtHead(state))childChime(lane);
+    if(collect && announceChildAtHead(state))childChime(lane);
   }
   if(collect){
     lane.ticketHandler=null;
   }else if(jam)ticket.phase="jammed";
   else if(lane.ticketOutlets?.[ticket.side] || lane.exSlips?.some(slip=>slip.side===ticket.side)){
     Object.assign(ticket,{phase:"waiting-outlet",slot:"return"});
-  }else startMagneticReturn(ticket,now);
+  }else startMagneticReturn(ticket,now,lane);
   const message=jam?"搬送詰まり":errorKind?fareErrors[errorKind]+"・返却":
     silentReturn?"マルスの領収書を返却":collect?magneticTypeLabels[media.type]+"を回収":
     ticket.phase==="waiting-outlet"?"取出口のきっぷが取られるのを待っています":"きっぷを取出口へ搬送";
@@ -489,7 +488,11 @@ function magneticErrorTravelerPresent(lane,ticket){
   return !!owner && insideGateHousing(owner,lane);
 }
 
-function startMagneticReturn(ticket,now){
+function startMagneticReturn(ticket,now,lane){
+  if(ticket.credit && !ticket.ex){
+    presentReturnedTicket(lane.fare,ticket.credit);
+    if(announceChildAtHead(lane.fare))childChime(lane);
+  }
   Object.assign(ticket,{phase:"returning",slot:ticket.errorKind==="magnetic-shortfall"?"inlet":"return",
     startedAt:now,readyAt:now+magneticReturnMs});
   ticket.outletLampAt??=now;
@@ -621,6 +624,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
       }
       if(ticket.phase==="retracting" && now>=ticket.readyAt){
         delete lane.ticketOutlets[ticket.side];
+        if(ticket.credit)ticket.credit.awaitingPickup=false;
         dismissUnclaimedTicketDisplay(lane,ticket);
         ticket.phase="retracted";
         if(!ticket.ex && !ticket.retractForSuccessor && !ticket.silentReturn &&
@@ -649,7 +653,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
     }
     if(ticket?.phase==="waiting-outlet" && !lane.ticketOutlets?.[ticket.side] &&
        !lane.exSlips?.some(slip=>slip.side===ticket.side)){
-      startMagneticReturn(ticket,now);
+      startMagneticReturn(ticket,now,lane);
       changed=true;
     }
     if(ticket && (ticket.phase==="reading" || ticket.phase==="returning")){
@@ -673,7 +677,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
     if(ex && now>=ex.issueAt && !lane.ticketOutlets?.[ex.side] &&
       !(ticket?.phase==="returning" && ticket.side===ex.side)){
       lane.exSlips.shift();
-      startMagneticReturn(ex,now);
+      startMagneticReturn(ex,now,lane);
       (lane.ticketOutlets??={})[ex.side]=ex;
       changed=true;
     }
