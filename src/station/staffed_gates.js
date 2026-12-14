@@ -1,6 +1,7 @@
 function stationCounterFootprint(counter){
   const half=stationCounterStyles[counter.style], width=.24;
   const boxes=[[-width,width,-half,half]];
+  if(counter.style==="office")boxes.push([-2,-width,-half,half]);
   if(counter.style==="corner" || counter.style==="u")boxes.push([-.74,-width,half-.28,half]);
   if(counter.style==="u")boxes.push([-.74,-width,-half,-half+.28]);
   return boxes;

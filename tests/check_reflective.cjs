@@ -12,6 +12,15 @@ module.exports=({context,elements,assert,advance})=>{
       material:{reflectance,gloss,roughness:.13}}]};
   }
   const near=optics.reflective(beam,settings,panel(.025));
+  for(const tilt of [-69,-13,0,24,71]){
+    const plain={...panel(.18,{tilt}),transmission:0};
+    const bounded={...plain,parts:optics.boundParts(plain.parts.map(part=>({...part})))};
+    for(const dx of [-.31,-.08,0,.08,.31]){
+      const ray={...beam,start:[dx,.2,-.18],end:[-dx,.3,.18]};
+      assert.deepEqual(optics.through(ray,bounded),optics.through(ray,plain));
+      assert.deepEqual(optics.reflective(ray,settings,bounded),optics.reflective(ray,settings,plain));
+    }
+  }
   const middle=optics.reflective(beam,settings,panel(.18));
   const distant=optics.reflective(beam,settings,panel(.42));
   assert.equal(near.state,"dead");

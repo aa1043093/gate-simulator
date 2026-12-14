@@ -393,6 +393,14 @@ summary{cursor:pointer;font-weight:700}
 .station-fixture-properties{padding:14px;border:0;border-left:1px solid #dce7ea;border-radius:0;min-width:0;min-height:0;background:#fbfdfd;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .station-fixture-properties h3{margin:0;font-size:.92rem}
 .station-fixture-properties .fields{margin-top:7px}
+#station-plan[data-paving],#station-plan[data-paving] *{cursor:crosshair!important}
+.station-world-options .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.station-world-options .fields label{display:grid;gap:4px;font-size:.8rem;min-width:0}
+.station-world-options :is(input,select){width:100%;min-width:0}
+.paving-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:10px}
+.paving-tools button{font-size:.78rem;padding:6px 1px}
+.paving-tools button[aria-pressed=true]{background:#006b5a;color:white}
+#paving-help{font-size:.78rem;line-height:1.45;margin:7px 0 0}
 .station-world-options{padding-bottom:12px;margin-bottom:12px;border:0;border-bottom:1px solid #dce7ea;border-radius:0;background:none}
 .station-fixture-properties details{margin-top:10px;border-top:1px solid #dce7ea;padding-top:9px;font-size:.84rem}
 .station-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
@@ -474,7 +482,7 @@ __MOBILE_CSS__
 <button id="monitor-open" type="button" aria-controls="gate-monitor" aria-expanded="false">監視盤</button>
 <button id="layout-open" type="button" aria-haspopup="dialog">改札口レイアウト</button>
 <label>ワールド <select id="station-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select></label>
-<button id="station-layout-open" type="button" aria-haspopup="dialog">駅の配置編集</button>
+<button id="station-layout-open" type="button" aria-haspopup="dialog">駅レイアウト編集</button>
 </div>
 </header>
 <main id="workspace" class="workspace">
@@ -883,7 +891,7 @@ __MONITOR_HTML__
 <p id="settlement-status" role="status"></p>
 </div></dialog>
 <dialog id="station-layout-editor" class="station-editor" aria-labelledby="station-layout-title">
-<header class="station-dialog-heading"><h2 id="station-layout-title">駅の配置編集</h2><button id="station-layout-close" type="button">閉じる</button></header>
+<header class="station-dialog-heading"><h2 id="station-layout-title">駅レイアウト編集</h2><button id="station-layout-close" type="button">閉じる</button></header>
 <div class="station-editor-content">
 <figure class="station-plan-wrap">
 <div class="station-plan-tools">
@@ -908,18 +916,26 @@ __MONITOR_HTML__
 </figure>
 <aside class="station-fixture-properties" tabindex="0" aria-label="配置対象と設備の設定">
 <section class="station-world-options" aria-labelledby="station-world-heading">
-<h3 id="station-world-heading">ワールドの広さ</h3>
+<h3 id="station-world-heading">ワールド・床仕上げ</h3>
 <div class="fields">
+<label>ワールド<select id="layout-environment"><option value="simple">簡易</option><option value="interior">駅構内</option></select></label>
+<label>天井高（m）<input id="layout-ceiling" type="number" min="3.5" max="18" step="any" placeholder="自動（3.5〜18）"></label>
 <label>奥行き（片側・m） <input id="station-world-depth" type="number" min="3" max="60" step="any" placeholder="自動"></label>
 <label>横の余白（片側・m） <input id="station-world-margin" type="number" min="1" max="45" step="any" placeholder="自動"></label>
+<label>床のデザイン<select id="layout-surface"><option value="auto">標準</option><option value="ivory">白磁タイル</option><option value="slate">黒御影・菱形</option><option value="sand">砂岩調・長方形</option><option value="check">グレー市松</option></select></label>
+<label>点字ブロック<select id="layout-paving"><option value="auto">自動</option><option value="custom">手動</option><option value="none">非表示</option></select></label>
 </div>
+<div class="paving-tools" id="paving-tools">
+<button type="button" id="paving-line" aria-pressed="false">誘導線</button><button type="button" id="paving-dot" aria-pressed="false">警告点</button><button type="button" id="paving-erase" aria-pressed="false">消しゴム</button><button type="button" id="paving-clear">全消去</button>
+</div>
+<p id="paving-help" class="model-note" aria-live="polite"></p>
 </section>
 <h3>配置対象</h3>
 <div class="station-kinds" aria-label="配置対象">
 <button class="station-kind station-kind-wide" id="station-kind-gates" type="button" aria-pressed="false">改札機</button>
 <button class="station-kind" id="station-kind-board" type="button" aria-pressed="false">監視盤<b id="station-count-board"></b></button>
 <button class="station-kind" id="station-kind-settlement" type="button" aria-pressed="false"><span id="station-settlement-kind-label">精算機</span><b id="station-count-settlement"></b></button>
-<button class="station-kind" id="station-kind-counter" type="button" aria-pressed="false">カウンタ<b id="station-count-counter"></b></button>
+<button class="station-kind" id="station-kind-counter" type="button" aria-pressed="false">駅員窓口<b id="station-count-counter"></b></button>
 <button class="station-kind" id="station-kind-guard" type="button" aria-pressed="false">立ち<b id="station-count-guard"></b></button>
 <button class="station-kind" id="station-kind-attendant" type="button" aria-pressed="false">出し<b id="station-count-attendant"></b></button>
 <button class="station-kind" id="station-kind-fence" type="button" aria-pressed="false">柵<b id="station-count-fence"></b></button>
@@ -962,7 +978,7 @@ __MONITOR_HTML__
 </div>
 <div id="station-counter-options" hidden>
 <div class="fields">
-<label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option></select></label>
+<label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option><option value="office">駅務室（ガラス張り）</option></select></label>
 <label><span><input id="station-counter-clerk" type="checkbox" checked> 窓口駅員を配置</span></label>
 <label>窓口駅員の人数<select id="station-counter-clerks"><option value="1">1人</option><option value="2">2人</option><option id="station-counter-clerk-third" value="3">3人</option></select></label>
 </div>
@@ -1106,7 +1122,7 @@ uniform float partLift;
 uniform float partScale;
 uniform bool headTransformEnabled;
 uniform mat4 headTransform;
-varying mediump vec3 finishPosition;
+varying mediump vec3 finishPosition,localPosition;
 varying vec3 surfaceNormal;
 void main() {
   float c = partPose.x, s = partPose.y;
@@ -1114,6 +1130,7 @@ void main() {
   vec3 n = headTransformEnabled ? (headTransform*vec4(normal,0.0)).xyz : normal;
   vec3 world = vec3(c*p.x*partScale+s*p.z+partPose.z,p.y+partLift,-s*p.x*partScale+c*p.z+partPose.w);
   finishPosition=world;
+  localPosition=position;
   gl_Position = viewProjection * vec4(world,1.0);
   surfaceNormal = vec3(c*n.x/partScale+s*n.z,n.y,-s*n.x/partScale+c*n.z);
 }`));
@@ -1124,7 +1141,7 @@ uniform bool luminous;
 uniform bool stationMonitorAperture;
 uniform vec4 finishEye;
 uniform int finishKind;
-varying mediump vec3 finishPosition;
+varying mediump vec3 finishPosition,localPosition;
 varying vec3 surfaceNormal;
 void main() {
   vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -1138,7 +1155,41 @@ void main() {
     vec3 r=reflect(-view,n);
     float grazing=1.0-abs(dot(n,view));
     float nearWeight=1.0-smoothstep(2.2,9.0,range);
-    if(finishKind==1){
+    if(finishKind>=6){
+      // Soft overhead light, a warm bounce from the floor and cool fill
+      // from the concourse. Detail follows the model, never the camera.
+      vec3 N=normalize(surfaceNormal);
+      vec3 key=normalize(vec3(.56,1.,-.46));
+      float hemi=clamp(.5+.5*N.y,0.,1.);
+      float keyLight=clamp(dot(key,N)*.65+.35,0.,1.);
+      vec3 diffuse=mix(vec3(.54,.46,.42),vec3(.83,.89,.96),hemi)+vec3(.34,.30,.245)*keyLight;
+      vec3 q=localPosition*finishEye.w;
+      float edge=grazing*grazing;
+      vec3 base=color.rgb*diffuse;
+      if(finishKind==6){
+        // Broad, soft highlights over the cheekbones and nose.
+        float sheen=max(dot(reflect(-view,N),key),0.);
+        base+=vec3(.085,.052,.036)*pow(sheen,12.)+vec3(.065,.023,.014)*(1.-hemi);
+      }else if(finishKind==8){
+        float band=dot(reflect(-view,N),normalize(vec3(.13,1.,.05)));
+        float gloss=smoothstep(.12,.96,band);
+        float strand=1.;
+        if(nearWeight>.01){
+          float flow=atan(q.x,q.z+.0001)+.72*N.y;
+          strand+=nearWeight*(.088*sin(47.*flow)+.06*sin(71.*flow+q.y*41.));
+        }
+        base=(base+vec3(.17,.165,.16)*(gloss*gloss+.39*edge))*strand;
+      }else{
+        float folds=0.;
+        if(nearWeight>.01){
+          float bias=q.x*6.+q.z*3.;
+          float ripple=sin(q.y*42.+bias+1.7*sin(bias*2.));
+          folds=nearWeight*(.058*ripple+.038*sin(q.y*79.-bias*3.+ripple));
+        }
+        base=base*(1.+folds)+vec3(.065,.078,.093)*(edge*.84+.18*hemi);
+      }
+      gl_FragColor.rgb=base;
+    }else if(finishKind==1){
       // Broad skylight, bright edge reflections and fine horizontal brushing.
       // The SVG still supplies the exact seams, decals and machine colours.
       float band=1.0-smoothstep(.025,.25,abs(r.y-.46-.12*r.z));
@@ -1152,12 +1203,19 @@ void main() {
       gl_FragColor.rgb=base+vec3(.88,.94,1.0)*(.15*band+.08*rim+.022*grain*nearWeight)*polish;
     }else{
       // A 45 cm polished tile grid, with stone inserts on the transfer side.
-      vec2 grid=metres.xz/.45;
+      vec2 grid=metres.xz/(finishKind==4?vec2(.6,.3):vec2(.45));
       vec2 edge=abs(fract(grid)-.5);
       vec2 inlay=abs(fract(grid*.5)-.5);
       float grout=smoothstep(.484,.5,max(edge.x,edge.y));
       float chip=fract(43.0*fract(floor(grid.x)*.137+floor(grid.y)*.263));
       vec3 tile=gl_FragColor.rgb*(.964+chip*.056);
+      if(finishKind==4){
+        grid.x+=.5*mod(floor(grid.y),2.0);
+        edge=abs(fract(grid)-.5);
+        grout=smoothstep(.482,.5,max(edge.x,edge.y));
+        tile*=.975+.025*sin(42.0*metres.z+3.1*sin(metres.x*3.0)+chip*4.0);
+      }
+      if(finishKind==5)tile*=mix(.71,1.,mod(floor(grid.x)+floor(grid.y),2.));
       if(finishKind==3)tile=mix(tile,vec3(.79,.78,.71),1.0-smoothstep(.09,.11,inlay.x+inlay.y));
       tile*=1.0-.28*grout*(.22+.78*nearWeight);
       vec2 ceiling=abs(fract((metres.xz+3.6*r.xz/max(.25,r.y))/vec2(3.6,2.7))-.5);

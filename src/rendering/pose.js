@@ -244,6 +244,22 @@ function limitJointBend(axis,direction,maximum){
 const armElbowLimit=150*Math.PI/180;
 function restingArm(p,shape,upper,shoulder,side,armSwing){
   const swing=armSwing*side/p.height*(p.figure?.swing??1);
+  if(p.npcMotion){
+    const run=p.gaitRun??0;
+    const fold=Math.abs(p.twist??0);
+    const lift=clamp((p.gaitStep??0)/(p.height*.34),0,1);
+    const lag=side*Math.sin(p.walk)*lift*.095;
+    const arc=swing*(.67+.5*run)*(1-fold);
+    const abduction=.13+.042*lift-.16*fold;
+    const upperAngle=arc-.10-.09*run;
+    const lowerAngle=arc+.18+lag+.76*run+.65*fold+.16*Math.max(0,arc);
+    const armAxis=(a,b)=>upper.vector(unit([side*b,-Math.cos(a),-Math.sin(a)]));
+    const upperAxis=armAxis(upperAngle,abduction);
+    const lowerAxis=armAxis(lowerAngle,-.03-.17*run-.22*fold);
+    const elbow=shoulder.map((v,i)=>v+shape.upperArmLength*upperAxis[i]);
+    const wrist=elbow.map((v,i)=>v+shape.forearmLength*lowerAxis[i]);
+    return {elbow,wrist};
+  }
   const upperAxis=unit(upper.vector([side*.105,-1,-swing*(p.jogging?.95:.40)]));
   const lowerAxis=unit(upper.vector([side*.075,-1,-.10-swing*(p.jogging?1.1:.49)-(p.jogging?.48:0)]));
   const elbow=shoulder.map((v,i)=>v+shape.upperArmLength*upperAxis[i]);
@@ -434,7 +450,7 @@ function passengerBounds(time,p=passenger){
     panels.forEach(({min,max})=>parts.push({center,axes,min,max,material:heldToteCloth}));
     straps.forEach(strap=>parts.push({...box(strap),material:heldToteStrap}));
   }
-  return {parts,anchor:[p.x,p.z],transmission:0,reflectance:65};
+  return {parts:optics.boundParts(parts),anchor:[p.x,p.z],transmission:0,reflectance:65};
 }
 function addFollowingPassenger(){
   if(!isOperating() || !passenger || followingPassengers.length>=3 || activeLane().reset)return;

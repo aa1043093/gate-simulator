@@ -806,7 +806,7 @@ function passengerDimensions(p){
   // Blend infant-to-adult proportions by stature, keeping an adult-sized
   // head at tall statures. Dimensions are in the scene's length units.
   const headHeight=Math.min(h*(.235-.097*age),25/cabinetLengthCm);
-  const ry=headHeight/2,rx=headHeight*.40,rz=headHeight*.43;
+  const ry=headHeight/2,rx=headHeight*(.396-.052*age),rz=headHeight*.436;
   const hip=p.seated?52/cabinetLengthCm:h*(.45+.069*age);
   const collar=h-headHeight-h*(p.uniform?.022:.038+.004*age);
   const width=p.figure?.width??1;
@@ -837,12 +837,13 @@ function passengerPelvis(p){
   const run=p.gaitRun??Number(!!p.jogging);
   // Keep the pelvis on a smooth, low-amplitude path. Leg reach is
   // enforced at the ankle; the supporting leg never snaps the torso down.
-  const rise=p.height*motion*(-.017-.007*run-(.004+.004*run)*Math.cos(phase*2));
+  const rise=p.height*motion*(-.023-.010*run-(.005+.006*run)*Math.cos(phase*2-.45));
   const stance=p.idleStance??0,side=p.idleSide??1;
-  return {sway:p.height*((.011+.006*run)*motion*Math.cos(phase)+side*.024*stance),
+  return {sway:p.height*((.015+.006*run)*motion*Math.sin(phase-.23)+side*.024*stance),
     rise:rise-(p.serviceBend?.drop??0)-p.height*.013*stance,
-    yaw:(.092+.008*run)*motion*Math.sin(phase),roll:(.032+.015*run)*motion*Math.cos(phase)+side*.037*stance,
-    pitch:(.022+.098*run)*motion+(p.serviceBend?.pitch??0)};
+    yaw:(.10+.045*run)*motion*Math.cos(phase-.22)+(p.twist??0),
+    roll:(.032+.015*run)*motion*Math.sin(phase)+side*.037*stance+(p.bank??0),
+    pitch:(.035+.15*run)*motion+(p.thrust??0)+(p.serviceBend?.pitch??0)};
 }
 
 function upperBodyTransform(p,impact=null){
@@ -854,7 +855,7 @@ function upperBodyTransform(p,impact=null){
   const yawC=Math.cos(yaw),yawS=Math.sin(yaw);
   const roll=pelvis.roll+(impact?.roll??0);
   const rollC=Math.cos(roll),rollS=Math.sin(roll);
-  const enabled=tilt || pelvis.rise || pelvis.sway || impact;
+  const enabled=tilt || pelvis.rise || pelvis.sway || impact || yaw || roll || radians;
   if(!enabled)return {vector:value=>value,point:value=>value};
   const {hip,collar}=passengerDimensions(p);
   const arch=p.npcMotion && p.posture==="arch-back"?radians-pelvis.pitch-(impact?.pitch??0):0;

@@ -2,12 +2,16 @@ function stationEquipmentObstacles(p){
   const radius=stationWalkingRadius(p);
   const board=stationFixtures.board;
   const boardInReach=board && board.height*stationMeters<p.height+.05*stationMeters;
-  const key="equipment:"+radius+":"+Boolean(boardInReach);
+  const key="equipment:"+radius+":"+Boolean(boardInReach)+":"+Boolean(p.stationRole);
   if(stationNavigationCache.has(key))return stationNavigationCache.get(key);
   const obstacles=[];
   for(const [,counter] of stationCounters(stationFixtures)){
     const pose=stationFixturePose(counter);
-    for(const bounds of stationCounterFootprint(counter))
+    // Customers walk around the office. Staff can leave through the rear opening.
+    const shell=counter.style==="office" && p.stationRole?
+      [[-.24,.24,-1.55,1.55],[-2,-.24,-1.55,-1.46],[-2,-.24,1.46,1.55],
+       [-2,-1.91,-1.46,-.52],[-2,-1.91,.52,1.46]]:stationCounterFootprint(counter);
+    for(const bounds of shell)
       obstacles.push(stationObstacle(radius,pose,bounds.map(value=>value*stationMeters)));
   }
   if(boardInReach){

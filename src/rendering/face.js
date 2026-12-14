@@ -1,13 +1,13 @@
 function passengerFaceWidth(head,rise){
   const jaw=Math.max(0,-rise);
-  return head.rx*(1+(.08*jaw-.26*jaw**2)*head.jaw-.06*Math.max(0,rise));
+  return head.rx*(1+(.07*jaw-.22*jaw**2)*head.jaw+.07*Math.max(0,rise));
 }
 function passengerFaceRelief(x,y){
-  const cheeks=.033*Math.exp(-((Math.abs(x)-.49)**2/.034+(y+.17)**2/.095));
-  const sockets=.105*Math.exp(-((Math.abs(x)-.33)**2/.031+(y-.112)**2/.028));
-  const chin=.085*Math.exp(-(x*x/.08+(y+.71)**2/.029));
-  const bridge=.122*Math.exp(-(x*x/.034+(y+.04)**2/.15));
-  const tip=.095*Math.exp(-(x*x/.028+(y+.225)**2/.012));
+  const cheeks=.059*Math.exp(-((Math.abs(x)-.49)**2/.034+(y+.17)**2/.095));
+  const sockets=.078*Math.exp(-((Math.abs(x)-.33)**2/.031+(y-.112)**2/.028));
+  const chin=.113*Math.exp(-(x*x/.08+(y+.71)**2/.029));
+  const bridge=.153*Math.exp(-(x*x/.026+(y+.035)**2/.113));
+  const tip=.154*Math.exp(-(x*x/.025+(y+.222)**2/.010));
   const muzzle=.036*Math.exp(-(x*x/.12+(y+.43)**2/.058));
   return cheeks-sockets+chin+bridge+tip+muzzle;
 }
@@ -35,13 +35,14 @@ function passengerHeadProfilesFor(head,longHair,uniform=false,style){
   }
   const hairline=b=>{
     const back=Math.max(0,Math.sin(b)),front=Math.max(0,-Math.sin(b));
-    const regular=.25-.54*Math.sin(b)-.068*Math.cos(2*b);
-    if(style==="cropped")return regular+.18;
+    const temple=Math.exp(-(((front-.29)/.12)**2));
+    const regular=.09-.56*Math.sin(b)-.13*Math.cos(2*b)-.17*temple-.21*back;
+    if(style==="cropped")return regular+.11;
     if(style==="quiff")return regular+.12-.16*front+.10*Math.cos(3*b);
-    if(style==="fringe")return regular-front*(.46+.055*Math.sin(9*b))-back*(longHair?.52:0);
+    if(style==="fringe")return regular-front*(.33+.055*Math.sin(9*b))-back*(longHair?.52:0);
     if(style==="wavy")return regular+.068*Math.sin(7*b)+.041*Math.sin(11*b);
     if(style==="part" || style==="side-swept")
-      return regular+front*(-.16+.26*Math.cos(b)+.11*Math.sin(5*b))-(longHair?back*.54:0);
+      return regular+front*(-.12+.18*Math.cos(b)+.11*Math.sin(5*b))-(longHair?back*.54:0);
     if(style==="bob")return regular-.38*(1-front);
     if(style==="bun" || style==="ponytail")return regular+back*.12;
     return regular-(longHair?back*.56:0);
@@ -51,13 +52,13 @@ function passengerHeadProfilesFor(head,longHair,uniform=false,style){
     const width=passengerFaceWidth(head,rise),brow=Math.max(0,-Math.sin(b));
     const face=front-brow**7*passengerFaceRelief(side,rise);
     const skullBack=front>0?front*(1+.10*(1-Math.max(0,-rise))):face;
-    const cover=hair?(uniform?.025:style==="cropped"?.033:.066+
-      (style==="quiff"?.23*brow*vertical:0)+.028*Math.sin(8*b+2*a)*vertical+.018*Math.cos(14*b-3*a)*vertical):0;
+    const cover=hair?(uniform?.025:style==="cropped"?.055:.117+
+      (style==="quiff"?.23*brow*vertical:0)+.046*Math.sin(8*b+2*a)*vertical+.03*Math.cos(14*b-3*a)*vertical):0;
     return [width*side*(1+cover),head.center+head.ry*(rise+Math.max(0,rise)*cover*.80),
       head.rz*skullBack*(1+cover)];
   }
-  const slices=40;
-  const profile=[22,12].map((rows,index)=>{
+  const slices=48;
+  const profile=[29,11].map((rows,index)=>{
     const points=Array.from({length:slices},(_,column)=>{
       const b=2*Math.PI*column/slices,low=index?hairline(b):-Math.PI/2;
       return Array.from({length:rows+1},(_,row)=>shape(low+(Math.PI/2-low)*row/rows,b,!!index));
@@ -92,7 +93,7 @@ function passengerHeadDetailVertices(head,figure,uniform){
   const skin=[],hair=[];
   for(const side of [-1,1]){
     const {rx,ry,rz,center}=head;
-    const anchor=[side*rx*.925,center-ry*.115,rz*.058];
+    const anchor=[side*rx*.966,center-ry*.091,-rz*.072];
     const ear=([x,y,z])=>[anchor[0]+side*rx*x,anchor[1]+ry*y,anchor[2]+rz*z];
     const outline=[[0,-.23,.012],[.065,-.145,-.071],[.124,.029,-.056],[.105,.188,.003],[.015,.205,.097],[-.025,.055,.13],[0,-.17,.095]];
     for(let i=0;i<outline.length;i++){
@@ -103,6 +104,33 @@ function passengerHeadDetailVertices(head,figure,uniform){
     }
   }
   const style=figure?.hairStyle,{rx,ry,rz,center}=head;
+  if(!uniform && style!=="cropped"){
+    // Taper overlapping locks from the crown past the hairline. Build
+    // these once in head-local space, not once per frame or per expression.
+    const columns=profile[1],n=columns.length;
+    const part=style==="part" || style==="side-swept";
+    const close=style==="bun" || style==="ponytail";
+    for(let i=0;i<n;i++){
+      const b=2*Math.PI*i/n;
+      const front=Math.max(0,-Math.sin(b));
+      const wave=Math.sin(i*4.7);
+      const length=.046+.039*wave+(close?0:front*(style==="fringe"?.096:.050));
+      const sweep=(part?(Math.cos(b)<.34?-.21:.105):.046*wave)*(1+front);
+      const point=(column,row,t,offset)=>{
+        const {point:[x,y,z],normal:[nx,ny,nz]}=columns[(i+column+n)%n][row];
+        const a=sweep*t,co=Math.cos(a),si=Math.sin(a);
+        const width=1+offset;
+        return [width*(x*co-z*si),y-ry*length*t*t,width*(z*co+x*si),
+          nx*co-nz*si,ny-.21*t,nz*co+nx*si];
+      };
+      const a=point(0,5,0,0),c=point(2,5,0,0);
+      const l=point(0,1,.51,.015),mid=point(1,1,.51,.067),r=point(2,1,.51,.015);
+      const tip=point(1,0,1,.024);
+      surfaceStrip(hair,l,a,c,mid);
+      surfaceStrip(hair,mid,c,r,tip);
+      hair.push(...l,...mid,...tip);
+    }
+  }
   if(style==="ponytail" || style==="bun"){
     const root=[0,center+ry*.10,rz*.95],tail=style==="ponytail";
     const mid=[rx*.05,center-ry*(tail?.37:-.27),rz*(tail?1.31:1.34)];
@@ -157,13 +185,13 @@ function drawPassengerHead(p,pose,impact,pitch,matrix=null){
   gl.uniform1i(headTransformEnabled,1);
   try{
     const [skin,hair]=profile.meshes;
-    draw({...skin,color:p.figure?.skinColor??[.95,.72,.56,1]},pose);
-    draw({...hair,color:p.figure?.hairColor??[.12,.085,.066,1]},pose);
+    draw({...skin,finish:6,color:p.figure?.skinColor??[.95,.72,.56,1]},pose);
+    draw({...hair,finish:8,color:p.figure?.hairColor??[.12,.085,.066,1]},pose);
   }finally{gl.uniform1i(headTransformEnabled,0);}
   return matrix;
 }
 
-function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,targetMeshes=humanMeshes,gpuHead=false,batch=null){
+function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,targetMeshes=humanMeshes,gpuHead=false,batch=null,distant=false){
   const {head}=passengerDimensions(p);
   const clothes=[], garmentTrim=[], trousers=[], shoes=[], skin=[], hair=[], eyes=[], pupils=[], card=[], paper=[];
   const facialHair=[],lips=[];
@@ -192,10 +220,28 @@ function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,
       out.push(...center,...normal,...rim[(i+1)%rim.length],...normal,...rim[i],...normal);
   }
   if(!firstPerson)for(const x of [-head.rx*.33,head.rx*.33]){
-    const y=head.center+head.ry*.08;
-    facePatch(eyes,x,y,head.rx*.151,head.ry*.045,.0041);
-    facePatch(pupils,x,y,head.rx*.068,head.ry*.043,.0048);
-    facePatch(facialHair,x*1.04,y+head.ry*.136,head.rx*.151,head.ry*.017,.0028);
+    const y=head.center+head.ry*.04;
+    facePatch(eyes,x,y,head.rx*.164,head.ry*.038,.0029);
+    facePatch(pupils,x,y+head.ry*.004,head.rx*.071,head.ry*.038,.0036);
+    if(!distant)facePatch(eyes,x-head.rx*.025,y+head.ry*.017,head.rx*.017,head.ry*.011,.0041);
+    const side=Math.sign(x);
+    if(distant){
+      facePatch(facialHair,x,y+head.ry*.124,head.rx*.17,head.ry*.016,.0021);
+      continue;
+    }
+    const stroke=(u,v,offset)=>{
+      const a=x+side*head.rx*u,b=y+head.ry*v;
+      return headPose.point([a,b,passengerFaceDepth(head,a,b)-offset]);
+    };
+    const front=headPose.vector([0,0,-1]);
+    for(const [h,w,dx,dz] of [[.118,.028,.198,.0021],[.027,.012,.167,.0037]]){
+      const a=stroke(-dx,h-.005,dz),b=stroke(-dx*.4,h+.008,dz);
+      const c=stroke(.045,h+.010,dz),end=stroke(dx,h-.02,dz);
+      const peak=stroke(.045,h+w+.009,dz);
+      appendQuad(facialHair,[a,b,stroke(-dx*.44,h+w+.004,dz),stroke(-dx,h+w*.41,dz)],front);
+      appendQuad(facialHair,[b,c,peak,stroke(-dx*.44,h+w+.004,dz)],front);
+      appendQuad(facialHair,[c,end,stroke(dx*.73,h+w*.6,dz),peak],front);
+    }
   }
   if(!firstPerson && p.figure?.glasses){
     const rim=(x,y)=>headPose.point([head.rx*x,head.center+head.ry*y,-head.rz*(1.12-.14*x*x)]);
@@ -229,8 +275,11 @@ function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,
     }
   }else if(!firstPerson){
     const y=head.center-head.ry*(p.uniform?.42+.031*mouth:.45+.039*mouth);
-    facePatch(lips,0,y,head.rx*.21,head.ry*(.025+.052*mouth),.0016);
-    facePatch(pupils,0,y,head.rx*(.16-.035*mouth),head.ry*(.010+.089*mouth),.0022);
+    if(!distant)for(const side of [-1,1]){
+      facePatch(lips,head.rx*side*.092,head.center-head.ry*.266,head.rx*.040,head.ry*.012,.0022);
+      facePatch(lips,head.rx*side*.075,y,head.rx*.153,head.ry*(.032+.052*mouth),.0018);
+    }
+    facePatch(pupils,0,y,head.rx*(.18-.035*mouth),head.ry*(.006+.089*mouth),.0022);
   }
   const wallet=[],walletEdge=[],heldBag=[],heldBagTrim=[];
   if(p.raisedBag){
@@ -254,18 +303,23 @@ function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,
         const point=local(vertices.slice(i,i+3)),normal=localVector(vertices.slice(i+3,i+6));
         vertices.splice(i,6,...point,...normal);
       }
-    }else if(limb.rings)appendBodyProfile(meshes[limb.mesh],limb.rings,limb.axes,p.uniform?24:16);
+    }else if(limb.rings)appendBodyProfile(meshes[limb.mesh],limb.rings,limb.axes,distant?12:p.uniform?24:16);
     else if(limb.surface){
       const renderMesh=p.uniformStyle==="vest" && limb.mesh==="clothing"?"uniformShirt":limb.mesh;
-      appendLimbSurface(meshes[renderMesh],limb.surface);
+      appendLimbSurface(meshes[renderMesh],limb.surface,distant?8:12);
       if(limb.mesh==="clothing"){
         const end=limb.surface.at(-1),before=limb.surface.at(-2);
         const cuff={point:end.point.map((value,i)=>value+(before.point[i]-value)*.13),axis:end.axis,
           radius:(end.radius+(before.radius-end.radius)*.13)*1.016};
-        appendLimbSurface(garmentTrim,[cuff,{...end,radius:end.radius*1.018}]);
+        appendLimbSurface(garmentTrim,[cuff,{...end,radius:end.radius*1.018}],distant?8:12);
       }
     }
     else if(!limb.joined)appendTube(meshes[limb.mesh],limb.start,limb.end,limb.radius,limb.capped);
+    if(!distant && limb.armJoints && !limb.phone && !limb.card && !limb.stationPoint){
+      const {wrist,palm,side,radius}=limb.armJoints;
+      const tip=palm.map((v,i)=>v+[-side*.30,0,-.84][i]*radius);
+      appendTube(skin,wrist,tip,radius*.22,true);
+    }
     if(limb.stationPoint){
       const {start,end,axis}=limb.stationPoint;
       appendTube(skin,start,end.map((value,index)=>value+axis[index]*.016*stationMeters),.008*stationMeters,true);
@@ -280,8 +334,8 @@ function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,
   else{
     appendGarmentDetails(garmentTrim,limbs[0],p.clothing??"shirt");
     if(p.baggage==="pack")appendPackStraps(pupils,limbs[0]);
-    const accent=p.figure?.scarf?"scarf":p.clothing==="blazer"?"business":p.figure?.style==="sport"?"sport":null;
-    if(accent)appendUniformDetails(meshes,limbs[0],accent);
+    const accent=p.figure?.scarf?"scarf":p.clothing==="blazer" || p.clothing==="coat"?"business":p.figure?.style==="sport"?"sport":null;
+    if(accent)appendUniformDetails(meshes,limbs[0],accent,distant);
   }
   if(batch){uploadPassengerBatch(batch,meshes);return;}
   for(const [name,data] of Object.entries(meshes)){

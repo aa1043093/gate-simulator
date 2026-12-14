@@ -79,7 +79,7 @@ function captureReplayMesh(object,pose,light,scale,artwork){
   replay.frame.parts.push({data,mode:object.mode,finish:object.finish,color:object.color.slice(),pose:pose.slice(),light,scale,artwork,
     beam:object.tag==="through"||object.tag==="reflective"?object.tag:null});
 }
-const replayActorFields=["x","z","height","facing","posture","figure","clothing","walk","gaitStep","gaitRun","strideScale",
+const replayActorFields=["x","z","height","facing","posture","figure","clothing","walk","gaitStep","gaitRun","strideScale","bank","thrust","twist","strideSide",
   "reader","cardAt","cardUpAt","magneticReach","magneticPaper","hideMedia","seated","running","jogging",
   "baggage","baggageFacing","caseHand","outfit","raisedBag","walletSide","npcMotion","headTurn","uniform","uniformStyle","stationGesture","staffPaper",
   "serviceBend","stationUtterance","stationNod","contactPose","idleStance","idleSide","idleHand","ambientCue","postureBlend",

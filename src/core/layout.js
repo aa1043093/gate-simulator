@@ -1088,7 +1088,7 @@ function renderLaneControls(panel,lane,number,cabinets){
 function addGapControl(panel,cabinets,index,title){
   const a=cabinets[index], b=cabinets[index+1];
   if(cabinetSetBoundary(a,b)){
-    panel.append(layoutElement("p","layout-meta",title+"　セット間隔は駅の配置編集で調整"));
+    panel.append(layoutElement("p","layout-meta",title+"　セット間隔は駅レイアウト編集で調整"));
     return;
   }
   const width=clearanceBetween(a,b);

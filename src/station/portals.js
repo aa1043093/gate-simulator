@@ -165,7 +165,6 @@ function routeStationArrivals(now,elapsed){
         index++;
         continue;
       }
-      p.queueOffset=(p.number%3-1)*.068;
       const obstacles=stationEquipmentObstacles(p);
       const border=stationWorldLateralBounds();
       const spawnZ=entry.length?origin.z:[0,.16,-.16,.32,-.32].map(offset=>p.originZ+offset).find(z=>
@@ -239,7 +238,7 @@ function enqueueStationActor(station,p,arriving=false){
   p.yielding=false;
   p.queueFollow=null;
   p.hallFollow=null;
-  p.queueOffset=(p.number%3-1)*.068;
+  p.passContact=null;
   p.queuedIn=station;
   if(!arriving){
     p.x=direction*(.99+queue.length*.19);
@@ -355,14 +354,18 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   }
   const next=toWorld(walkX,walkZ);
   const [bodyX,bodyZ]=stationResolveBodyContact(p,worldX,worldZ,next.x,next.z,people,elapsed,
-    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);});
+    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);},!!obstacles && !throughFlaps);
   ({x:walkX,z:walkZ}=fromWorld(bodyX,bodyZ));
   const movedX=walkX-p.x,movedZ=walkZ-p.z,moved=Math.hypot(movedX,movedZ);
   if(elapsed && moved+geometryTolerance<Math.hypot(nextX-p.x,nextZ-p.z))p.moveSpeed=Math.min(p.moveSpeed,moved/elapsed);
   p.jogging=!!p.running && moved>elapsed*.57;
   if(moved>1e-6){
     const heading=Math.atan2(p.x-walkX,p.z-walkZ);
-    p.facing+=angleDifference(heading,p.facing)*(1-Math.exp(-elapsed*9));
+    // When slipping past someone, retain the intended travel direction.
+    // Feet can step laterally while the shoulders turn through the gap.
+    const passing=p.passContact?.until>stationTime;
+    const target=passing?Math.atan2(-dx,-dz):heading;
+    p.facing+=angleDifference(target,p.facing)*(1-Math.exp(-elapsed*(passing?4:9)));
   }
   p.x=walkX;
   p.z=walkZ;

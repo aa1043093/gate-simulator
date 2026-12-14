@@ -1,5 +1,22 @@
 function stepStationConcourse(now,elapsed){
   const contacts=new Map(), next=new Map(), checking=new Map(), crossing=new Map(), queues=new Map();
+  // Group by the actual lane being approached, not by every traveler
+  // still in the hall. A companion stops reserving the leader's place
+  // as soon as that leader joins the queue or leaves the approach.
+  const destinations=new Map(),approaches=new Map();
+  for(const item of stationDestinations){
+    if(item.done)continue;
+    destinations.set(item.p,item);
+    if(item.state!=="arrival" && item.state!=="transfer")continue;
+    if(!approaches.has(item.target))approaches.set(item.target,[]);
+    approaches.get(item.target).push(item);
+  }
+  const approachLeader=p=>{
+    const leader=p.familyParent??p.assists;
+    if(!leader || leader.queuedIn || leader.passed || leader.clearedGate)return p;
+    const entry=destinations.get(leader);
+    return entry && !entry.done && (entry.state==="arrival" || entry.state==="transfer")?leader:p;
+  };
   const queueOrder=(a,b)=>Number(b.state==="queue")-Number(a.state==="queue") ||
     a.queuedForStaffAt-b.queuedForStaffAt || a.p.number-b.p.number;
   for(const item of stationDestinations){
@@ -71,12 +88,12 @@ function stepStationConcourse(now,elapsed){
     }
     if(item.state==="arrival" || item.state==="transfer"){
       const leader=p.familyParent??p.assists;
-      const leaderArrival=leader && stationDestinations.find(other=>other.p===leader && !other.done);
-      if(leaderArrival && !leaderArrival.target && !leader.queuedIn && !leader.passed && !leader.clearedGate){
+      const leaderArrival=destinations.get(leader);
+      if(leaderArrival && !leaderArrival.done && !leaderArrival.target && !leader.queuedIn && !leader.passed && !leader.clearedGate){
         Object.assign(item,{state:"walk",target:null,approachProgress:null});
         continue;
       }
-      const leaderLane=leaderArrival?.target??leader?.queuedIn?.lane.id;
+      const leaderLane=leader?.queuedIn?.lane.id??(approachLeader(p)!==p?leaderArrival?.target:null);
       if(leaderLane && leaderLane!==item.target && stationTraffic.has(leaderLane) &&
         stationLaneSupports(stationTraffic.get(leaderLane).lane,p)){
         item.target=leaderLane;
@@ -102,14 +119,9 @@ function stepStationConcourse(now,elapsed){
       }
       const queue=target.queues[p.side];
       const tail=queue.at(-1);
-      const lane=target.lane,queueZ=lane.offset+p.queueOffset,gateDepth=gateX(lane);
+      const lane=target.lane,gateDepth=gateX(lane);
       const local=gateRelativePoint(lane,p.x,p.z);
       updateStationPassagePosture(target,p,side,elapsed,local.x);
-      // Families share the leader's place in the approach until the queue admits that leader.
-      const leadFor=person=>{
-        const leader=person.familyParent??person.assists;
-        return leader && !leader.queuedIn && !leader.passed && !leader.clearedGate?leader:person;
-      };
       const approachRank=lead=>{
         if(lead.approachOrder?.lane!==target.lane.id){
           const point=gateRelativePoint(lane,lead.x,lead.z);
@@ -118,10 +130,10 @@ function stepStationConcourse(now,elapsed){
         }
         return lead.approachOrder.at;
       };
-      const groupLead=leadFor(p),rank=approachRank(groupLead);
-      const ahead=stationDestinations.filter(other=>{
+      const groupLead=approachLeader(p),rank=approachRank(groupLead);
+      const ahead=(approaches.get(item.target)??[]).filter(other=>{
         if(other===item || other.done || other.target!==item.target || other.p.side!==p.side)return false;
-        const otherLeader=leadFor(other.p);
+        const otherLeader=approachLeader(other.p);
         if(otherLeader===groupLead)return other.p===groupLead;
         const otherRank=approachRank(otherLeader);
         return otherRank<rank || (otherRank===rank && otherLeader.number<groupLead.number);
@@ -164,8 +176,7 @@ function stepStationConcourse(now,elapsed){
           : Math.abs(local.x-side*apron)<.10
             ? walkStationActor(p,queuePoint.x,queuePoint.z,elapsed)
             : walkStationHall(p,queuePoint.x,queuePoint.z,elapsed);
-        if(ready && !ahead.length && queue.length<3 && (!p.familyParent || p.familyParent.queuedIn || p.familyParent.passed || p.familyParent.clearedGate) &&
-          (!p.assists || p.assists.queuedIn)){
+        if(ready && !ahead.length && queue.length<3 && groupLead===p){
           Object.assign(p,gateRelativePoint(lane,p.x,p.z));
           const yaw=(lane.setFrame?.yaw??0)*Math.PI/180;
           p.facing-=yaw;

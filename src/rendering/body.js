@@ -13,19 +13,19 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
   const legFit=drape && p.figure?.looseFit && !p.uniform?1.27:1;
   const uniformHem=drape && p.uniform && p.uniformStyle!=="summer";
   const torso=[
-    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22+drop*2:uniformHem?1.07:.84)*bulk,shoulder*(overcoat?1.06:uniformHem?.94:.82)*bulk),
+    ring(lean([0,torsoBase,0]),depth*(overcoat?1.22+drop*2:uniformHem?1.09:1.02)*bulk,shoulder*(overcoat?1.19:uniformHem?.97:.99)*bulk),
     ring(lean([0,mix(torsoBase,collar,.34),0]),depth*(overcoat?.96:uniformHem?.90:.82)*bulk,
-      shoulder*(overcoat?.86:uniformHem?.78:.70)*bulk),
+      shoulder*(overcoat?.86:uniformHem?.82:.81)*bulk),
     ring(lean([0,mix(torsoBase,collar,.73),0]),depth*bulk,shoulder*.92*bulk),
-    ring(lean([0,mix(torsoBase,collar,.91),0]),depth*.90*bulk,shoulder*.97*bulk),
-    ring(lean([0,collar,0]),depth*.57,shoulder*.49),
+    ring(lean([0,mix(torsoBase,collar,.91),0]),depth*.90*bulk,shoulder*.99*bulk),
+    ring(lean([0,collar,0]),depth*.67,shoulder*.42),
   ];
   const limbs=[
     {start:torso[0].point,end:torso.at(-1).point,rings:torso,axes:upperBody,mesh:"clothing"},
     {mesh:"skin",axes:upperBody,rings:[
       ...(drape?[
-        ring(lean([0,collar-h*.022,head.rz*.12]),head.rz*.72,head.rx*.79),
-        ring(lean([0,collar+h*.002,head.rz*.10]),head.rz*.58,head.rx*.57),
+        ring(lean([0,collar-h*.022,head.rz*.065]),head.rz*.52,head.rx*.67),
+        ring(lean([0,collar+h*.002,head.rz*.05]),head.rz*.50,head.rx*.56),
         ring(lean([0,collar+h*.019,head.rz*.07]),head.rz*.48,head.rx*.47),
         ring(lean([0,head.center-head.ry*.77,head.rz*.10]),head.rz*.54,head.rx*.50),
         ring(lean([0,head.center-head.ry*.59,head.rz*.15]),head.rz*.57,head.rx*.57),
@@ -46,17 +46,18 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const {base,ankle:heel,knee,toe}=passengerLeg(p,shape,side,foot);
     const between=(a,b,t)=>a.map((value,i)=>mix(value,b[i],t));
     limbs.push({mesh:"trousers",rings:[
-      ring(base,thigh*.94,thigh),
+      ring(base,thigh*.89,thigh*.94),
       ring(between(base,knee,.44),thigh*.97,thigh*.93),
-      ring(knee,calf*.90*legFit,calf*.86*legFit),
+      ring(knee,calf*1.02*legFit,calf*.92*legFit),
       ring(between(knee,heel,.32),calf*legFit,calf*.91*legFit),
-      ring(heel,ankle*(p.uniform?1.03:legFit*legFit),ankle*(p.uniform?1.07:.92*legFit*legFit)),
+      ring(between(knee,heel,.89),ankle*1.13*legFit,ankle*1.06*legFit),
+      ring(heel,ankle*1.21*legFit,ankle*1.15*legFit),
     ]});
     const shoe=([dy,dz])=>[heel[0],heel[1]+dy*Math.cos(toe)-dz*Math.sin(toe),heel[2]+dy*Math.sin(toe)+dz*Math.cos(toe)];
     limbs.push({mesh:"shoes",rings:[
-      ring(shoe([p.seated?-.027:-h*.024+.001,-h*.028]),h*.057,ankle*1.18),
-      ring(shoe([p.seated?-.020:-h*.0072,-h*.027]),h*.059,ankle*1.16),
-      ring(shoe([h*.013,-h*.011]),h*.034,ankle*.94),
+      ring(shoe([p.seated?-.027:-h*.024+.001,-h*.042]),h*.077,ankle*1.20),
+      ring(shoe([p.seated?-.020:-h*.0072,-h*.042]),h*.078,ankle*1.21),
+      ring(shoe([h*.015,-h*.015]),h*.048,ankle*1.01),
     ]});
     const shoulderPoint=[side*shoulder*.89,collar-h*.041,0];
     const upperArmStart=lean(shoulderPoint);
@@ -100,13 +101,16 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const elbowAxis=unit(upperAxis.map((v,i)=>v+forearmAxis[i]));
     const along=(from,to,t)=>from.map((v,i)=>mix(v,to[i],t));
     const profile=(point,axis,radius)=>({point,axis,radius});
+    // Sink the sleeve cap into the sloping shoulder. Its top stays
+    // attached to the clavicle even when the hand reaches forward.
     const upperRings=[
-      profile(along(upperArmStart,elbow,-.065),upperAxis,upperArm*.75),
+      profile(lean([side*shoulder*.61,collar-h*.023,0]),upperBody.vector([side*.67,-.742,0]),upperArm*.43),
+      profile(lean([side*shoulder*.86,collar-h*.039,0]),upperBody.vector([side*.45,-.893,0]),upperArm*.91),
       profile(along(upperArmStart,elbow,.14),upperAxis,upperArm),
     ];
-    const elbowRing=profile(elbow,elbowAxis,forearm*.88);
-    const cuffRing=profile(cuff,forearmAxis,forearm*.63);
-    const lowerRings=[elbowRing,profile(along(elbow,wrist,.26),forearmAxis,forearm*.97),cuffRing];
+    const elbowRing=profile(elbow,elbowAxis,forearm*(garment.longSleeves?1.12:.89));
+    const cuffRing=profile(cuff,forearmAxis,forearm*(garment.longSleeves?.82:.63));
+    const lowerRings=[elbowRing,profile(along(elbow,wrist,.26),forearmAxis,forearm*(garment.longSleeves?1.17:.97)),cuffRing];
     if(garment.longSleeves){
       limbs.push({start:upperArmStart,end:elbow,radius:upperArm,mesh:"clothing",
         surface:[...upperRings,profile(along(upperArmStart,elbow,.70),upperAxis,upperArm*.83),...lowerRings]});
@@ -121,16 +125,22 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const wantedWrist=forearmAxis.map((value,i)=>mix(value,gripDirection[i],(arm?.gripWeight??0)*.74));
     const wristAim=Math.hypot(...wantedWrist)>1e-7?unit(wantedWrist):forearmAxis;
     const wristSpan=arm?limitJointBend(forearmAxis,wristAim,Math.PI/3):wristAim;
-    const fingers=shape.handLength*mix(.61,.27,arm?.gripWeight??gesture?.gripClosed??0);
+    const relaxed=drape && !reach && !holdingPhone && !baggageGrip && !arm?.gripWeight;
+    const fingers=shape.handLength*mix(relaxed?.84:.61,.27,arm?.gripWeight??gesture?.gripClosed??0);
     const start=garment.longSleeves?cuff:wrist.map((v,i)=>v-wristSpan[i]*forearm*.2);
     const tip=wrist.map((v,i)=>v+wristSpan[i]*fingers);
-    const palm=along(wrist,tip,.43),knuckles=along(wrist,tip,.77);
+    if(relaxed)tip[0]-=side*h*.009;
+    const palm=along(wrist,tip,.43),knuckles=along(wrist,tip,.70);
+    if(relaxed){
+      palm[0]+=side*h*.005;
+      knuckles[0]+=side*h*.006;
+    }
     limbs.push({start,end:tip,radius:forearm*.70,mesh:"skin",
       armJoints:{side,elbow,wrist,palm,tip,radius:forearm},
       surface:[profile(start,forearmAxis,forearm*.58),profile(wrist,wristSpan,forearm*.56),
-        {...profile(palm,wristSpan,forearm*.71),oval:.73},
-        {...profile(knuckles,wristSpan,forearm*.56),oval:.70},
-        {...profile(tip,wristSpan,forearm*.19),oval:.68}],
+        {...profile(palm,wristSpan,forearm*.85),oval:.63},
+        {...profile(knuckles,wristSpan,forearm*.73),oval:.57},
+        {...profile(tip,wristSpan,forearm*.48),oval:.54}],
       card:!p.hideMedia && reach>0 && (p.magneticReach || !p.phoneTap) && (!carriesWallet || !p.magneticReach),
       phone:holdingPhone && {palm,axis:wristSpan,radius:forearm*.71,side,
         raised:Math.max(p.phoneLook??0,reach,phone.transfer)},cardPoint:wrist,
@@ -178,7 +188,7 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
   const reach=p.cardAt===null?0:clamp((time-p.cardAt)/85,0,1)*
     (p.cardUpAt===null?1:1-clamp((time-p.cardUpAt)/160,0,1));
   const phonePose=passengerPhonePose(p,time);
-  const meshState=[p.height,p.posture,p.postureBlend,p.clothing,p.walk,p.gaitStep,p.gaitRun,firstPerson,reach,p.magneticReach,p.magneticPaper,p.hideMedia,p.figure,p.running,p.jogging,p.seated,p.baggage,p.caseHand,p.npcMotion,p.headTurn,p.uniform,p.uniformStyle,p.phone,p.phoneLook,phonePose.hand,phonePose.transfer,p.mediaHand];
+  const meshState=[p.height,p.posture,p.postureBlend,p.clothing,p.walk,p.gaitStep,p.gaitRun,p.bank,p.twist,p.thrust,p.strideSide,firstPerson,reach,p.magneticReach,p.magneticPaper,p.hideMedia,p.figure,p.running,p.jogging,p.seated,p.baggage,p.caseHand,p.npcMotion,p.headTurn,p.uniform,p.uniformStyle,p.phone,p.phoneLook,phonePose.hand,phonePose.transfer,p.mediaHand];
   if(p.magneticReach==="insert")meshState.push(time<p.cardAt+85);
   const {mouth,pitch}=passengerConversationPose(p,time);
   const impact=passengerContactMotion(p,time);
@@ -203,10 +213,16 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
   }
   const meshes=cached?.meshes??humanMeshes;
   const gpuHead=!!cached && p.posture!=="arch-back";
+  // Simplify only sub-pixel details. Logical joints, personal space and
+  // optical silhouettes always use the same full body.
+  const distant=gpuHead && !replay.frame && stationRenderEye!=null &&
+    Math.hypot(stationRenderEye[0]-pose[2],stationRenderEye[2]-pose[3],
+      stationRenderEye[1]-p.height*.65-(pose[4]??0))>5.5*stationMeters;
+  meshState.push(distant);
   const previous=cached?cached.state:lastPassengerMesh;
   if(!previous || meshState.length!==previous.length ||
     meshState.some((value,index)=>value!==previous[index])){
-    updatePassengerMeshes(time,firstPerson,p,null,meshes,gpuHead,cached);
+    updatePassengerMeshes(time,firstPerson,p,null,meshes,gpuHead,cached,distant);
     if(cached){cached.state=meshState;cached.built=time;}
     else lastPassengerMesh=meshState;
   }
@@ -229,10 +245,12 @@ function drawPassengerAppearance(p,pose,meshes=humanMeshes){
   for(const [name,mesh] of Object.entries(meshes)){
     if(!mesh.count)continue;
     mesh.color=colors[name]??mesh.color;
+    mesh.finish=name==="skin"?6:name==="hair"?8:
+      name==="clothing" || name==="trousers" || name==="uniformShirt"?7:0;
     draw(mesh,pose);
   }
 }
-const passengerProfileCircles=new Map([12,16,24,32].map(slices=>[slices,
+const passengerProfileCircles=new Map([8,12,16,24,32].map(slices=>[slices,
   Array.from({length:slices},(_,i)=>{
     const angle=i*Math.PI*2/slices;
     return [Math.cos(angle),Math.sin(angle)];
@@ -252,8 +270,8 @@ function surfaceCap(out,point,a,b,normal){
   emitSurfaceVertex(out,a,normal,0);
   emitSurfaceVertex(out,b,normal,0);
 }
-function appendLimbSurface(out,rings){
-  const sides=12,circle=passengerProfileCircles.get(sides);
+function appendLimbSurface(out,rings,sides=12){
+  const circle=passengerProfileCircles.get(sides);
   const first=rings[0].axis;
   const reference=Math.abs(first[0])>.83?[0,0,1]:[1,0,0];
   let side=unit(cross(first,reference));
@@ -311,7 +329,8 @@ function appendBodyProfile(out,rings,axes,slices=16){
     for(let j=1;j<rings.length;j++){
       const p=rows[j-1][i],q=rows[j-1][next];
       const r=rows[j][next],s=rows[j][i];
-      surfaceStrip(out,p,q,r,s);
+      if(ascending)surfaceStrip(out,p,s,r,q);
+      else surfaceStrip(out,p,q,r,s);
     }
     const first=ascending?i:next,second=ascending?next:i;
     surfaceCap(out,bottom.point,rows[0][first],rows[0][second],bottomNormal);
@@ -401,8 +420,16 @@ function appendGarmentDetails(out,torso,kind){
   if(["blazer","coat","cardigan"].includes(kind)){
     band(.12,2.2,-.023,.023);
     for(const side of [-1,1]){
-      trimTriangle([[4,side*.19],[3,side*.53],[2.05,side*.16]]);
-      trimTriangle([[4,side*.19],[2.05,side*.16],[2.00,side*.035]]);
+      const edge=(level,u)=>onCloth(level,side*u);
+      // Follow the changing cross-section, including the notch in the lapel.
+      for(const [lo,a,b,hi,c,d] of [[2,.035,.11,3,.27,.59],[3,.27,.59,3.24,.31,.48],
+        [3.24,.31,.56,4,.45,.72]]){
+        for(let j=0;j<3;j++){
+          const u=j/3,v=(j+1)/3;
+          appendQuad(out,[edge(lo,a+(b-a)*u),edge(lo,a+(b-a)*v),
+            edge(hi,c+(d-c)*v),edge(hi,c+(d-c)*u)],forward);
+        }
+      }
       band(1.21,1.28,side<0?-.78:.37,side<0?-.37:.78);
     }
     buttons(.51,2.0,kind==="blazer"?2:4,kind==="coat"?-.18:.035);
@@ -452,7 +479,7 @@ function appendGarmentDetails(out,torso,kind){
     appendTube(out,from,to,[height*.12,height*.19],true);
   }
 }
-function appendUniformDetails(meshes,torso,style){
+function appendUniformDetails(meshes,torso,style,distant=false){
   const {rings,axes}=torso;
   const front=axes.vector([0,0,-1]),side=axes.vector([1,0,0]);
   function point(level,x,lift){
@@ -466,8 +493,8 @@ function appendUniformDetails(meshes,torso,style){
     const out=meshes[mesh];
     for(let index=1;index<rows.length;index++){
       const [bottom,left,right]=rows[index-1],[top,nextLeft,nextRight]=rows[index];
-      const across=Math.max(1,Math.ceil(Math.max(right-left,nextRight-nextLeft)*9));
-      const vertical=Math.max(1,Math.ceil((top-bottom)*5));
+      const across=Math.max(1,Math.ceil(Math.max(right-left,nextRight-nextLeft)*(distant?4:8)));
+      const vertical=Math.max(1,Math.ceil((top-bottom)*(distant?1:3)));
       const levels=Array.from({length:vertical+1},(_,index)=>index/vertical);
       for(let ring=Math.floor(bottom)+1;ring<top;ring++)levels.push((ring-bottom)/(top-bottom));
       levels.sort((a,b)=>a-b);
@@ -486,8 +513,12 @@ function appendUniformDetails(meshes,torso,style){
     appendTube(meshes[mesh],on,top,radius*stationMeters,true);
   };
   if(style==="business"){
-    panel("uniformShirt",[[2.08,0,0],[3,-.31,.31],[4,-.58,.58]],.0023);
-    panel("uniformTie",[[2.18,0,0],[2.45,-.08,.08],[3.53,-.063,.063],[3.84,-.13,.13]],.0032);
+    panel("uniformShirt",[[2.08,0,0],[3,-.30,.30],[4,-.49,.49]],.0025);
+    for(const hand of [-1,1]){
+      const row=(y,a,b)=>[y,...(hand===1?[a,b]:[-b,-a])];
+      panel("uniformShirt",[row(3.41,.17,.17),row(3.83,.035,.38),row(4,.13,.49)],.0038);
+    }
+    panel("uniformTie",[[2.18,0,0],[2.45,-.08,.08],[3.53,-.063,.063],[3.96,-.13,.13]],.0032);
     patch("uniformShirt",2.75,2.87,-.72,-.41,.0027);
     return;
   }

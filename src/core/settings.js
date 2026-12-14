@@ -27,11 +27,12 @@ function storeSimulatorPreferences(){
   }
   const rates=stationProfile?.custom || !stationCustomSettings?
     stationManualRateIds.map(id=>byId(id).value):stationCustomSettings;
-  try{localStorage.setItem(simulatorPreferencesKey,JSON.stringify({options,rates}));}catch{}
+  try{localStorage.setItem(simulatorPreferencesKey,JSON.stringify({options,rates,decor:stationDecor}));}catch{}
 }
 function restoreSimulatorPreferences(){
   let saved;
   try{saved=JSON.parse(localStorage.getItem(simulatorPreferencesKey));}catch{}
+  try{stationDecor=decodeStationDecor(saved?.decor);}catch{}
   const options=settingsRecord(saved?.options)?saved.options:{};
   const legacyKeys={"station-reset-policy":stationResetPolicyKey,"station-crossing-policy":stationCrossingPolicyKey,
     "station-wave-enabled":"station-wave-enabled","station-wave-interval":"station-wave-interval",
@@ -171,7 +172,7 @@ function readSettingsCards(input){
 }
 function exportSimulatorSettings(){
   const options=Object.fromEntries(settingsFieldIds.map(id=>[id,opticalDefaults?.[id]??readSettingsOption(id)]));
-  return {layout:JSON.parse(encodeLayout(layoutProject)),facilities:JSON.parse(JSON.stringify(stationFixtures)),
+  return {decor:decodeStationDecor(stationDecor),layout:JSON.parse(encodeLayout(layoutProject)),facilities:JSON.parse(JSON.stringify(stationFixtures)),
     options,rates:stationProfile?.custom || !stationCustomSettings?
       stationManualRateIds.map(id=>byId(id).value):[...stationCustomSettings],
     reflection:JSON.parse(JSON.stringify({legacy:legacyReflection,...reflectionByWidth,lanes:laneOptics})),
@@ -195,7 +196,7 @@ function prepareSimulatorSettings(input){
     if(input[key]!=null && input[key]!=="active" && !pairIdPattern.test(input[key]))settingsFailed("表示通路");
   }
   if(input.monitorResetEnabled!=null && typeof input.monitorResetEnabled!=="boolean")settingsFailed("リセットボタン");
-  return {layout,fixtures,options,rates,reflection,audio:readSettingsSound(input.audio),
+  return {layout,fixtures,options,rates,reflection,decor:decodeStationDecor(input.decor),audio:readSettingsSound(input.audio),
     cards:readSettingsCards(input.cards),view:settingsCamera(input.view),lane:input.lane,detectionLane:input.detectionLane,
     objectLane:input.objectLane,
     monitorResetEnabled:input.monitorResetEnabled===true};
@@ -213,6 +214,7 @@ function applySimulatorSettings(data){
   stationGates.clear();
   for(const id of Object.keys(stationFixtures))delete stationFixtures[id];
   Object.assign(stationFixtures,data.fixtures);
+  stationDecor=data.decor;
   try{localStorage.setItem(stationStorageKey,JSON.stringify(stationFixtures));}catch{}
   for(const [id,value] of Object.entries(data.options)){
     const field=byId(id);

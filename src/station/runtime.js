@@ -37,7 +37,7 @@ const stationConsoleHalfWidth=.104;
 const stationConsoleLimit=style=>stationCounterStyles[style]-stationConsoleHalfWidth-.018;
 const stationConsoleOffset=(style,value)=>clamp(Number(value)||0,-stationConsoleLimit(style),stationConsoleLimit(style));
 const stationDoorOpening=value=>["forward","backward","both"].includes(value)?value:"forward";
-const stationCounterStyles={standard:.64,compact:.46,long:1,corner:.68,u:.79,window:.70};
+const stationCounterStyles={standard:.64,compact:.46,long:1,corner:.68,u:.79,window:.70,office:1.55};
 const stationMeters=100/cabinetLengthCm;
 const stationMinStaffedGap=.85*stationMeters;
 const stationHasStaffedWidth=edge=>!!edge && edge.gap+geometryTolerance>=stationMinStaffedGap;
@@ -94,6 +94,13 @@ function stationWorldBounds(cabinets,lanes,fixtures,size,portals=stationPortalFo
   const margin=stationWorldMargin(size);
   const [minimum,maximum]=layoutBounds(cabinets,lanes);
   const equipment=Object.values(fixtures);
+  for(const item of Object.values(fixtures)){
+    if(item.style!=="office")continue;
+    for(const u of [-2,.25])for(const v of [-1.55,1.55]){
+      const [x,,z]=stationFixturePoint(item,[u*stationMeters,0,v*stationMeters]);
+      equipment.push({x,z});
+    }
+  }
   const depth=Math.max(apron,...cabinets.map(cabinet=>Math.abs(gateLocalPoint(cabinet,0,0).x)+Math.max(1.05,apron)),
     ...equipment.map(item=>Math.abs(item.x)+.33+(item.length??0)*stationMeters/2),...portals.map(point=>Math.abs(point.x)+.24));
   const left=Math.min(requestedMargin?Infinity:-2.5,Math.floor((minimum-margin)*10)/10,
@@ -572,12 +579,53 @@ function pushStationBody(p,other,x,z,dx,dz,people,elapsed,now){
   return 0;
 }
 
-function stationResolveBodyContact(p,x,z,tx,tz,people,elapsed,now,geometryClear){
+// Near contact, the straight segment to a bypass point can already be
+// blocked. Solve just the next step along the shared contact plane. Opposite
+// normals give the pair opposite tangents, including an exact head-on tie.
+function stationPassingStep(p,hit,x,z,dx,dz,people,now,geometryClear){
+  const {other,nx,nz}=hit;
+  const length=Math.hypot(dx,dz);
+  const before=p.passContact;
+  const continuing=before?.other===other && before.until>now;
+  const partner=other.passContact;
+  const mutual=partner?.other===p && partner.until>now;
+  const along=(dz*nx-dx*nz)/length;
+  const preferred=mutual?partner.side:continuing?before.side:
+    Math.abs(along)>.12?Math.sign(along):1;
+  const reach=Math.max(length,.34*stationMeters);
+  let best=null;
+  for(const side of [preferred,-preferred]){
+    // At a wall leave the free side to the other person. Never squeeze
+    // through a third person, even when the long-range route is clear.
+    if(mutual && side!==preferred)continue;
+    for(const out of [0,.42,.80]){
+      const tangent=side*Math.sqrt(1-out*out);
+      const vx=nx*out-nz*tangent,vz=nz*out+nx*tangent;
+      const tx=x+vx*length,tz=z+vz*length;
+      if(!geometryClear(tx,tz) || stationFirstBodyContact(p,x,z,tx,tz,people))continue;
+      const ax=x+vx*reach,az=z+vz*reach;
+      const free=geometryClear(ax,az)?stationFirstBodyContact(p,x,z,ax,az,people)?.t??1:0;
+      const score=(vx*dx+vz*dz)/length+.75*free+(side===preferred?(continuing?.48:.13):0);
+      if(!best || score>best.score)best={score,tx,tz,side};
+      if(free===1)break;
+    }
+  }
+  if(!best)return [x,z];
+  p.passContact={other,side:best.side,until:now+540};
+  return [best.tx,best.tz];
+}
+
+function stationResolveBodyContact(p,x,z,tx,tz,people,elapsed,now,geometryClear,freeWalk=false){
   const hit=stationFirstBodyContact(p,x,z,tx,tz,people);
+  if(p.passContact?.until<=now)p.passContact=null;
   if(!hit)return [tx,tz];
   const {other,nx,nz,t}=hit;
   const dx=tx-x,dz=tz-z;
   const inward=dx*nx+dz*nz;
+  if(freeWalk && !p.manual && !p.forcedPass && !p.running && !p.hallFollow && !p.queuedIn){
+    const cx=x+dx*t,cz=z+dz*t;
+    return stationPassingStep(p,hit,cx,cz,dx*(1-t),dz*(1-t),people,now,geometryClear);
+  }
   const impact=-inward/(Math.max(.001,elapsed)*stationMeters);
   if(impact>.24){
     const strength=clamp(impact*.58,.24,1);

@@ -24,6 +24,23 @@ module.exports=({context,assert})=>{
       assert.notEqual(stationCornerGraph([...blocks]),graph);
       assert.equal(stationHallWaypoint(walker,1,.12,[]).x,1);
     }
+    for(const wall of [false,true]){
+      const m=stationMeters,dt=.04;
+      const a={x:-.38*m,z:0,facing:-Math.PI/2},b={x:.38*m,z:0,facing:Math.PI/2};
+      const clear=(x,z)=>!wall || z>=-1e-8;
+      for(let i=0;i<60;i++){
+        for(const [actor,sign,other] of [[a,1,b],[b,-1,a]]){
+          const before={...actor};
+          const [x,z]=stationResolveBodyContact(actor,actor.x,actor.z,
+            actor.x+sign*dt*m,actor.z*.95,[other],dt,40*i,clear,true);
+          assert(clear(x,z));
+          assert(Math.hypot(x-before.x,z-before.z)<=.05*m);
+          assert(Math.hypot(x-other.x,z-other.z)>.26*m);
+          Object.assign(actor,{x,z});
+        }
+      }
+      assert(a.x>.5*m && b.x<-.5*m,"対面で止まらず、壁際でも相手の空けた側を通る");
+    }
     const near=stationCrossingForecast(1,1,1,-1,.3,1.2);
     assert(near && near.crossing && near.time===1);
     assert(!stationCrossingForecast(1,1,1,1,.3,1.2));
@@ -41,6 +58,15 @@ module.exports=({context,assert})=>{
     byId("station-environment").value="simple";
     drawStationEnvironment([0,10,0]);
     assert(stationCounterMesh("standard").length<16);
+    const office=stationCounterMesh("office");
+    assert(office.some(mesh=>mesh.officeRoof));
+    assert.equal(stationCounterMesh("office"),office);
+    assert.deepEqual(stationCounterFootprint({style:"office"})[1],[-2,-.24,-1.55,1.55]);
+    const custom=decodeStationDecor({surface:"check",ceiling:5.5,paving:"custom",paths:[[1,2,3,4],[3,4,3,4]]});
+    assert.equal(stationPavingPaths(custom,false,[],layoutFrame(layoutProject)).length,2);
+    assert.throws(()=>decodeStationDecor({...custom,ceiling:0}));
+    assert.throws(()=>decodeStationDecor({...custom,paths:[[0,Infinity,0,0]]}));
+    assert.equal(decodeStationDecor().surface,"auto");
     const item={level:"below",yaw:0,x:0,z:0};
     drawStationEscalatorSteps(item,500);
     assert.equal(stationFacilityMeshes.get("escalator-tread:below").length,3);
@@ -62,5 +88,16 @@ module.exports=({context,assert})=>{
     advancePassengerGait(actor,actor.speed/60,1/60);
     drawPassenger(1384,false,actor,0);
     assert.equal(stationPassengerMeshes.get(actor).built,1384);
+    assert(ensureStationRuntime());
+    const runtime=stationTraffic.get(activeLane().id);
+    const rider=makeStationActor("tx",{figure:"man",wheelchair:true});
+    const companion=makeStationCompanion(rider);
+    rider.clearedGate=true;
+    assert(Number.isFinite(companion.queueOffset));
+    Object.assign(companion,gateLocalPoint(runtime.lane,1.04,companion.queueOffset));
+    stationDestinations.push({p:companion,state:"arrival",target:runtime.lane.id});
+    stepStationConcourse(performance.now(),.04);
+    assert(runtime.queues.tx.includes(companion),"先に通過した車いす利用者の付き添いも列に合流できる");
+    assert(!stationDestinations.some(it=>it.p===companion));
   `);
 };

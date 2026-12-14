@@ -352,7 +352,7 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   Object.assign(figure,{style,turnRate:attire.turn*(.94+variation*.12),swing:attire.arm*(.85+variation*.3),
     spacing:attire.spacing,glasses:(behaviorKey>>>17)%100<(figure.stoop?56:style==="office"?32:13),
     scarf:["coat","wool","puffer"].includes(clothing) && variation<.32});
-  return {number,side,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
+  return {number,side,queueOffset:(number%3-1)*.068,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
     originZ,exitZ,
     reactionMs:180+(behaviorKey>>>14)%630,impatience:.72+(behaviorKey>>>9)%65/100,
     idleSide:behaviorKey%2?1:-1,idleWidth:seated?0:.18+(rare%7)*.075,

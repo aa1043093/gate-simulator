@@ -201,7 +201,8 @@ function stationGateDecision(station,p,now,{atMouth=false,settled=false,unreacha
   else intent.blockedSince=null;
   const action=blocked || crowded || cue?.returning?"wait":"continue";
   const decision={action,fault:cue?.fault};
-  const boundToLeader=Boolean(p.familyParent || p.assists);
+  const leader=p.familyParent??p.assists;
+  const boundToLeader=leader && !leader.passed && !leader.clearedGate;
   if(boundToLeader || recovering && !cue?.fault || now<(intent.reviewAt??0) ||
     !cue?.fault && local.x*direction>1.83)
     return decision;
@@ -301,7 +302,7 @@ function stationCrossingForecast(ahead,lateral,closing,cross,clearance,horizon){
 function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal){
   const motion=p.hallMotion;
   const target=Math.atan2(dx,dz);
-  const moving=motion && stationTime-motion.at<130 && Math.hypot(motion.x,motion.z)>.06;
+  const moving=motion && !(p.passContact?.until>stationTime) && stationTime-motion.at<130 && Math.hypot(motion.x,motion.z)>.06;
   const bearing=p.steeringTurn??(moving?Math.atan2(motion.x,motion.z):target);
   const turn=angleDifference(target,bearing);
   const turnRate=p.seated?3.8:p.stationRole?4.4:p.figure?.turnRate??5.8;

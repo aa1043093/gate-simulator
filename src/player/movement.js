@@ -216,6 +216,33 @@ function advanceAmbientPose(p,distance,elapsed){
   p.ambientCue={kind,side,at:now,seconds:kind==="clasp" || kind==="behind"?3.6+(seed%4)*.62:1.05+(seed%7)*.15};
 }
 
+// Resolve travel in the body's frame. Facing can lead or lag the feet
+// when rounding a corner, sidestepping or planting the foot to brake.
+function advancePassengerBalance(p,distance,elapsed,now){
+  const v=distance/elapsed/stationMeters;
+  const previous=p.bodySpeed??v;
+  const motion=p.hallMotion;
+  const moving=v>.04 && motion && motion.at===stationTime;
+  const side=moving?(motion.x*Math.cos(p.facing)-motion.z*Math.sin(p.facing))/stationMeters:0;
+  const turn=moving?clamp(angleDifference(p.facing,p.bodyHeading??p.facing)/elapsed,-3,3):0;
+  const passing=p.passContact?.until>now;
+  const blend=1-Math.exp(-elapsed*7);
+  const follow=(old,target)=>{
+    const next=(old??0)+blend*(target-(old??0));
+    return Math.abs(next-target)<.001?target:next;
+  };
+  p.strideSide=follow(p.strideSide,clamp(side/Math.max(.22,v),-1,1));
+  p.bank=follow(p.bank,clamp(turn*v*.043-side*.045,-.14,.14));
+  const attention=clamp((p.headTurn??0)*.25,-.19,.19);
+  // Beyond a small glance the rib cage joins the turn. Keep a stable
+  // shoulder when committing a card or reaching for a ticket.
+  const orient=p.cardHeld || p.magneticReach || p.stationGesture?0:attention;
+  p.twist=follow(p.twist,passing?.56*p.passContact.side:clamp(-side*.19+turn*.04+orient,-.38,.38));
+  p.thrust=follow(p.thrust,clamp((v-previous)/elapsed*.023,-.085,.105));
+  p.bodySpeed=v;
+  p.bodyHeading=p.facing;
+}
+
 function advancePassengerGait(p,distance,elapsed){
   if(!elapsed)return false;
   const look=p.headTurn??0;
@@ -223,6 +250,7 @@ function advancePassengerGait(p,distance,elapsed){
     p.stillFor=distance<=1e-6?(p.stillFor??0)+elapsed:0;
     advanceAmbientPose(p,distance,elapsed);
     const cue=p.ambientCue,now=stationTime??performance.now();
+    if(!p.seated)advancePassengerBalance(p,distance,elapsed,now);
     const angle=cue?.kind==="look-back"?cue.side*.82:cue?.kind==="scan"?cue.side*.46:cue?.glance??0;
     const glance=angle?angle*Math.sin(Math.PI*clamp((now-cue.at)/(cue.seconds*1000),0,1)):0;
     const bump=p.bumpGlance?.until>now?p.bumpGlance.angle*clamp((p.bumpGlance.until-now)/400,0,1):0;
@@ -265,7 +293,7 @@ function advancePassengerGait(p,distance,elapsed){
   // One pi radians per physical step. Slower steps are shorter and stature
   // changes the step length, so moving the same distance does not fix cadence.
   const fraction=p.jogging?.46:clamp(.22+speed*.13,.24,.39);
-  const step=p.height*fraction*(p.figure?.stoop?.83:1)*(p.strideScale??1);
+  const step=p.height*fraction*(p.npcMotion?1-.44*Math.abs(p.strideSide??0):1)*(p.figure?.stoop?.83:1)*(p.strideScale??1);
   p.gaitStep=previous+(step-previous)*(1-Math.exp(-elapsed*13));
   p.walk=(p.walk+distance*Math.PI/step)%(Math.PI*2);
   return true;
@@ -298,10 +326,14 @@ function passengerLeg(p,shape,side,foot){
     const pelvis=passengerPelvis(p);
     base[0]+=pelvis.sway;
     base[1]+=pelvis.rise;
+    const lateral=p.strideSide??0;
+    base[2]+=x*.15*Math.cos(p.walk)*clamp((p.gaitStep??0)/(h*.32),0,1);
+    ankle[0]-=clamp(foot.z*lateral,-h*.069,h*.069);
+    ankle[2]*=Math.sqrt(Math.max(.04,1-lateral*lateral));
     const length=hip-h*.006;
     // A long step can shorten along the floor without lifting its planted foot.
     const reach=Math.sqrt(Math.max(0,(length-.0001)**2-(ankle[0]-base[0])**2-(ankle[1]-base[1])**2));
-    ankle[2]=clamp(ankle[2],-reach,reach);
+    ankle[2]=base[2]+clamp(ankle[2]-base[2],-reach,reach);
     const span=base.map((value,i)=>ankle[i]-value);
     const axis=unit(span);
     const distance=Math.min(Math.hypot(...span),length-.0001);

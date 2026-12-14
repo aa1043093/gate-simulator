@@ -49,6 +49,29 @@ const optics = (() => {
     return distance<1e-6 || firstCabinetHit(from,normalize(path),distance,cabinets)===null;
   }
 
+  // A pose is sampled by many beams in the same frame. Bound each
+  // oriented box once in the two axes along the cabinet. This also
+  // handles luggage, whose origin need not be the centre of the box.
+  function boundParts(parts){
+    for(const part of parts){
+      const {center,axes,min,max}=part;
+      let left=center[0],right=left,low=center[1],high=low;
+      for(let i=0;i<3;i++){
+        const x=axes[i][0],y=axes[i][1];
+        left+=x*(x<0?max[i]:min[i]);
+        right+=x*(x<0?min[i]:max[i]);
+        low+=y*(y<0?max[i]:min[i]);
+        high+=y*(y<0?min[i]:max[i]);
+      }
+      part.envelope=[left-1e-7,right+1e-7,low-1e-7,high+1e-7];
+    }
+    return parts;
+  }
+  function outside(bounds,x,y,endX,endY){
+    return bounds && (x<bounds[0] && endX<bounds[0] || x>bounds[1] && endX>bounds[1] ||
+      y<bounds[2] && endY<bounds[2] || y>bounds[3] && endY>bounds[3]);
+  }
+
   function firstHit(origin, direction, range, target, cabinets=[]) {
     if (!target) return null;
     if(target.targets){
@@ -61,18 +84,26 @@ const optics = (() => {
     }
     if (target.parts) {
       let closest = null;
-      for (const part of target.parts) {
-        const offset = subtract(origin,part.center);
-        const localOrigin = part.axes.map(axis=>axis.reduce((sum,v,i)=>sum+v*offset[i],0));
-        const localDirection = part.axes.map(axis=>axis.reduce((sum,v,i)=>sum+v*direction[i],0));
-        const hit = firstHit(localOrigin,localDirection,closest ?? range,part);
-        if (hit !== null && reachesBody(step(origin,direction,hit),target.anchor,cabinets)) closest = hit;
+      const x=origin[0],y=origin[1],endX=x+direction[0]*range,endY=y+direction[1]*range;
+      for(const part of target.parts){
+        if(outside(part.envelope,x,y,endX,endY))continue;
+        const hit=boxEntry(origin,direction,closest??range,part,part.axes);
+        if(hit!==null && reachesBody(step(origin,direction,hit),target.anchor,cabinets))closest=hit;
       }
       return closest;
     }
+    return boxEntry(origin,direction,range,target);
+  }
+
+  function boxEntry(origin,direction,range,target,basis=null){
+    // Project onto each local axis only when needed. Keep the original
+    // slab test and early exit without allocating transformed vectors.
+    const center=target.center;
+    const dx=basis?origin[0]-center[0]:0,dy=basis?origin[1]-center[1]:0,dz=basis?origin[2]-center[2]:0;
     let enter = 0, exit = range;
     for (let axis = 0; axis < 3; axis++) {
-      const p = origin[axis], v = direction[axis];
+      const u=basis?.[axis];
+      const p=u?u[0]*dx+u[1]*dy+u[2]*dz:origin[axis],v=u?dot(u,direction):direction[axis];
       const low = target.min[axis], high = target.max[axis];
       if (Math.abs(v) < 1e-9) {
         if (p < low || p > high) return null;
@@ -102,8 +133,10 @@ const optics = (() => {
 
   function firstSurface(origin,direction,range,target,cabinets){
     let closest=null;
+    const x=origin[0],y=origin[1],endX=x+direction[0]*range,endY=y+direction[1]*range;
     for(const body of target.targets ?? [target]){
       for(const part of body.parts ?? [body]){
+        if(outside(part.envelope,x,y,endX,endY))continue;
         const offset=part.axes?subtract(origin,part.center):origin;
         const localOrigin=part.axes?part.axes.map(axis=>dot(axis,offset)):origin;
         const localDirection=part.axes?part.axes.map(axis=>dot(axis,direction)):direction;
@@ -265,5 +298,5 @@ const optics = (() => {
       end: step(beam.start, direction, end),
     };
   }
-  return {through, reflective, reflectiveAxes, firstCabinetHit, matte};
+  return {through, reflective, reflectiveAxes, firstCabinetHit, boundParts, matte};
 })();

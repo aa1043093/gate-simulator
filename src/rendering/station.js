@@ -290,9 +290,93 @@ function stationMonitorSpeakerPoint(board){
   return stationFixturePoint(board,[-.124*stationMeters,(board.height+.128)*stationMeters,.10*stationMeters]);
 }
 
+// Office coordinates are in metres. The front desk is the origin shared
+// by the service target, staff home, console and gate hinges.
+function stationOfficeMesh(){
+  const shell=[],roof=[],curves=new Map(),m=stationMeters;
+  const stone=[.82,.79,.68,1],wall=[.91,.89,.82,1],metal=[.65,.68,.69,1],shadow=[.27,.29,.29,1];
+  const glass=[.44,.74,.86,.18],ink=[.11,.17,.21,1],blue=[.065,.29,.55,1],light=[1,.99,.87,1];
+  const box=(x,X,y,Y,z,Z,color)=>shell.push([[x,y,z],[X,Y,Z],color]);
+  // Glazing and brushed metal return around the two front corners.
+  function corner(side,y,Y,paint,r=.255){
+    if(!curves.has(paint))curves.set(paint,[]);
+    const out=curves.get(paint);
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/20,b=a+Math.PI/20;
+      const pt=(t,h)=>[(-.024+r*Math.cos(t))*m,h*m,side*(1.29+r*Math.sin(t))*m];
+      const arc=[pt(a,y),pt(a,Y),pt(b,Y),pt(b,y)];
+      appendQuad(out,side>0?arc:arc.reverse(),[Math.cos((a+b)/2),0,side*Math.sin((a+b)/2)]);
+    }
+  }
+  for(const [y,Y,color] of [[0,.11,shadow],[.11,.14,metal],[.14,.985,stone],[.985,1.025,metal],
+      [2.08,2.10,shadow],[2.1,2.255,metal],[2.255,2.28,shadow],[2.28,2.70,wall],[2.70,2.73,metal]]){
+    box(.14,.231,y,Y,-1.29,1.29,color);
+    for(const sign of [-1,1]){
+      const z=sign*1.5;
+      box(-2,-.024,y,Y,z-.045,z+.045,color);
+      corner(sign,y,Y,color);
+    }
+  }
+  for(const side of [-1,1]){
+    const z=side*1.50;
+    box(-2,-1.05,1.025,2.08,z-.045,z+.045,wall);
+    box(-1.05,-.024,1.025,2.08,z-.013,z+.013,glass);
+    box(-1.06,-1.012,1.025,2.08,z-.05,z+.05,metal);
+    box(-1.015,-.024,1.32,1.37,z-.048,z+.048,blue);
+    corner(side,1.025,2.08,glass,.236);
+    corner(side,1.32,1.37,blue);
+    const span=(a,b)=>side>0?[a,b]:[-b,-a];
+    box(.185,.203,1.025,2.08,...span(.46,1.29),glass);
+    box(.204,.232,1.32,1.37,...span(.46,1.29),blue);
+    for(const v of [.46,1.276])box(.153,.244,1.01,2.09,...span(v-.017,v+.017),metal);
+    for(const v of [.48,.89,1.27])box(.23,.234,.14,.985,...span(v,v+.006),shadow);
+    box(-2,-1.91,0,2.7,...span(.52,1.55),wall);
+    box(-2.012,-1.9,0,2.17,...span(.515,.56),metal);
+    box(-1.93,-1.89,.02,.12,...span(.52,1.55),shadow);
+    // Framed side notice with timetable stripes.
+    const face=sign=>side*(1.556+sign);
+    const sheet=(x,X,y,Y,depth,col)=>box(x,X,y,Y,Math.min(face(depth),face(depth+.006)),Math.max(face(depth),face(depth+.006)),col);
+    sheet(-1.84,-1.19,1,1.96,0,shadow);
+    sheet(-1.82,-1.21,1.02,1.94,.008,light);
+    sheet(-1.80,-1.23,1.75,1.91,.016,blue);
+    for(let i=0;i<6;i++)sheet(-1.76,-1.27,1.13+i*.099,1.16+i*.099,.016,i===3?blue:metal);
+  }
+  box(-2,-1.89,2.12,2.71,-.54,.54,wall);
+  box(-2,-1.88,2.08,2.14,-.55,.55,metal);
+  box(-.24,.27,.97,1,-1.29,1.29,metal);
+  box(.164,.21,1.39,2.08,-.44,.44,glass);
+  box(.164,.25,1.38,1.417,-.455,.455,metal);
+  box(.237,.34,1.001,1.017,-.44,.44,ink);
+  box(.218,.323,1.018,1.027,-.26,.10,[.09,.47,.44,1]);
+  box(.215,.26,1.03,1.36,.48,.923,metal);
+  box(.22,.25,2.315,2.623,-.68,.68,shadow);
+  box(.25,.254,2.334,2.61,-.66,.66,[.41,.54,.65,1]);
+  // Desk terminal, folders, partition trim and illuminated sign.
+  box(-.06,.117,1.02,1.05,-1,-.6,ink);
+  box(.012,.04,1.05,1.23,-.84,-.77,metal);
+  box(-.035,.068,1.19,1.51,-1.06,-.555,shadow);
+  box(-.037,-.035,1.208,1.49,-1.04,-.57,blue);
+  for(let j=0;j<4;j++)box(-.16,.075,1.003+j*.026,1.029+j*.026,.67,1.10,[light,metal,light,blue][j]);
+  box(.19,.50,2.27,2.67,.28,1.49,shadow);
+  box(.493,.51,2.294,2.648,.31,1.46,light);
+  roof.push([[-2,2.71,-1.54],[.05,2.79,1.54],wall],[[-1.24,2.684,-.95],[-.94,2.71,.95],light]);
+  const meshes=stationBlockMeshes(shell,"駅務室");
+  for(const [color,data] of curves)meshes.push(upload(new Float32Array(data),color,"駅務室コーナー"));
+  for(const part of meshes)if(part.color===metal)part.finish=1;
+  for(const part of stationBlockMeshes(roof,"駅務室天井"))meshes.push({...part,officeRoof:true});
+  for(const label of [stationGateLabel("office",.512,2.297,2.645,.312,1.458),stationGateLabel("counter",.261,1.10,1.24,.49,.915)])
+    if(label.artwork)meshes.push({...label.mesh,plate:label.artwork});
+  return meshes;
+}
+
 function stationCounterMesh(style){
   const key="counter:"+style;
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
+  if(style==="office"){
+    const parts=stationOfficeMesh();
+    stationFacilityMeshes.set(key,parts);
+    return parts;
+  }
   const halfWidth=stationCounterStyles[style], top=stationCounterHeight;
   const desk=style==="window"?[.55,.59,.59,1]:[.74,.70,.63,1];
   const panel=[.54,.53,.48,1],trim=[.22,.28,.29,1],metal=[.49,.55,.56,1];
@@ -741,10 +825,17 @@ function stationGateLabelTexture(kind){
   const canvas=document.createElement("canvas");
   canvas.width=kind==="flap"?532:48;
   canvas.height=kind==="flap"?268:528;
+  if(kind==="office"){canvas.width=780;canvas.height=230;}
   if(kind==="counter"){canvas.width=720;canvas.height=180;}
   const ctx=canvas.getContext("2d");
   if(typeof ctx?.fillText!=="function")return null;
-  if(kind==="counter"){
+  if(kind==="office"){
+    ctx.fillStyle="#fffce9";ctx.fillRect(0,0,780,230);
+    ctx.fillStyle="#252d33";ctx.font="bold 93px sans-serif";ctx.fillText("改札口",451,151);
+    ctx.font="bold 52px sans-serif";ctx.fillText("精算・ご案内",35,104);
+    ctx.font="34px sans-serif";ctx.fillText("Fare adjustment",34,166);
+    ctx.fillRect(397,34,3,162);
+  }else if(kind==="counter"){
     ctx.fillStyle="#143f50";ctx.fillRect(0,0,720,180);
     ctx.fillStyle="#ffb531";ctx.fillRect(0,0,12,180);
     ctx.fillStyle="#f5fafb";ctx.font="bold 70px sans-serif";ctx.fillText("ご案内",199,86);
@@ -1055,6 +1146,7 @@ function drawStation(time,cameraMatrix,eye){
         [0,stationMonitorRise].flatMap(y=>[-1,1].map(side=>screen(y,side*stationMonitorFace.halfWidth))));
     }else if(kind==="counter"){
       for(const part of stationCounterMesh(item.style)){
+        if(part.officeRoof && eye[1]>2.70*stationMeters)continue;
         if(part.color[3]<1)glass.push({part,pose});
         else draw(part,pose,!!part.plate,1,part.plate);
       }
