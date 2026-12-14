@@ -55,7 +55,7 @@ function advancePassengerMovement(time){
     let nextZ=clamp(p.z+dz*stride,lane.setFrame?-lateralReach:left-lane.offset,
       lane.setFrame?lateralReach:right-lane.offset);
     if(!canWalkAt(p.x,nextZ))nextZ=p.z;
-    let nextX=limitAtFlaps(p.x,clamp(p.x+dx*stride,-reach,reach),nextZ,elapsed);
+    let nextX=clamp(p.x+dx*stride,-reach,reach);
     if(!canWalkAt(nextX,nextZ))nextX=p.x;
     const world=gateLocalPoint(lane,p.x,p.z),wanted=gateLocalPoint(lane,nextX,nextZ);
     const worldNext=resistStationGate(p,world.x,world.z,wanted.x,wanted.z,elapsed);
@@ -74,9 +74,15 @@ function advancePassengerMovement(time){
     }
     const step=gateLocalPoint(lane,nextX,nextZ);
     const people=stationPeopleInBounds(p,world.x,world.z,step.x,step.z,1,!!stationLaneContext);
-    const [bodyX,bodyZ]=stationResolveBodyContact(p,world.x,world.z,step.x,step.z,people,elapsed,time,
+    let [bodyX,bodyZ]=stationResolveBodyContact(p,world.x,world.z,step.x,step.z,people,elapsed,time,
       (x,z)=>{const local=gateRelativePoint(lane,x,z);return clear(local.x,local.z);});
     ({x:nextX,z:nextZ}=gateRelativePoint(lane,bodyX,bodyZ));
+    const fraction=flapStepFraction(p,nextX,nextZ,elapsed);
+    if(fraction<1){
+      nextX=p.x+(nextX-p.x)*fraction;
+      nextZ=p.z+(nextZ-p.z)*fraction;
+      ({x:bodyX,z:bodyZ}=gateLocalPoint(lane,nextX,nextZ));
+    }
     const moved=Math.hypot(nextX-p.x,nextZ-p.z);
     distanceMoved=moved;
     longitudinalVelocity=elapsed>0?(nextX-p.x)/elapsed:0;
@@ -86,7 +92,6 @@ function advancePassengerMovement(time){
     trackStationFenceMovement(p,world.x,world.z,bodyX,bodyZ,time);
     if(moved>1e-8 && !stationLaneContext)followTravelerLane();
     if(p.cardHeld && fareMediaDistance(p,p.reader)>fareMediaReach)finishPassengerTap(p,time);
-    if(p.flapContact && !inLane(p.z+activeLane().offset-p.flapContact.lane.offset,p.flapContact.lane))p.flapContact=null;
     p.travelHeading=isFirstPerson()?null:Math.atan2(-dx,-dz);
     if(isFirstPerson()){
       p.facing=firstView.azimuth;
@@ -224,23 +229,31 @@ function advancePassengerBalance(p,distance,elapsed,now){
   const motion=p.hallMotion;
   const moving=v>.04 && motion && motion.at===stationTime;
   const side=moving?(motion.x*Math.cos(p.facing)-motion.z*Math.sin(p.facing))/stationMeters:0;
-  const turn=moving?clamp(angleDifference(p.facing,p.bodyHeading??p.facing)/elapsed,-3,3):0;
+  const turn=p.bodyHeading==null?0:clamp(angleDifference(p.facing,p.bodyHeading)/elapsed,-5,5);
   const passing=p.passContact?.until>now;
   const blend=1-Math.exp(-elapsed*7);
   const follow=(old,target)=>{
     const next=(old??0)+blend*(target-(old??0));
     return Math.abs(next-target)<.001?target:next;
   };
+  // At a standing turn the feet step around the supporting leg. Use
+  // angular travel at hip width, without adding translational speed.
+  const pivot=clamp((Math.abs(turn)-.62)*.50,0,1)*clamp(1-v/.58,0,1);
+  p.pivotWeight=follow(p.pivotWeight,pivot);
   p.strideSide=follow(p.strideSide,clamp(side/Math.max(.22,v),-1,1));
   p.bank=follow(p.bank,clamp(turn*v*.043-side*.045,-.14,.14));
   const attention=clamp((p.headTurn??0)*.25,-.19,.19);
   // Beyond a small glance the rib cage joins the turn. Keep a stable
   // shoulder when committing a card or reaching for a ticket.
-  const orient=p.cardHeld || p.magneticReach || p.stationGesture?0:attention;
-  p.twist=follow(p.twist,passing?.56*p.passContact.side:clamp(-side*.19+turn*.04+orient,-.38,.38));
+  const fixed=p.cardHeld || p.magneticReach || p.stationGesture;
+  const trail=p.caseHand?-.16*p.caseHand:0;
+  const natural=clamp(-side*.19+turn*.04+(fixed?0:attention+trail),-.38,.38);
+  const tuck=!fixed && p.nearShoulder?.until>now?p.nearShoulder.turn:0;
+  p.twist=follow(p.twist,tuck || (passing?.56*p.passContact.side:natural));
   p.thrust=follow(p.thrust,clamp((v-previous)/elapsed*.023,-.085,.105));
   p.bodySpeed=v;
   p.bodyHeading=p.facing;
+  return pivot*Math.abs(turn)*elapsed*p.height*.093;
 }
 
 function advancePassengerGait(p,distance,elapsed){
@@ -250,7 +263,7 @@ function advancePassengerGait(p,distance,elapsed){
     p.stillFor=distance<=1e-6?(p.stillFor??0)+elapsed:0;
     advanceAmbientPose(p,distance,elapsed);
     const cue=p.ambientCue,now=stationTime??performance.now();
-    if(!p.seated)advancePassengerBalance(p,distance,elapsed,now);
+    if(!p.seated)distance=Math.max(distance,advancePassengerBalance(p,distance,elapsed,now));
     const angle=cue?.kind==="look-back"?cue.side*.82:cue?.kind==="scan"?cue.side*.46:cue?.glance??0;
     const glance=angle?angle*Math.sin(Math.PI*clamp((now-cue.at)/(cue.seconds*1000),0,1)):0;
     const bump=p.bumpGlance?.until>now?p.bumpGlance.angle*clamp((p.bumpGlance.until-now)/400,0,1):0;
@@ -285,18 +298,20 @@ function advancePassengerGait(p,distance,elapsed){
     p.gaitRun=Math.abs(next-target)<.001?target:next;
   }
   const previous=p.gaitStep??0;
-  if(distance<=1e-6){
-    p.gaitStep=previous>p.height*.001?previous*Math.exp(-elapsed*13):0;
-    return p.gaitStep!==previous || (p.headTurn??0)!==look;
-  }
-  const speed=distance/elapsed*cabinetLengthCm/100;
-  // One pi radians per physical step. Slower steps are shorter and stature
-  // changes the step length, so moving the same distance does not fix cadence.
-  const fraction=p.jogging?.46:clamp(.22+speed*.13,.24,.39);
-  const step=p.height*fraction*(p.npcMotion?1-.44*Math.abs(p.strideSide??0):1)*(p.figure?.stoop?.83:1)*(p.strideScale??1);
-  p.gaitStep=previous+(step-previous)*(1-Math.exp(-elapsed*13));
-  p.walk=(p.walk+distance*Math.PI/step)%(Math.PI*2);
-  return true;
+  const moving=distance>1e-6;
+  if(moving){
+    const speed=distance/elapsed*cabinetLengthCm/100;
+    // One pi radians per physical step. Slower steps are shorter and stature
+    // changes the step length, so moving the same distance does not fix cadence.
+    const fraction=p.jogging?.46:clamp(.22+speed*.13,.24,.39);
+    const step=p.height*fraction*(p.npcMotion?1-.44*Math.abs(p.strideSide??0):1)*(p.figure?.stoop?.83:1)*
+      (p.strideScale??1)*(1-.48*(p.pivotWeight??0));
+    p.gaitStep=previous+(step-previous)*(1-Math.exp(-elapsed*13));
+    const phase=distance*Math.PI/step;
+    p.walk=(p.walk+(stationBackingUp(p)?2*Math.PI-phase:phase))%(Math.PI*2);
+  }else p.gaitStep=previous>p.height*.001?previous*Math.exp(-elapsed*13):0;
+  if(p.baggage==="suitcase")updateStationCaseReach(p,elapsed);
+  return moving || p.gaitStep!==previous || (p.headTurn??0)!==look;
 }
 
 function passengerFootfall(p,side){
@@ -304,7 +319,7 @@ function passengerFootfall(p,side){
   const cycle=(p.walk/(Math.PI*2)+(side===1?.5:0))%1;
   const run=p.gaitRun??Number(!!p.jogging);
   const stance=.60-.14*run;
-  const reach=step*stance;
+  const reach=step*stance*(1-.84*(p.pivotWeight??0));
   if(cycle<stance)return {z:reach*(2*cycle/stance-1),lift:0};
   const swing=(cycle-stance)/(1-stance);
   const forward=swing*swing*(3-2*swing);

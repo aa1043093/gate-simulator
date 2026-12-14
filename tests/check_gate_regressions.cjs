@@ -423,7 +423,7 @@ module.exports=({context,assert,elements,advance})=>{
     markBreakthroughTraveler(lane,stationPlayer,"tx");
     const before=barrierX["rx-end"]-.061;
     Object.assign(stationPlayer,{x:before,z:0});
-    withStationLane(station,()=>limitAtLaneFlaps(lane,before,before+.012,0,.016,stationPlayer,null));
+    withStationLane(station,()=>flapStepFraction(stationPlayer,before+.012,0,.016));
     assert(restingFlapClosed(lane,"rx-end") && !restingFlapClosed(lane,"tx-end"),"戻る本人が来ても元の閉扉を保つ");
     assert(!startBreakthroughReturn(lane,{},"rx"),"別の人には引き返し扱いを引き継がない");
     const returning=startBreakthroughReturn(lane,stationPlayer,"rx",{});
@@ -613,9 +613,10 @@ module.exports=({context,assert,elements,advance})=>{
     const movement=station.flaps[pair],x=barrierX[pair];
     movement.value=1;
     withStationLane(station,()=>{
-      limitAtLaneFlaps(lane,x-.052,x-.035,-lane.width/2+.028,.04,player,null);
+      const z=-lane.width/2+.028;
+      laneFlapStepFraction(lane,{x:x-.052,z},{x:x-.035,z},.04,player,null);
       assert(player.flapContact?.leaves.tx && !player.flapContact.leaves.rx);
-      advanceFlapFlex(lane,pair,movement,now);
+      advanceFlapFlex(lane,movement,now);
       assert.notEqual(movement.flex.tx,0);
       assert.equal(movement.flex.rx,0,"片側の押し込みが反対側のヒンジに伝わらない");
     },player);

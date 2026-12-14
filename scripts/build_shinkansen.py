@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from common import ASSETS, SRC, OUTPUT, viewer_template, recordings
+from passenger_lcd import passenger_lcd_assets
 from gate_profiles import (extrude, horizontal_bounds, housing_skin, housing_spans, led_panel, molded_leaf,
                            outline, outside_housings, paint_for, pocket_lining)
 
@@ -1121,7 +1122,7 @@ replace('for(const offset of [-.010,.010])appendDeckPatch(tabs,[x,y+.0019,z+offs
 replace('</style>', 'label:has(> #tx-window),label:has(> #rx-window){display:none}\n</style>')
 replace("const fixedView={azimuth:.75,elevation:.77,distance:2.65,",
         "const fixedView={azimuth:.75,elevation:.60,distance:1.85,")
-passenger_lcd=json.loads((ASSETS/"lcd/passenger_lcd.json").read_text())
+passenger_lcd=passenger_lcd_assets(ASSETS / "lcd")
 replace("setupLayout();\nsetupLane();", (SRC/"models/shinkansen/surfaces.js").read_text().replace("__ART__",json.dumps(artwork))
         .replace("__PASSENGER_LCD__",json.dumps(passenger_lcd,separators=(",",":")))+
         "\n"+(SRC/"models/shinkansen/reset_buttons.js").read_text()+

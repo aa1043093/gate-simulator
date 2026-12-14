@@ -166,7 +166,7 @@ module.exports=({context,assert})=>{
     const school=stationParty,staff=stationStaff.get("attendant");
     school.intruderAt=null;
     assert.equal(school.door,door);
-    assert.equal(school.openAngle,Math.PI/2,"A partially open leaf is opened fully before admitting a new group");
+    assert.equal(school.doors[0].openAngle,Math.PI/2,"A partially open leaf is opened fully before admitting a new group");
     assert(staff);
     const arrivals=new Set(),departures=new Set();
     let steppedAside=false,admittedBeforeClear=false;
@@ -189,6 +189,48 @@ module.exports=({context,assert})=>{
     assert(!stationParty && !stationPartyClearances.size);
     assert.equal(stationFenceDoorState("fenceDoor").angle,0);
     finishStation();
+  `);
+  run(`
+    for(const id of Object.keys(stationFixtures))delete stationFixtures[id];
+    const S=stationMeters;
+    for(const side of laneSides){
+      const [left,right]=layoutBounds();
+      const first={...defaultStationFixture("fenceDoor"),x:0,z:left-.86*S,length:1.2,yaw:0};
+      stationFixtures.fenceDoor={...first,z:right+.78*S,partyAllowed:false};
+      stationFixtures["fenceDoor-2"]=first;
+      stationFixtures["fenceDoor-3"]={...first,x:1.82*S};
+      stationNavigationCache.clear();
+      const sets=stationPartyDoorSets(decodeStationFixtures(stationFixtures,true));
+      assert.equal(sets.length,2);
+      assert(validStationPartyDoors(sets));
+      assert(!stationPartyRouteEnabled(sets[0]));
+      sets[1].doors[0].door.partyAllowed=false;
+      assert(!validStationPartyDoors(sets),"Cannot select half of a double fence");
+      sets[1].doors[1].door.partyAllowed=false;
+      assert(!validStationPartyDoors(sets),"At least one route must remain");
+      stationExtrasSeed=16179911;
+      stationAccepting=false;
+      byId("station-group-count").value="10";
+      byId("station-group-leaders").value="1";
+      assert(beginStationParty(side,true,false));
+      const group=stationParty,opened=new Set();
+      group.intruderAt=null;
+      assert.equal(group.doors.length,2);
+      assert.equal(group.doors[0].id,side==="tx"?"fenceDoor-3":"fenceDoor-2");
+      for(let i=0;i<2500 && (stationParty || stationPartyClearances.size);i++){
+        stepStationSlice((stationTime??0)+40);
+        for(const {id,gate,openAngle} of group.doors){
+          if(gate.motion?.actor && gate.motion.opening)opened.add(id);
+          if(stationParty && group.open)assert.equal(gate.angle,openAngle);
+        }
+        assert.equal(stationFenceDoorState("fenceDoor").angle,0);
+      }
+      assert.equal(opened.size,2);
+      assert.equal(group.crossed,11);
+      assert(!stationParty && !stationPartyClearances.size);
+      assert(group.doors.every(({gate})=>!gate.angle && !gate.motion));
+      finishStation();
+    }
   `);
   console.log("団体が間隔の異なる列を作り、両方向の自動改札と柵の扉から全員通過することを確認");
 };

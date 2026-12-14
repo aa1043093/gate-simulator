@@ -137,6 +137,7 @@ function placeStationPortalTraveler(item,now,elapsed){
   const distance=moving?Math.hypot(x-p.x,z-p.z):0;
   Object.assign(p,{x,z,sceneLift:height,facing:(fixture.yaw+(arriving?-90:90))*Math.PI/180});
   p.baggageFacing=p.facing;
+  if(p.baggage==="suitcase")p.caseOffset=(p.caseOffset??0)*Math.exp(-elapsed*11);
   advancePassengerGait(p,elapsed?distance:0,elapsed);
   if(done){
     item.portalTrip=null;
@@ -391,6 +392,57 @@ function requestStationLaneMode(lane,mode){
   schedule();
 }
 
+// A wheeled case follows the previous heading through a turn. Walking
+// beside it in the hall leaves the heels clear. Draw it in behind the
+// body before the cabinet starts, with enough room for its outer corner.
+function advanceStationBaggage(p,moved,elapsed,lane){
+  if(p.baggage!=="suitcase"){
+    if(p.baggage)p.baggageFacing=p.facing;
+    return;
+  }
+  const along=lane?Math.abs(p.x)-.5:Infinity;
+  const free=smoothWalletStep(clamp(along/(.80*stationMeters),0,1));
+  const lag=angleDifference(p.baggageFacing??p.facing,p.facing)*Math.exp(-moved/(.34*stationMeters)-elapsed*.75);
+  p.baggageFacing=p.facing+clamp(lag,-.55,.55)*free;
+  const side=p.caseHand;
+  const relaxed=(p.largeCase?.108:.128)*stationMeters;
+  const crowd=p.nearShoulder?.until>stationTime && p.nearShoulder.side===side;
+  const wide=relaxed*(crowd?.12:1);
+  let shift=wide*free;
+  if(lane && free<1){
+    const cross=-Math.sin(p.baggageFacing)*side;
+    const back=Math.cos(p.baggageFacing);
+    // In local lane coordinates, z is the transverse axis.
+    const closest=lane.width/2-.014*stationMeters-Math.sign(cross)*(p.z+back*.29*stationMeters)-Math.abs(back)*.12*stationMeters;
+    const space=closest/Math.max(.65,Math.abs(cross))-(p.largeCase?.32:.25)*stationMeters;
+    const tuck=clamp(space,-.16*stationMeters,.02*stationMeters);
+    shift+=tuck*(1-free);
+    if(along<.08*stationMeters)shift=Math.min(shift,tuck);
+  }
+  const previous=(p.caseOffset??0)*side;
+  const eased=shift+(previous-shift)*Math.exp(-elapsed*9);
+  const offset=along<.08*stationMeters?Math.min(shift,eased):eased;
+  p.caseOffset=side*(Math.abs(offset-shift)<.001*stationMeters?shift:offset);
+}
+
+// The person straightens after stopping, even while waiting in a queue.
+function updateStationCaseReach(p,elapsed){
+  const side=p.caseHand;
+  const body=passengerDimensions(p);
+  const [x,y,z]=upperBodyTransform(p).point([side*body.shoulder*.89,body.collar-.016*p.height,0]);
+  const arm=body.upperArmLength+body.forearmLength+.39*.43*body.handLength;
+  const lateral=(p.caseOffset??0)+side*.16*stationMeters-x,drop=y-p.caseGrip/cabinetLengthCm;
+  const gap=lateral*lateral+drop*drop;
+  const reachAt=fraction=>stationCaseHandleZ/cabinetLengthCm-z-Math.sqrt(Math.max(0,(arm*fraction)**2-gap));
+  // The rolling case trails the wrist on a stride and coasts up to the
+  // traveller when braking. Reserve a small bend at full extension.
+  const stride=clamp((p.gaitStep??0)/(.24*p.height),0,1);
+  const limit=reachAt(.995);
+  const target=clamp(reachAt(.968),-.078*stationMeters*stride,0);
+  const eased=target+((p.casePull??0)-target)*Math.exp(-elapsed*10);
+  p.casePull=Math.max(limit,Math.abs(eased-target)<.001*stationMeters?target:eased);
+}
+
 function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null,worldOffset=throughFlaps?activeLane().offset:0,stopAtGoal=true,people){
   const dx=x-p.x,dz=z-p.z,distance=Math.hypot(dx,dz);
   const lane=throughFlaps?activeLane():p.queuedIn?.lane,depth=gateX(lane);
@@ -409,10 +461,10 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
     advancePassengerGait(p,0,elapsed);
     return true;
   }
-  const [nextX,nextZ]=stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal);
+  const inHall=!!obstacles && !throughFlaps;
+  const [nextX,nextZ]=stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall);
   const fraction=Math.min(1,p.moveSpeed*elapsed/distance);
-  let walkX=throughFlaps?limitAtFlaps(p.x,nextX,p.z,elapsed):nextX;
-  let walkZ=nextZ;
+  let walkX=nextX,walkZ=nextZ;
   if(throughFlaps && !canWalkAt(walkX,walkZ)){
     if(canWalkAt(walkX,p.z)){
       walkZ=p.z;
@@ -451,9 +503,17 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
     else {walkX=p.x;walkZ=p.z;}
   }
   const next=toWorld(walkX,walkZ);
-  const [bodyX,bodyZ]=stationResolveBodyContact(p,worldX,worldZ,next.x,next.z,people,elapsed,
-    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);},!!obstacles && !throughFlaps);
+  let [bodyX,bodyZ]=stationResolveBodyContact(p,worldX,worldZ,next.x,next.z,people,elapsed,
+    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);},inHall);
   ({x:walkX,z:walkZ}=fromWorld(bodyX,bodyZ));
+  if(throughFlaps){
+    const allowed=flapStepFraction(p,walkX,walkZ,elapsed);
+    if(allowed<1){
+      walkX=p.x+(walkX-p.x)*allowed;
+      walkZ=p.z+(walkZ-p.z)*allowed;
+      ({x:bodyX,z:bodyZ}=toWorld(walkX,walkZ));
+    }
+  }
   const movedX=walkX-p.x,movedZ=walkZ-p.z,moved=Math.hypot(movedX,movedZ);
   if(elapsed && moved+geometryTolerance<Math.hypot(nextX-p.x,nextZ-p.z))p.moveSpeed=Math.min(p.moveSpeed,moved/elapsed);
   p.jogging=!!p.running && moved>elapsed*.57;
@@ -462,7 +522,8 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
     // When slipping past someone, retain the intended travel direction.
     // Feet can step laterally while the shoulders turn through the gap.
     const passing=p.passContact?.until>stationTime;
-    const target=passing?Math.atan2(-dx,-dz):heading;
+    const target=stationBackingUp(p)?Math.atan2(p.x-p.hallYield.other.x,p.z-p.hallYield.other.z):
+      passing?Math.atan2(-dx,-dz):heading;
     p.facing+=angleDifference(target,p.facing)*(1-Math.exp(-elapsed*(passing?4:9)));
   }
   p.x=walkX;
@@ -470,12 +531,8 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   indexStationMovement(p,bodyX,bodyZ);
   trackStationFenceMovement(p,worldX,worldZ,bodyX,bodyZ,stationTime??performance.now());
   p.hallMotion={x:elapsed?movedX/elapsed:0,z:elapsed?movedZ/elapsed:0,at:stationTime};
+  if(p.baggage)advanceStationBaggage(p,moved,elapsed,lane);
   advancePassengerGait(p,moved,elapsed);
-  if(moved>1e-6){
-    const drag=p.baggage==="suitcase" && !throughFlaps && !p.queuedIn && p.baggageFacing!=null;
-    const lag=drag?angleDifference(p.baggageFacing,p.facing)*Math.exp(-moved/(.34*stationMeters)):0;
-    p.baggageFacing=p.facing+clamp(lag,-.52,.52);
-  }
   return Math.hypot(x-walkX,z-walkZ)<1e-6;
 }
 

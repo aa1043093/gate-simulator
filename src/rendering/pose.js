@@ -1,6 +1,7 @@
 function passengerHeadTransform(p,upper,head,pitch=0){
   if(p.posture==="stoop" && p.figure?.curvature)pitch+=.30*p.figure.curvature;
-  const yaw=p.headTurn??0;
+  // Keep the gaze on the path as the upper body turns sideways.
+  const yaw=(p.headTurn??0)-.68*(p.twist??0);
   if(!yaw && !pitch)return upper;
   const c=Math.cos(yaw),s=Math.sin(yaw);
   const cp=Math.cos(pitch),sp=Math.sin(pitch),pivot=head.center-head.ry*.86;
@@ -477,10 +478,7 @@ function stepFollowingPassengers(elapsed){
     const step=Math.sign(delta)*Math.min(Math.abs(delta),.31*elapsed);
     let distance=0;
     if(Math.abs(step)>.00001){
-      const main=passenger;
-      passenger=traveler;
-      const next=limitAtFlaps(traveler.x,traveler.x+step,traveler.z,elapsed);
-      passenger=main;
+      const next=traveler.x+step*flapStepFraction(traveler,traveler.x+step,traveler.z,elapsed);
       if(canWalkAt(next,traveler.z)){
         distance=Math.abs(next-traveler.x);
         traveler.x=next;

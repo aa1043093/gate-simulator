@@ -2,6 +2,65 @@ module.exports=({context,assert})=>{
   context.assert=assert;
   context.runTrafficTest(`
     {
+      const savedTime=stationTime;
+      for(const mode of ["exchange","idle","close"]){
+        stationStaff.clear();
+        Object.assign(stationFixtures,{attendant:{x:1.85,z:mode==="idle"?0:1,yaw:0},guard:{x:1.85,z:-1,yaw:180}});
+        syncStationStaff();
+        const a=stationStaff.get("attendant"),b=stationStaff.get("guard");
+        a.z=mode==="idle"?0:mode==="close"?-.13:-1;
+        b.z=mode==="close"?.13:1;
+        a.returning=mode!=="idle";
+        b.returning=true;
+        let separation=Infinity,shift=0,finished=false;
+        for(let f=0;f<260;f++){
+          stationTime=10+40*f;
+          refreshStationPeople();
+          stepStationStaff(stationTime,.04);
+          separation=Math.min(separation,Math.hypot(a.z-b.z,a.x-b.x));
+          shift=Math.max(shift,Math.abs(a.x-a.home.x));
+          if(Math.hypot(a.z-a.home.z,a.x-a.home.x)+Math.hypot(b.z-b.home.z,b.x-b.home.x)<.001){
+            finished=true;
+            break;
+          }
+        }
+        assert(finished,"Both workers must reach their posts ("+mode+")");
+        const minimum=mode==="exchange"?.48:.25;
+        assert(separation>minimum*stationMeters,"Use shoulder clearance when the aisle is free ("+mode+")");
+        assert(shift>.21*stationMeters,"Even a stationary worker steps out of the way ("+mode+")");
+      }
+      // There is no room to pass inside this 60 cm opening. The first
+      // reachable space is outside one of the two ends.
+      const m=stationMeters,center=1.43;
+      stationStaff.clear();
+      stationFixtures.attendant={x:center,z:2.25*m,yaw:180};
+      stationFixtures.guard={x:center,z:-2.25*m,yaw:180};
+      syncStationStaff();
+      const workers=[stationStaff.get("attendant"),stationStaff.get("guard")];
+      const walls=[-1,1].map(dir=>stationObstacle(stationWalkingRadius(workers[0]),
+        [1,0,center+dir*.40*m,0],[-.1,.1,-1.09,1.09].map(v=>v*m)));
+      const home=p=>Math.hypot(p.x-p.home.x,p.z-p.home.z)<.035*m;
+      let backed=false;
+      for(const p of workers){p.z=-p.home.z;p.returning=true;}
+      for(let f=0;f<380 && !workers.every(home);f++){
+        stationTime=10+40*f;
+        refreshStationPeople();
+        for(const p of workers){
+          if(home(p))continue;
+          const x=p.x,z=p.z;
+          walkStationHallDirect(p,p.home.x,p.home.z,.04,false,walls);
+          if(stationBackingUp(p) && (p.z-z)*Math.cos(p.facing)>.01*m)backed=true;
+          assert(stationClearSegment(x,z,p.x,p.z,walls));
+        }
+      }
+      assert(backed && workers.every(home),"A staff member steps back and yields outside the narrow passage");
+      delete stationFixtures.attendant;
+      delete stationFixtures.guard;
+      stationStaff.clear();
+      stationPeopleGrid=null;
+      stationTime=savedTime;
+    }
+    {
       const roster=Array.from({length:128},(_,i)=>createStationClerk("test-"+i,"guard",{},332));
       assert(new Set(roster.map(p=>p.figure.jaw)).size>100);
       assert.equal(new Set(roster.map(p=>p.figure.stationFeminine)).size,2);
@@ -74,6 +133,64 @@ module.exports=({context,assert})=>{
       }
       assert(a.x>.5*m && b.x<-.5*m,"対面で止まらず、壁際でも相手の空けた側を通る");
     }
+    {
+      const before=stationTime,seed=stationSeed,serial=stationSerial,m=stationMeters;
+      stationTime=10;
+      const p=makeStationActor("tx",{figure:"woman",baggage:"",phone:false});
+      Object.assign(p,{x:1.6,z:0,facing:0});
+      const start=p.walk;
+      let turning=0;
+      for(let i=0;i<130;i++){
+        stationTime+=40;
+        walkStationActor(p,1.6,1.6*m,.04,false,1,[]);
+        if(p.pivotWeight>.45 && p.walk!==start && p.z<.1*m)turning++;
+      }
+      assert(turning>3 && Math.abs(p.z-1.6*m)<.02*m,"Steps into an about-face from rest");
+      for(const side of ["tx","rx"])for(const caseHand of [-1,1]){
+        const actor=makeStationActor(side,{figure:caseHand===1?"woman":"man",baggage:"suitcase",largeCase:true,caseHand,phone:false});
+        const dir=side==="tx"?1:-1;
+        const lane={width:.58*m};
+        let wide=0,largest=0,near=0;
+        Object.assign(actor,{x:2*dir,z:dir*caseHand*-.027*m});
+        for(let i=0;i<90;i++){
+          actor.x-=.021*dir;
+          stationTime+=40;
+          advanceStationBaggage(actor,.021,.04,lane);
+          advancePassengerGait(actor,.021,.04);
+          if(Math.abs(actor.x)>.95)wide=Math.max(wide,Math.abs(actor.caseOffset));
+          const {palm}=passengerLimbs(actor,stationTime).find(limb=>limb.armJoints?.side===caseHand).armJoints;
+          const grip=stationBaggageGrip(actor,caseHand);
+          largest=Math.max(largest,Math.hypot(...sub(passengerPlacement(actor).point(palm),grip)));
+          if(Math.abs(actor.x)<.5){
+            const [box]=stationBaggageBounds(actor);
+            near=Math.max(near,Math.abs(box.center[2]+box.axes[0][2]*.32*m*caseHand));
+          }
+        }
+        assert(wide>.085*m && near<lane.width/2 && largest<.012*m,"Case clears the cabinet while the palm keeps its grip");
+      }
+      for(const figure of ["man","woman","olderMan","olderWoman"])for(const caseHand of [-1,1]){
+        const actor=makeStationActor("tx",{figure,baggage:"suitcase",caseHand,largeCase:caseHand>0,phone:false});
+        // A newly spawned passenger can have to wait before taking a first step.
+        advancePassengerGait(actor,0,.04);
+        assert(Number.isFinite(actor.casePull),"A stationary case has a valid pose before its first movement");
+        let maxGap=0;
+        for(let i=0;i<26;i++){
+          stationTime+=55;
+          actor.facing+=i<13?.20:-.17;
+          actor.hallMotion={x:-.45*Math.sin(actor.facing),z:-.45*Math.cos(actor.facing),at:stationTime};
+          advanceStationBaggage(actor,.025,.055,null);
+          advancePassengerGait(actor,.025,.055);
+          const palm=passengerLimbs(actor,stationTime).find(l=>l.armJoints?.side===caseHand).armJoints.palm;
+          const grip=stationBaggageGrip(actor,caseHand);
+          const gap=Math.hypot(...sub(passengerPlacement(actor).point(palm),grip));
+          maxGap=Math.max(maxGap,gap);
+        }
+        assert(maxGap<.004*m,"The suitcase pivots around the hand during turns ("+figure+", "+caseHand+")");
+      }
+      stationTime=before;
+      stationSeed=seed;
+      stationSerial=serial;
+    }
     const near=stationCrossingForecast(1,1,1,-1,.3,1.2);
     assert(near && near.crossing && near.time===1);
     assert(!stationCrossingForecast(1,1,1,1,.3,1.2));
@@ -100,6 +217,11 @@ module.exports=({context,assert})=>{
     assert.throws(()=>decodeStationDecor({...custom,ceiling:0}));
     assert.throws(()=>decodeStationDecor({...custom,paths:[[0,Infinity,0,0]]}));
     assert.equal(decodeStationDecor().surface,"auto");
+    assert.equal(custom.surfaceInside,"check","Legacy floor designs cover both sides");
+    const newFloor=decodeStationDecor({...custom,surfaceInside:"slate"});
+    assert.equal(newFloor.surface,"check");
+    assert.equal(newFloor.surfaceInside,"slate");
+    assert.throws(()=>decodeStationDecor({...custom,surfaceInside:"unsupported"}));
     const item={level:"below",yaw:0,x:0,z:0};
     drawStationEscalatorSteps(item,500);
     assert.equal(stationFacilityMeshes.get("escalator-tread:below").length,3);
@@ -160,6 +282,24 @@ module.exports=({context,assert})=>{
         const office={x:0,z:0,yaw:90,style:"office",entries:[side],doors:true};
         stationFixtures.counter=office;
         stationNavigationCache.clear();
+        const doors=stationRoomDoors();
+        assert.equal(doors.length,1);
+        const door=doors[0],[c,s,x,z]=door.pose;
+        const r=.33*stationMeters;
+        const crossing=[door.x-r*c,door.z+r*s,door.x+r*c,door.z-r*s,actor];
+        assert(stationRoomDoorBlocks(...crossing));
+        const visitor={x:door.x+c*r,z:door.z-s*r,manual:true};
+        stationDestinations.push({p:visitor});
+        for(let i=1;i<=20;i++)advanceStationRoomDoors(i*40,.04);
+        assert.equal(door.t,1);
+        const [a,b,X,Z]=door.pose;
+        assert(Math.hypot(x-X,z-Z)<1e-8,"The hinge is stationary");
+        assert(b*c-a*s<-.999,"Every door opens outward");
+        assert(!stationRoomDoorBlocks(...crossing));
+        stationDestinations.pop();
+        for(let i=21;i<80;i++)advanceStationRoomDoors(i*40,.04);
+        assert.equal(door.t,0);
+        assert(stationRoomDoorBlocks(...crossing));
         const point=([x,z])=>stationFixturePoint(office,[x*stationMeters,0,z*stationMeters]);
         const [cx,,cz]=point([-1.32,0]);
         for(const [wall,position] of Object.entries(positions)){
@@ -273,6 +413,63 @@ module.exports=({context,assert})=>{
         stationPeopleGrid=null;
       }
       assert.equal(stationDestinations.filter(it=>!it.done).length,0,"対向する集団が全員通り抜ける");
+    }
+    finishStation();
+  `);
+  context.runTrafficTest(`
+    if(layoutLanes.length===1){resetLayoutDraft();addLayoutLane("dual");assert(commitLayoutDraft());}
+    let time=performance.now();
+    for(const yaw of [90,270]){
+      const end=yaw===90?physicalCabinets.at(-1).offset:physicalCabinets[0].offset;
+      stationFixtures.counter={style:"glass",x:0,z:end+(yaw===90?1:-1)*(cabinetWidth/2+2.13*stationMeters),side:"tx",yaw,clerk:true,staffed:true,gate:"swing"};
+      updateStationEquipment();
+      assert(ensureStationRuntime());
+      for(const side of ["tx","rx"])for(const mode of ["suitcase","wheelchair","return"]){
+        const p=makeStationActor(side,{figure:"woman",wheelchair:mode==="wheelchair",magnetic:true,bad:mode==="return",phone:mode==="suitcase",baggage:mode==="suitcase"?mode:""});
+        const contact=stationAssistanceTarget(side,{p,staffedOnly:true});
+        Object.assign(p,{x:side==="tx"?2.24:-2.24,z:stationCenter()});
+        const item=staffedStationDestination(p,contact);stationDestinations.push(item);
+        const doors=stationRoomDoors(),opened=new Set();
+        let served=false,presented=false;
+        for(let i=0;i<780;i++){
+          stepStationSlice(time+=40);
+          if(item.state==="service")served=true;
+          if(p.stationGesture?.presentation==="paper" && p.stationGesture.weight>.8){
+            assert.notEqual(p.stationGesture.side,p.caseHand);
+            const hand=passengerLimbs(p,time).find(l=>l.stationPaper);
+            if(hand){
+              assert(!hand.phone,"The passenger puts away a phone before showing the ticket");
+              presented=true;
+            }
+          }
+          for(const door of doors)if(door.t===1)opened.add(door);
+          if(item.done && doors.every(d=>d.t===0))break;
+        }
+        assert(presented && !p.stationGesture?.presentation,"A visitor presents their ticket before leaving the counter");
+        assert(served && item.done,"A visitor must leave the glazed booth after being assisted");
+        assert.equal(!!p.passed,mode!=="return");
+        assert.equal(opened.size,mode==="return"?1:2);
+        assert(doors.every(door=>door.t===0),"Both entrances must close fully");
+      }
+      // Two opposing queues can push a traveler toward the parked leaf.
+      // Crossing the swing gate alone does not prove the route is clear.
+      const visitors=[];
+      for(let frame=0;frame<2700;frame++){
+        if(frame<8*44 && frame%44===0){
+          const side=visitors.length%2?"rx":"tx";
+          const p=makeStationActor(side,{figure:frame%3?"woman":"man",wheelchair:visitors.length===3,
+            magnetic:true,bad:false,baggage:frame%3?"suitcase":""});
+          const contact=stationAssistanceTarget(side,{p,staffedOnly:true});
+          Object.assign(p,{x:side==="tx"?2.24:-2.24,z:stationCenter()});
+          const visit=staffedStationDestination(p,contact);
+          visitors.push(visit);
+          stationDestinations.push(visit);
+        }
+        stepStationSlice(time+=40);
+        if(visitors.length===8 && visitors.every(it=>it.done))break;
+      }
+      assert(visitors.every(it=>it.done && it.p.passed),"Both queues must leave the booth and reach the edge of the hall");
+      finishStation();
     }
   `);
 };

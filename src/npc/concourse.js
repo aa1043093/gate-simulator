@@ -6,6 +6,7 @@ function stepStationConcourse(now,elapsed){
   const destinations=new Map(),approaches=new Map();
   for(const item of stationDestinations){
     if(item.done)continue;
+    if(item.p.stationGesture?.presentation)item.p.stationGesture=null;
     destinations.set(item.p,item);
     if(item.state!=="arrival" && item.state!=="transfer")continue;
     if(!approaches.has(item.target))approaches.set(item.target,[]);
@@ -181,6 +182,7 @@ function stepStationConcourse(now,elapsed){
           Object.assign(p,gateRelativePoint(lane,p.x,p.z));
           const yaw=(lane.setFrame?.yaw??0)*Math.PI/180;
           p.facing-=yaw;
+          if(p.bodyHeading!=null)p.bodyHeading-=yaw;
           if(p.steeringTurn!=null)p.steeringTurn-=yaw;
           if(p.baggageFacing!=null)p.baggageFacing-=yaw;
           if(p.hallMotion)Object.assign(p.hallMotion,gateStationVector(lane,p.hallMotion.x,p.hallMotion.z,true));
@@ -231,8 +233,9 @@ function stepStationConcourse(now,elapsed){
         walkStationHall(p,target.x,target.z,elapsed);
       else{
         advancePassengerGait(p,0,elapsed);
-        stationStaffFace(p,contact.counter.x,contact.counter.z,elapsed);
+        stationStaffFace(p,item.windowStaff.x,item.windowStaff.z,elapsed);
       }
+      presentStationFare(item,now);
       const nextPassage=contact.staffed && (item.staffedHelp?stationFareForStaffedGate(p):item.staffedPass);
       if(now>=item.until && (!nextPassage || !crossing.has(contact.id))){
         stationTotals.served++;
@@ -267,7 +270,12 @@ function stepStationConcourse(now,elapsed){
       const greetingDistance=(passer?.enteredStaffedGate ? .32 : .08)*stationMeters;
       if(Math.hypot(p.x-target.x,p.z-target.z)<greetingDistance){
         item.state="service";
-        item.until=now+3000;
+        // A quick inspection and a consultation do not occupy the window
+        // for the same time. Keep this independent of the arrival generator.
+        item.serviceDuration=(item.staffedPass?2120:3210)+p.reactionMs*.57+stationStaffSample(clerk,"visit")*780;
+        item.until=now+item.serviceDuration;
+        item.offer=prepareStationFare(item,now);
+        item.greeted=false;
         item.windowStaff=clerk;
         clerk.returning=false;
         checking.set(contact.id,item);
@@ -289,6 +297,30 @@ function stepStationConcourse(now,elapsed){
     if(!contact.staffed && now-item.queuedForStaffAt>20000 && item.state!=="service")item.state="exit";
   }
   for(let index=stationDestinations.length-1;index>=0;index--)if(stationDestinations[index].done)stationDestinations.splice(index,1);
+}
+
+function prepareStationFare({p,staffedHelp,until},now){
+  const paper=!!p.magneticTicket;
+  if(!staffedHelp && !paper && !p.fareAdvice || p.magnetic && !paper || p.withoutFare || p.staffPaper)return null;
+  const phone=!paper && p.phoneTap;
+  const side=phone?p.phoneHand:p.caseHand?-p.caseHand:p.phone?-p.phoneHand:p.preferredHand;
+  if(!side || side===p.caseHand)return null;
+  // A hand occupied by a suitcase cannot take a phone from the ticket hand.
+  const ready=phone?now:freeMediaHand(p,side,now,until);
+  return {side,presentation:paper?"paper":phone?"phone":"card",delay:Math.max(ready-now,p.reactionMs*.39)};
+}
+
+function presentStationFare({p,windowStaff:staff,until,serviceDuration,offer},now){
+  if(!offer)return;
+  const {side,presentation,delay}=offer;
+  const up=smoothWalletStep(clamp((serviceDuration+now-until-delay)/440,0,1));
+  const down=smoothWalletStep(clamp((until-now-250)/550,0,1));
+  const weight=up*down;
+  if(!weight)return;
+  const h=p.height,range=Math.hypot(staff.x-p.x,staff.z-p.z);
+  const lift=p.seated?.99*stationMeters:Math.max(.98*stationMeters,.68*h);
+  const point=passengerPlacement(p).point([side*h*.084,lift,-Math.min(h*.24,range*.43)]);
+  p.stationGesture={point,side,weight,presentation};
 }
 
 function waveToStationCompanion(p,now){
@@ -592,7 +624,7 @@ function patrolClearance(staff,post,now){
   for(const other of traffic){
     const person=other.person??other;
     const motion=stationSeenMotion(person,now);
-    if(person.stationRole || !motion)continue;
+    if(person===staff || !motion)continue;
     const {x:vx,z:vz}=gateStationVector(person.station?.lane??person.queuedIn?.lane,motion.x,motion.z);
     const dx=post.x-other.x,dz=post.z-other.z,speed2=vx*vx+vz*vz;
     if(speed2<(.32*stationMeters)**2)continue;
@@ -604,10 +636,13 @@ function patrolClearance(staff,post,now){
   }
   if(approach){
     const {vx,vz,miss,speed}=approach,obstacles=stationNavigationObstacles(staff);
-    for(const sign of [Math.sign(miss)||1,-(Math.sign(miss)||1)]){
+    const side=Math.abs(miss)<.055*stationMeters?-1:Math.sign(miss);
+    const {depth,lateral:[left,right]}=liveStationWorldBounds();
+    for(const sign of [side,-side]){
       const shift=(sign*.57*stationMeters-miss)/speed;
       const x=post.x+vz*shift,z=post.z-vx*shift;
-      if(!stationClearSegment(staff.x,staff.z,x,z,obstacles) || stationWalkingBlocked(staff,staff.x,staff.z,x,z,traffic))continue;
+      if(Math.abs(x)>depth || z<left || z>right || stationZoneAt(x,z)!==stationZoneAt(post.x,post.z) ||
+         !stationClearSegment(staff.x,staff.z,x,z,obstacles) || stationWalkingBlocked(staff,staff.x,staff.z,x,z,traffic))continue;
       return staff.yieldPost={post,x,z,reviewAt:now+420,until:now+nearest*1000+650};
     }
   }
@@ -772,10 +807,7 @@ function stationCanReachTraveler(staff,position,range,lane=null){
   if(lane){
     const from=gateRelativePoint(lane,staff.x,staff.z),to=gateRelativePoint(lane,position.x,position.z);
     if([from,to].every(point=>inLane(point.z,lane) && Math.abs(point.x)<stationGateMouth+.24)){
-      const flaps=stationTraffic.get(lane.id)?.flaps;
-      const obstructed=Object.entries(barrierX).some(([pair,x])=>hasPhysicalFlap(lane,pair) &&
-        (flaps?.[pair].value??Number(restingFlapClosed(lane,pair)))>.28 && (from.x-x)*(to.x-x)<=0);
-      return !obstructed && stationClearSegment(staff.x,staff.z,position.x,position.z,stationCabinetObstacles(staff));
+      return !laneFlapBlocksSegment(lane,from,to) && stationClearSegment(staff.x,staff.z,position.x,position.z,stationCabinetObstacles(staff));
     }
   }
   return stationZoneAt(staff.x,staff.z)===stationZoneAt(position.x,position.z) &&

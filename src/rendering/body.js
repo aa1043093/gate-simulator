@@ -46,6 +46,15 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const foot=p.seated?{z:-39/cabinetLengthCm,lift:0}:passengerFootfall(p,side);
     const {base,ankle:heel,knee,toe}=passengerLeg(p,shape,side,foot);
     const between=(a,b,t)=>a.map((value,i)=>mix(value,b[i],t));
+    if(drape && !p.seated && torsoBase<hip && !p.figure?.skirt){
+      // The line at the garment hem must enclose both moving thighs. Its
+      // height and width stay fixed while the fabric follows the stride.
+      const hem=torso[0],down=upperBody.vector([0,-1,0]);
+      const t=clamp(dot(sub(hem.point,base),down)/Math.max(.05,dot(sub(knee,base),down)),0,1);
+      const thighAtHem=between(base,knee,t);
+      const front=dot(sub(thighAtHem,hem.point),upperBody.vector([0,0,1]));
+      hem.radius[0]=Math.max(hem.radius[0],(Math.abs(front)+thigh)*1.15);
+    }
     const skirt=drape && p.figure?.skirt && !p.seated && !p.uniform;
     if(skirt && side<0){
       // Fit the hem to both knees so the cloth opens along the stride.
@@ -85,8 +94,9 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const holdsTote=side===-1 && bag;
     const brace=impact && p.contactPose.side===side && !p.cardHeld && !p.magneticReach && !p.walletSide && !p.stationGesture?
       impact.hands*h:0;
-    const hand=holdsTote?bag.grip:baggageGrip?placement.local(baggageGrip):brace?
-      [rest.wrist[0]-side*brace*.036,rest.wrist[1]+brace*.09,rest.wrist[2]-brace*.06]:rest.wrist;
+    const grip=baggageGrip && placement.local(baggageGrip);
+    const hand=holdsTote?bag.grip:grip??(brace?
+      [rest.wrist[0]-side*brace*.036,rest.wrist[1]+brace*.09,rest.wrist[2]-brace*.06]:rest.wrist);
     const approach=p.cardAt===null?0:clamp((time-p.cardAt)/85,0,1);
     const retreat=p.cardUpAt===null?1:1-clamp((time-p.cardUpAt)/160,0,1);
     const reach=side===(p.mediaHand??1)?approach*retreat:0;
@@ -111,8 +121,14 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const wristTarget=towardReader?cardTarget.map((value,index)=>
       value-(shape.handLength*.6+.027*stationMeters)*towardReader[index]):cardTarget;
     const target=hand.map((value,i)=>aim?mix(value,aim[i],gesture.weight):mix(value,wristTarget[i],reach));
-    const bend=upperBody.vector([side*.12,-1,holdsTote?.85:.43]);
-    const {elbow,wrist}=arm??(hand===rest.wrist&&!reach&&!aim?rest:armToward(upperArmStart,target,shape,upperBody,side,bend));
+    // Solve to the closed palm, then recover the wrist along the same
+    // forearm. The fingers stay wrapped around the moving handle.
+    const hold=grip && p.baggage==="suitcase"?1-reach:0;
+    const bend=upperBody.vector([side*(.12+.16*hold),-1+.63*hold,holdsTote?.85:.43+.64*hold]);
+    const fingers=shape.handLength*mix(.61,.39,hold);
+    const size=hold?{...shape,forearmLength:shape.forearmLength+fingers*.43*hold}:shape;
+    const {elbow,wrist}=arm??(hand===rest.wrist&&!reach&&!aim?rest:armToward(upperArmStart,target,size,upperBody,side,bend));
+    if(hold)for(let i=0;i<3;i++)wrist[i]=mix(elbow[i],wrist[i],shape.forearmLength/size.forearmLength);
     const forearmMesh=garment.longSleeves?"clothing":"skin";
     const cuff=elbow.map((value,i)=>mix(value,wrist[i],garment.longSleeves?.88:1));
     const sleeveEnd=garment.longSleeves?elbow:upperArmStart.map((value,i)=>mix(value,elbow[i],.60));
@@ -144,26 +160,28 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const wantedWrist=forearmAxis.map((value,i)=>mix(value,gripDirection[i],(arm?.gripWeight??0)*.74));
     const wristAim=Math.hypot(...wantedWrist)>1e-7?unit(wantedWrist):forearmAxis;
     const wristSpan=arm?limitJointBend(forearmAxis,wristAim,Math.PI/3):wristAim;
-    const relaxed=drape && !reach && !holdingPhone && !baggageGrip && !arm?.gripWeight;
-    const fingers=shape.handLength*mix(relaxed?.84:.61,.27,arm?.gripWeight??gesture?.gripClosed??0);
+    const showing=gesture?.presentation && gesture.weight>.06?gesture.presentation:null;
+    const relaxed=drape && !reach && !holdingPhone && !baggageGrip && !arm?.gripWeight && !showing;
+    const span=hold?fingers:shape.handLength*mix(relaxed?.84:.61,.27,arm?.gripWeight??gesture?.gripClosed??0);
     const start=garment.longSleeves?cuff:wrist.map((v,i)=>v-wristSpan[i]*forearm*.2);
-    const tip=wrist.map((v,i)=>v+wristSpan[i]*fingers);
+    const tip=wrist.map((v,i)=>v+wristSpan[i]*span);
     if(relaxed)tip[0]-=side*h*.009;
     const palm=along(wrist,tip,.43),knuckles=along(wrist,tip,.70);
+    if(hold)tip[2]-=shape.handLength*.16*hold;
     if(relaxed){
       palm[0]+=side*h*.005;
       knuckles[0]+=side*h*.006;
     }
     limbs.push({start,end:tip,radius:forearm*.70,mesh:"skin",
-      armJoints:{side,elbow,wrist,palm,tip,radius:forearm},
+      armJoints:{side,elbow,wrist,palm,tip,radius:forearm,offer:showing?gesture.weight:0},
       surface:[profile(start,forearmAxis,forearm*.58),profile(wrist,wristSpan,forearm*.56),
         {...profile(palm,wristSpan,forearm*.85),oval:.63},
         {...profile(knuckles,wristSpan,forearm*.73),oval:.57},
         {...profile(tip,wristSpan,forearm*.48),oval:.54}],
-      card:!p.hideMedia && reach>0 && (p.magneticReach || !p.phoneTap) && (!carriesWallet || !p.magneticReach),
+      card:showing==="card" || !p.hideMedia && reach>0 && (p.magneticReach || !p.phoneTap) && (!carriesWallet || !p.magneticReach),
       phone:holdingPhone && {palm,axis:wristSpan,radius:forearm*.71,side,
-        raised:Math.max(p.phoneLook??0,reach,phone.transfer)},cardPoint:wrist,
-      stationPaper:side===(p.phone?-(p.phoneHand??1):1) && !!p.staffPaper,
+        raised:Math.max(p.phoneLook??0,reach,phone.transfer,showing==="phone"?gesture.weight:0)},cardPoint:wrist,
+      stationPaper:showing==="paper" || side===(p.phone?-(p.phoneHand??1):1) && !!p.staffPaper,
       stationPoint:gesture?.pointing?{start:knuckles,end:tip,axis:wristSpan}:null});
     if(arm)limbs.push({wallet:arm.wallet,arm});
   }
@@ -207,7 +225,7 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
   const reach=p.cardAt===null?0:clamp((time-p.cardAt)/85,0,1)*
     (p.cardUpAt===null?1:1-clamp((time-p.cardUpAt)/160,0,1));
   const phonePose=passengerPhonePose(p,time);
-  const meshState=[p.height,p.posture,p.postureBlend,p.clothing,p.walk,p.gaitStep,p.gaitRun,p.bank,p.twist,p.thrust,p.strideSide,firstPerson,reach,p.magneticReach,p.magneticPaper,p.hideMedia,p.figure,p.running,p.jogging,p.seated,p.baggage,p.caseHand,p.npcMotion,p.headTurn,p.uniform,p.uniformStyle,p.phone,p.phoneLook,phonePose.hand,phonePose.transfer,p.mediaHand];
+  const meshState=[p.height,p.posture,p.postureBlend,p.clothing,p.walk,p.gaitStep,p.gaitRun,p.pivotWeight,p.bank,p.twist,p.thrust,p.strideSide,firstPerson,reach,p.magneticReach,p.magneticPaper,p.hideMedia,p.figure,p.running,p.jogging,p.seated,p.baggage,p.caseHand,p.npcMotion,p.headTurn,p.uniform,p.uniformStyle,p.phone,p.phoneLook,phonePose.hand,phonePose.transfer,p.mediaHand];
   if(p.magneticReach==="insert")meshState.push(time<p.cardAt+85);
   const {mouth,pitch}=passengerConversationPose(p,time);
   const impact=passengerContactMotion(p,time);
@@ -216,7 +234,7 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
   if(p.idleStance)meshState.push(p.idleStance,p.idleSide);
   if(p.idleHand)meshState.push(p.idleHand,p.x,p.z,p.facing);
   if(p.ambientCue && time<p.ambientCue.at+p.ambientCue.seconds*1000)meshState.push(p.ambientCue,Math.floor(time/25));
-  if(p.baggage)meshState.push(p.facing,p.baggageFacing);
+  if(p.baggage)meshState.push(p.facing-(p.baggageFacing??p.facing),p.caseOffset,p.casePull,p.caseGrip);
   if(p.raisedBag)meshState.push("bag");
   if(reach>0)meshState.push(p.x,p.z,p.facing,...p.reader);
   if(p.walletSide)meshState.push(p.walletSide,p.walletMode,p.walletMotion?.x,p.walletPoint,p.walletContact?.weight,

@@ -1148,7 +1148,7 @@ function stepStationStaffReturn(staff,now,elapsed){
   const obstacles=stationNavigationObstacles(staff);
   const blockedHome=counter && !stationClearSegment(home.x,home.z,home.x,home.z,obstacles);
   if(!blocking && !blockedHome){
-    if(previous && now-previous.lastSeen<480){
+    if(previous && now-previous.lastSeen<480 && Math.hypot(staff.x-home.x,staff.z-home.z)<.65*stationMeters){
       advancePassengerGait(staff,0,elapsed);
       return true;
     }
@@ -1163,11 +1163,6 @@ function stepStationStaffReturn(staff,now,elapsed){
   const obstruction=previous && previous.person===person?previous:{person,since:now,point:null};
   obstruction.lastSeen=now;
   staff.homeObstruction=obstruction;
-  if(person?.stationRole && !counter){
-    stationStaffFace(staff,blocking.x,blocking.z,elapsed);
-    advancePassengerGait(staff,0,elapsed);
-    return true;
-  }
   const clear=(x,z)=>!people.some(entry=>Math.hypot(entry.x-x,entry.z-z)<stationBodyClearance(staff,entry.person??entry)+.045*stationMeters) &&
     stationClearSegment(x,z,x,z,obstacles);
   if(obstruction.point){
@@ -1220,7 +1215,7 @@ function stepStationWindowService(staff,visitor,now,elapsed){
   if(!visitor.greeted){
     visitor.greeted=true;
     const kind=p.magneticTicket || p.magnetic?"ticket":visitor.staffedHelp || sample()<.45?"explain":"listen";
-    visitor.counterGesture={kind,start:310+sample()*570,duration:520+sample()*520};
+    visitor.counterGesture={kind,start:420+sample()*490,duration:520+sample()*520};
     sayStationDialogue(staff,p,"counterGreeting",now);
     staff.stationNod={at:now+90+sample()*310,duration:360+sample()*235};
   }
@@ -1228,7 +1223,7 @@ function stepStationWindowService(staff,visitor,now,elapsed){
   staff.stationGesture=null;
   const pose=visitor.counterGesture;
   if(!pose || pose.kind==="listen")return;
-  const age=3000+now-visitor.until-pose.start;
+  const age=visitor.serviceDuration+now-visitor.until-pose.start;
   if(age<=0 || age>=pose.duration)return;
   const paper=pose.kind==="ticket",progress=age/pose.duration;
   const placement=passengerPlacement(staff),h=staff.height;
@@ -1314,8 +1309,23 @@ function stepStationStaff(now,elapsed){
         stepStationPatrol(staff,now,elapsed);
         continue;
       }
-      if(!visitor && !stationConsoleAssigned(staff) && (staff.returning || staff.homeObstruction || staff.stationRole==="counter") &&
-        stepStationStaffReturn(staff,now,elapsed))continue;
+      if(!visitor && !stationConsoleAssigned(staff)){
+        if(!watching && staff.stationRole!=="counter" && !staff.returning && !staff.homeObstruction){
+          const point=patrolClearance(staff,staff.home,now);
+          if(point.until>now){
+            if(Math.hypot(staff.x-point.x,staff.z-point.z)>.055*stationMeters)
+              walkStationActor(staff,point.x,point.z,elapsed,false,.75,stationNavigationObstacles(staff));
+            else advancePassengerGait(staff,0,elapsed);
+            continue;
+          }
+          if(Math.hypot(staff.x-staff.home.x,staff.z-staff.home.z)>.075*stationMeters){
+            staff.returning=true;
+            staff.returnSince=now;
+          }
+        }
+        if((staff.returning || staff.homeObstruction || staff.stationRole==="counter") &&
+          stepStationStaffReturn(staff,now,elapsed))continue;
+      }
       if(!staff.returning){
         if(staff.consolePress?.until>now){
           const press=staff.consolePress;

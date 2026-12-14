@@ -27,6 +27,15 @@ const {chromium}=require("playwright"),http=require("node:http"),fs=require("nod
       await p.locator("#panel-"+model+":not([aria-busy])").waitFor();
       const f=p.frameLocator("#panel-"+model+" iframe");
       assert(await f.locator("body.phone").isVisible());
+      assert.equal(await f.locator("#station-group-count").count(),1);
+      assert.equal(await f.locator("#party-door-list").count(),1);
+      assert.equal(await f.locator("#station-counter-style option[value=glass]").count(),1);
+      assert.equal(await f.getByText("範囲で解除",{exact:true}).count(),0);
+      const surfaces=await f.locator("#layout-surface,#layout-surface-inside")
+        .evaluateAll(nodes=>nodes.map(select=>Array.from(select.options,o=>o.value)));
+      assert.equal(surfaces.length,2);
+      assert(surfaces[0].length>1);
+      assert.deepEqual(surfaces[0],surfaces[1]);
       await f.locator("#touch-start").tap();
       await f.locator("#touch-ic").waitFor();
       assert(await f.locator("#scene").isVisible());

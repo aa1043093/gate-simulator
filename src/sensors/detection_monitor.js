@@ -19,10 +19,9 @@ function detectionSensorRows(lane){
     body:{label:"下側・筐体",sensors:[]},
     flapLower:{label:"扉部・下段",sensors:[]},
   };
-  const wide=new Set(model.extras.wide_housing?.sensors?.map(sensor=>sensor.id));
   for(const {id,row,tx} of lane.pairs??[]){
     const [x,y]=tx.point;
-    const key=wide.has(id)?"flapLower":row==="window"?"window":row!=="flap"?"body":
+    const key=row==="window"?"window":row!=="flap"?"body":
       lowerTrackingBeams.has(id)?"flapLower":"flapUpper";
     rows[key].sensors.push({id,x:x-gateX(lane),y});
   }

@@ -39,8 +39,6 @@ const barrierX=Object.fromEntries(Object.values(model.extras.flaps).map(flap=>[f
 // stowed end. A push toward the stop resists that opening motion.
 const flapOpeningDirection=Object.fromEntries(Object.values(model.extras.flaps).map(flap=>
   [flap.pair,Math.sign(flap.pivot[2]*flap.closed_angle)]));
-const flapHingeDistance=Object.fromEntries(Object.values(model.extras.flaps).map(flap=>
-  [flap.pair,Math.abs(flap.pivot[2])]));
 let passenger=null;
 let lastMotionTime=null;
 // Relative near-infrared settings for the optional optical experiments.
@@ -289,13 +287,18 @@ function beginMediaReach(p,point,now,withPhone=false){
   const phoneHand=p.phoneHand??1;
   p.mediaHand=withPhone?phoneHand:p.walletSide && !p.magneticReach?1:mediaReachHand(p,point);
   p.phoneTransfer=null;
-  if(p.phone && !withPhone && p.mediaHand===phoneHand){
+  return withPhone?now:freeMediaHand(p,p.mediaHand,now);
+}
+
+function freeMediaHand(p,side,now,stowUntil=0){
+  const phoneHand=p.phoneHand??1;
+  if(p.phone && side===phoneHand){
     const other=-phoneHand;
     const canTransfer=!stationBaggageGrip(p,other) && !(other===-1 && p.raisedBag) && !(other===1 && p.walletSide);
     const duration=320;
     p.phoneTransfer={from:phoneHand,to:canTransfer?other:0,at:now,duration};
     if(canTransfer)p.phoneHand=other;
-    else p.phoneStowedUntil=now+duration+500;
+    else p.phoneStowedUntil=Math.max(stowUntil,now+duration+500);
     return now+duration;
   }
   return now;
@@ -537,7 +540,6 @@ function restingFlapClosed(lane,pair){
 }
 const farPair=side=>side==="tx"?"rx-end":"tx-end";
 const inLane=(z,lane=activeLane())=>Math.abs(z)<=(lane.width??standardClearance)/2-.037+1e-6;
-const flapContactDistance=.103;
 const reverseFlapYieldTime=.85;
 
 

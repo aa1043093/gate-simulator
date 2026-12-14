@@ -299,16 +299,18 @@ function stationCrossingForecast(ahead,lateral,closing,cross,clearance,horizon){
   return {time,miss,crossing:Math.abs(cross)>closing*.5};
 }
 
-function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal){
-  const motion=p.hallMotion;
+function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall){
+  const motion=p.hallMotion,backing=stationBackingUp(p);
   const target=Math.atan2(dx,dz);
-  const moving=motion && !(p.passContact?.until>stationTime) && stationTime-motion.at<130 && Math.hypot(motion.x,motion.z)>.06;
-  const bearing=p.steeringTurn??(moving?Math.atan2(motion.x,motion.z):target);
+  const moving=!backing && motion && !(p.passContact?.until>stationTime) && stationTime-motion.at<130 && Math.hypot(motion.x,motion.z)>.06;
+  const turningBack=inHall && !backing && !moving && p.npcMotion && distance>.55*stationMeters &&
+    Math.abs(angleDifference(target+Math.PI,p.facing))>1.65;
+  const bearing=p.steeringTurn??(moving?Math.atan2(motion.x,motion.z):turningBack?p.facing+Math.PI:target);
   const turn=angleDifference(target,bearing);
   const turnRate=p.seated?3.8:p.stationRole?4.4:p.figure?.turnRate??5.8;
   // Backtracking calls for a planted turn. Small repositioning beside a reader
   // can use a side step, with the body following the original heading.
-  const pivoting=(p.steeringTurn!=null || moving && distance>.12 && Math.abs(turn)>1.30) && Math.abs(turn)>.42;
+  const pivoting=(turningBack || p.steeringTurn!=null || moving && distance>.12 && Math.abs(turn)>1.30) && Math.abs(turn)>.42;
   const heading=pivoting || distance>.12 && Math.abs(turn)<1.30?
     bearing+clamp(turn,-turnRate*elapsed,turnRate*elapsed):target;
   const acceleration=p.seated?1.12:p.forcedPass && p.phase==="push"?3.5:p.running?1.85:1.55;
@@ -320,10 +322,11 @@ function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal){
   p.steeringTurn=pivoting?heading:null;
   if(pivoting){
     const step=Math.min(distance,p.moveSpeed*elapsed);
+    p.lookTarget=clamp(turn*.5,-.7,.7);
     p.facing+=angleDifference(heading+Math.PI,p.facing)*Math.min(1,elapsed*12);
     return [p.x+Math.sin(bearing)*step,p.z+Math.cos(bearing)*step];
   }
   const step=Math.min(distance,p.moveSpeed*elapsed);
-  p.lookTarget=clamp(angleDifference(target+Math.PI,p.facing)*.34,-.46,.46);
+  p.lookTarget=backing?0:clamp(angleDifference(target+Math.PI,p.facing)*.34,-.46,.46);
   return [p.x+Math.sin(heading)*step,p.z+Math.cos(heading)*step];
 }

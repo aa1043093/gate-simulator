@@ -290,20 +290,23 @@ function drawPanels(time,lane){
 let flapPositions={};
 const flapMaximumSpeed=2.4, flapAcceleration=23;
 const flapPairs=["tx-end","rx-end"];
-const newFlapMotion=value=>({value,from:value,to:value,lastTime:null,flex:{tx:0,rx:0},velocity:0});
+const newFlapMotion=value=>({value,from:value,to:value,lastTime:null,flexTime:null,pressure:null,flex:{tx:0,rx:0},velocity:0});
 const newLaneFlaps=lane=>Object.fromEntries(flapPairs.map(pair=>{
   const value=Number(restingFlapClosed(lane,pair));
   return [pair,newFlapMotion(value)];
 }));
-function advanceFlapFlex(lane,pair,movement,time){
+function advanceFlapFlex(lane,movement,time){
   const seconds=movement.flexTime==null?1/60:clamp((time-movement.flexTime)/1000,0,.12);
   movement.flexTime=time;
   let changing=false;
   for(const side of laneSides){
-    const pressure=lane.reset?0:.88*movement.value*flapPressure(pair,lane,side);
+    // A contact is a force for one simulation step. A traveler who stopped
+    // walking or changed queues must not keep bending the leaf indefinitely.
+    const pressure=lane.reset?0:.88*movement.value*(movement.pressure?.[side]??0);
+    if(movement.pressure)movement.pressure[side]=0;
     const next=movement.flex[side]+(pressure-movement.flex[side])*(1-Math.exp(-seconds*27));
     movement.flex[side]=Math.abs(pressure-next)<.002?pressure:next;
-    changing ||= movement.flex[side]!==pressure;
+    changing ||= movement.flex[side]!==0;
   }
   return changing;
 }
@@ -311,7 +314,9 @@ function commandFlap(movement,goal,immediate=false){
   const resting=movement.value===movement.to && !movement.velocity;
   if(immediate && resting){
     movement.value=movement.from=movement.to=goal;
-    movement.lastTime=null;
+    movement.flex.tx=movement.flex.rx=0;
+    movement.pressure=null;
+    movement.flexTime=movement.lastTime=null;
   }else if(goal!==movement.to){
     movement.from=movement.value;
     movement.to=goal;
@@ -365,7 +370,7 @@ function advanceFlaps(time){
   const stopped=[];
   for(const [pair,movement] of Object.entries(flapPositions)){
     if(activeLane().reset && movement.to!==0)setFlap(pair,false);
-    moving=advanceFlapFlex(activeLane(),pair,movement,time) || moving;
+    moving=advanceFlapFlex(activeLane(),movement,time) || moving;
     if(movement.value===movement.to && !movement.velocity)continue;
     if(!activeLane().reset && (movement.to>movement.value || movement.velocity>0)){
       const obstructed=flapObstructions(pair);
@@ -620,20 +625,12 @@ function drawLane(lane,time){
       const movement=motion[pair];
       commandFlap(movement,Number(restingFlapClosed(lane,pair)));
       advanceFlapMotor(movement,time);
-      if(advanceFlapFlex(lane,pair,movement,time) || movement.value!==movement.to || movement.velocity)schedule();
+      if(advanceFlapFlex(lane,movement,time) || movement.value!==movement.to || movement.velocity)schedule();
     }
   }
-  for(const {side,object,pivot,pair,closed_angle,wide} of movingFlaps){
-    const face=lane.faceData[side];
-    if(!face?.profile?.flaps || !!wide!==faceUsesWideHousing(lane,face) || !hasPhysicalFlap(lane,pair))continue;
-    const value=motion?.[pair].value??0, flex=motion?.[pair].flex[side]??0;
-    // Older EG40 station layouts use a 0.50 gap. Respect the drawn leaf
-    // length by limiting the last part of closing in that gap.
-    const reach=wide?model.extras.wide_housing.leafReach:0;
-    const maxAngle=reach?Math.asin(clamp((lane.width/2-Math.abs(Math.abs(pivot[2])-standardClearance/2)-.001)/reach,0,1)):
-      Math.abs(closed_angle);
-    const angle=Math.sign(closed_angle)*Math.min(maxAngle,Math.abs(closed_angle)*value)-Math.sign(pivot[2])*flex;
-    draw(object,[Math.cos(angle),Math.sin(angle),pivot[0]+gateX(lane),pivot[2]+facePose(face)[3]],false,laneFlapScale(lane,face));
+  for(const leaf of movingFlaps){
+    const pose=laneLeafPose(lane,leaf,motion?.[leaf.pair]);
+    if(pose)draw(leaf.object,[pose.c,pose.s,pose.x+gateX(lane),pose.z+lane.offset],false,pose.scale);
   }
   drawIndicators(time,lane);
   drawPanels(time,lane);

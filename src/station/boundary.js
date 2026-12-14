@@ -30,6 +30,39 @@ function stationDoorEntries(){
     Object.entries(stationFixtures).filter(([id])=>stationFixtureKind(id)==="fenceDoor"));
   return stationNavigationCache.get(key);
 }
+// Match overlapping openings on successive rails in their own local frame.
+// Reversing the hinge or moving the paired fences as a set preserves the route.
+function stationPartyDoorSets(fixtures){
+  const sets=[];
+  for(const [id,door] of Object.entries(fixtures)){
+    if(stationFixtureKind(id)!=="fenceDoor")continue;
+    const [c,s]=stationFixturePose(door),half=door.length*stationMeters/2;
+    let set=null;
+    for(const line of sets){
+      const dot=line.c*c+line.s*s;
+      if(Math.abs(dot)<.985)continue;
+      const u=line.s*door.x+line.c*door.z;
+      const a=line.c*door.x-line.s*door.z;
+      if(line.doors.some(entry=>Math.abs(entry.along-a)<.28*stationMeters))continue;
+      const lo=Math.max(line.lo,u-half*Math.abs(dot)),hi=Math.min(line.hi,u+half*Math.abs(dot));
+      if(hi-lo<.54*stationMeters)continue;
+      line.lo=lo;line.hi=hi;
+      set=line;
+      break;
+    }
+    if(!set){
+      const u=s*door.x+c*door.z;
+      set={c,s,lo:u-half,hi:u+half,doors:[]};
+      sets.push(set);
+    }
+    set.doors.push({id,door,along:set.c*door.x-set.s*door.z});
+  }
+  return sets;
+}
+const stationPartyRouteEnabled=line=>line.doors.every(({door})=>door.partyAllowed!==false);
+const validStationPartyDoors=sets=>!sets.length || sets.some(stationPartyRouteEnabled) &&
+  sets.every(line=>stationPartyRouteEnabled(line) || line.doors.every(({door})=>door.partyAllowed===false));
+
 function stationFenceLeafObstacle(id,door,radius,angle){
   const thickness=.021*stationMeters,length=door.length*stationMeters;
   return stationObstacle(radius,stationFenceDoorPose(id,door,angle),[-thickness,thickness,.03*stationMeters,length-.03*stationMeters]);

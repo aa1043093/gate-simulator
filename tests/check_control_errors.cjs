@@ -157,6 +157,16 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.match(svg,/class="ink"/);
     assert(!svg.includes("undefined"));
 
+    for(const art of ["take-ticket","take-and-check","take-receipt","ic-only"]){
+      const markup=eg7000LcdMarkup({art});
+      const ids=new Set([...markup.matchAll(/ id="([^"]+)"/g)].map(match=>match[1]));
+      for(const [,id] of markup.matchAll(/(?:href="#|url\\(#)([a-z0-9.-]+)/g))
+        assert(ids.has(id),art+" missing "+id);
+      assert.equal((markup.match(/data-part="monitor-glass"/g)??[]).length,1);
+      assert(art==="ic-only"?ids.has("ic-reader"):ids.has("pickup-gate-lamps"));
+      assert(!markup.includes("<image") && !markup.includes("undefined"));
+    }
+
     const track=newSensorTraveler(newPassage());
     track.session.side=side;
     track.credit=fare.credits[0];

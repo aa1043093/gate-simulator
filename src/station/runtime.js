@@ -57,7 +57,7 @@ function stationOfficeWalls(item){
   else shell.push([-2,-1.91,-1.5,1.5]);
   return shell;
 }
-const stationCounterStyles={standard:.64,compact:.46,long:1,corner:.68,u:.79,window:.70,office:1.55};
+const stationCounterStyles={standard:.64,compact:.46,long:1,corner:.68,u:.79,window:.70,office:1.55,glass:1.13};
 const stationMeters=100/cabinetLengthCm;
 const stationMinStaffedGap=.85*stationMeters;
 const stationHasStaffedWidth=edge=>!!edge && edge.gap+geometryTolerance>=stationMinStaffedGap;
@@ -115,8 +115,9 @@ function stationWorldBounds(cabinets,lanes,fixtures,size,portals=stationPortalFo
   const [minimum,maximum]=layoutBounds(cabinets,lanes);
   const equipment=Object.values(fixtures);
   for(const item of Object.values(fixtures)){
-    if(item.style!=="office")continue;
-    for(const u of [-2,.25])for(const v of [-1.55,1.55]){
+    if(item.style!=="office" && item.style!=="glass")continue;
+    const [back,front,low,high]=item.style==="glass"?stationCounterFootprint(item)[0]:[-2,.25,-1.55,1.55];
+    for(const u of [back,front])for(const v of [low,high]){
       const [x,,z]=stationFixturePoint(item,[u*stationMeters,0,v*stationMeters]);
       equipment.push({x,z});
     }
@@ -246,12 +247,14 @@ function decodeStationFixtures(saved,strict=false){
     else if(kind==="counter")fixtures[name]={...position,style:Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",
       ...(item.style==="office"?{entries:stationOfficeEntries(item),doors:item.doors===true}:{}),
       clerk:item.clerk!==false,...(item.clerks>1?{clerks:stationClerkCount({...item,clerk:true})}:{}),
-      staffed:item.staffed===true,gate:stationCounterGate(item.gate),
+      ...(item.style==="glass"?{yaw:glassDeskYaw(yaw)}:{}),
+      staffed:item.style==="glass" || item.staffed===true,gate:stationCounterGate(item.gate),
       ...(item.consoleOffset?{consoleOffset:stationConsoleOffset(Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",item.consoleOffset)}:{})};
     else if(isStationFence(kind))fixtures[name]={...position,
       length:clamp(Number(item.length)||1.15,.70,6),
       ...(kind==="fenceDoor" && Number.isFinite(item.swingDegrees)?{swingDegrees:stationDoorDegrees(item.swingDegrees)}:{}),
-      ...(kind==="fenceDoor" && item.opening?{opening:stationDoorOpening(item.opening)}:{})};
+      ...(kind==="fenceDoor" && item.opening?{opening:stationDoorOpening(item.opening)}:{}),
+      ...(kind==="fenceDoor" && item.partyAllowed===false?{partyAllowed:false}:{})};
     else if(kind==="settlement" || isStationPortal(kind))fixtures[name]={...position,
       ...(stationElevationKind(kind)?{level:stationPortalLevel(item.level)}:{}),
       ...(kind==="escalator"?{travel:stationEscalatorDirection(item.travel),
@@ -296,6 +299,7 @@ function leaveStationLane(station,p){
   Object.assign(p,gateLocalPoint(station.lane,p.x,p.z));
   const yaw=(station.lane.setFrame?.yaw??0)*Math.PI/180;
   p.facing+=yaw;
+  if(p.bodyHeading!=null)p.bodyHeading+=yaw;
   if(p.steeringTurn!=null)p.steeringTurn+=yaw;
   if(p.baggageFacing!=null)p.baggageFacing+=yaw;
   if(p.hallMotion)Object.assign(p.hallMotion,gateStationVector(station.lane,p.hallMotion.x,p.hallMotion.z));
@@ -512,9 +516,9 @@ function stationBodyClearance(p,other){
     p.largeCase || other.largeCase?.49:.37)*stationMeters;
 }
 
-function stationBodyRadius(p,nx,nz){
+function stationBodyRadius(p,nx,nz,yaw=(p.station?.lane??p.queuedIn?.lane)?.setFrame?.yaw??0){
   if(p.seated || p.baggage==="stroller")return .28*stationMeters;
-  const angle=(p.facing??0)+((p.station?.lane??p.queuedIn?.lane)?.setFrame?.yaw??0)*Math.PI/180;
+  const angle=(p.facing??0)+(p.twist??0)+yaw*Math.PI/180;
   const lateral=nx*Math.cos(angle)-nz*Math.sin(angle);
   const height=p.height??1.65*stationMeters;
   const width=(p.figure?.width??1)*height*.125;
@@ -573,7 +577,6 @@ function pushStationBody(p,other,x,z,dx,dz,people,elapsed,now){
   if(other.liftPosition || other.stationHeldBy || p.stationHeldBy || other.staffTask || other===stationRespawn?.staff)return 0;
   const length=Math.hypot(dx,dz);
   if(length<1e-6)return 0;
-  const clearance=.043;
   const nearby=layoutLanes.find(lane=>{
     const point=gateRelativePoint(lane,x,z);
     return inLane(point.z,lane) && Math.abs(point.x)<.61;
@@ -582,14 +585,7 @@ function pushStationBody(p,other,x,z,dx,dz,people,elapsed,now){
   const clear=(tx,tz)=>stationClearSegment(x,z,tx,tz,boxes) &&
     !stationGateBlocks(x,z,tx,tz,other) &&
     !stationFirstBodyContact(other,x,z,tx,tz,people) &&
-    !Object.entries(barrierX).some(([pair,at])=>{
-      if(!nearby || !hasPhysicalFlap(nearby,pair))return false;
-      const runtime=stationTraffic.get(nearby.id);
-      const closure=(nearby===activeLane()?flapPositions:runtime?.flaps??nearby.flapMotion)?.[pair]?.value??
-        Number(restingFlapClosed(nearby,pair));
-      const from=gateRelativePoint(nearby,x,z).x-at,to=gateRelativePoint(nearby,tx,tz).x-at;
-      return closure>.10 && Math.abs(to)<Math.abs(from) && (Math.abs(to)<clearance || from*to<=0);
-    });
+    !(nearby && laneFlapBlocksSegment(nearby,gateRelativePoint(nearby,x,z),gateRelativePoint(nearby,tx,tz)));
   for(const share of [1,.50]){
     const tx=x+dx*share,tz=z+dz*share;
     if(!clear(tx,tz))continue;

@@ -22,6 +22,7 @@
   "MONITOR_JS": "ui/monitor.js",
   "STATION_TRAVELER": "npc/station_traveler.js",
   "STATION_JS": [
+    "station/rooms.js",
     "station/runtime.js",
     "station/influx.js",
     "station/portals.js",
@@ -33,6 +34,8 @@
     "npc/staff.js",
     "station/operations.js",
     "ui/placement.js",
+    "rendering/rooms.js",
+    "rendering/wayfinding.js",
     "rendering/station.js"
   ],
   "STATION_INTERIOR": "station/station_interior.js",

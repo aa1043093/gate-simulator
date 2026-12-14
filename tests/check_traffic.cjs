@@ -387,6 +387,35 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
     assert.equal(gateAudio(lane).system?.kind,voice);
     fixture();
   `);
+  context.runTrafficTest(`
+    for(const from of laneSides){
+      const to=oppositeSide(from),boundary=boundaryBeams[to],inner=lowerPassageBeams[to];
+      const state=newPassage();
+      const step=(...ids)=>samplePassage(state,new Set(ids),{tx:[],rx:[]},"and");
+      // An unaccompanied inner shadow is not an exit.
+      assert.equal(step(inner).length,0);
+      step(boundaryBeams[from],lowerPassageBeams[from]);
+      step(...trackingWindows.slice(9,12));
+      step(boundary,inner);
+      for(let i=0;i<24;i++){
+        assert(!step(inner).some(event=>event.type==="leave"));
+        assert.equal(state.side,from);
+      }
+      const departure=step().filter(event=>event.type==="leave");
+      assert.equal(departure.length,1,"The trailing suitcase wheel leaves on the last clear frame");
+      assert.equal(departure[0].exitSide,to);
+      assert.equal(departure[0].beam,inner);
+      assert.equal(state.side,null);
+      assert.equal(step().length,0);
+      // A reversal away from the end must discard that evidence.
+      step(boundaryBeams[from],lowerPassageBeams[from]);
+      step(...trackingWindows.slice(9,12));
+      step(boundary,inner);
+      step(inner);
+      step(...trackingWindows.slice(9,12));
+      assert(!step().some(event=>event.type==="leave"));
+    }
+  `);
   // Single travelers must retain the warning after an unauthorized exit too.
   for(const side of ["tx","rx"]){
     for(const fareError of [false,true]){
@@ -677,6 +706,83 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
     assert.equal(fare.errorKind,null);
     handleFareClock(now+trackingClearMs+surplusTimeoutMs);
     assert.equal(fare.credits.length,0);
+  `);
+  context.runTrafficTest(`
+    stopPassenger();
+    const cabinets=standardPair("dual",0);
+    cabinets[1].offset=cabinetWidth+wideClearance;
+    assert(commitLayoutProject({cabinets,settings:{}}));
+    chooseLane(0);
+    const lane=activeLane();
+    assert(lane.nativeWide);
+    for(const side of laneSides){
+      const dir=side==="tx"?1:-1,other=oppositeSide(side);
+      const extra=widePassageSensors.find(b=>Math.sign(b.start[0])===-dir).id;
+      assert(lowerTrackingBeams.has(extra) && terminalBeams[other].includes(extra));
+      lane.mode=laneMode="both";
+      byId("passenger-entry").value=side;
+      startPassenger();
+      let previous=new Set(),leave=null;
+      for(let n=0;n<500;n++){
+        passenger.x=(.72-n*.003)*dir;
+        passenger.moving=true;
+        advancePassengerGait(passenger,.003,.05);
+        const time=performance.now()+n*50;
+        updateSimulation(false,time);
+        advanceUnpaidAlarm(time);
+        advanceFlaps(time);
+        if(previous.has(extra) && !blockedThrough.size && n>250){
+          assert(!passage.side && !liveSensorTravelers().length,"No delayed track at the wide exit");
+          assert(lane.unpaidAlarm?.breached,"The wide exit completed even at a very low speed");
+          leave=time;
+          break;
+        }
+        previous=blockedThrough;
+      }
+      assert(leave,"The simulated body really interrupted the extra beam");
+      stopPassenger();
+      lane.unpaidAlarm=null;
+      startPassenger();
+      const step=beams=>processSensorFrame(new Set(beams),new Map(),performance.now());
+      const outer=widePassageSensors.find(b=>Math.sign(b.start[0])===dir).id;
+      step([outer]);
+      assert(!passage.side,"An isolated outer beam cannot create an arriving passenger");
+      step([outer,boundaryBeams[side],lowerPassageBeams[side]]);
+      startFareError(fare,side,"sequence",performance.now());
+      fare.errorTrack=passage.traveler.id;
+      step([outer]);
+      assert.equal(passage.side,side);
+      step([]);
+      assert.equal(passage.side,null);
+      assert(!lane.unpaidAlarm?.breached,"Turning back cannot register a breakthrough");
+      assert(!fare.errorKind || fare.errorTravelerLeft,"The error receives the departure immediately");
+      stopPassenger();
+    }
+    const pair="tx-end",motion=flapPositions[pair],leaf=movingFlaps.find(f=>f.wide && f.side==="tx" && f.pair===pair);
+    const p={height:1.7*stationMeters,facing:Math.PI/2};
+    Object.assign(motion,newFlapMotion(.42));
+    const pose=laneLeafPose(lane,leaf,motion);
+    const x=pose.x+pose.dx*.84,z=pose.z+pose.dz*.84;
+    assert(laneFlapBlocksSegment(lane,{x:x-.02,z},{x:x+.02,z}));
+    assert(!laneFlapBlocksSegment(lane,{x:pose.x-.02,z:0},{x:pose.x+.02,z:0}));
+    const sweep=(from,to)=>laneFlapStepFraction(lane,from,to,.04,p,null);
+    assert.equal(sweep({x:pose.x-.02,z:0},{x:pose.x+.02,z:0}),1);
+    assert(sweep({x:x-.03,z},{x,z})<1);
+    assert(sweep({x,z:z+.03},{x,z:z-.03})<1,"Moving sideways into a tilted leaf contacts it");
+    assert(sweep({x:x-.02,z:z+.02},{x:x+.02,z:z-.02})<1,"A diagonal path uses both coordinates");
+    assert.equal(sweep({x:x+.01,z},{x:x+.04,z}),1,"Stepping away must not add load");
+    advanceFlapFlex(lane,motion,100);
+    assert(motion.flex.tx && !motion.flex.rx);
+    commandFlap(motion,1);
+    for(let at=140;at<=1440;at+=40){advanceFlapMotor(motion,at);advanceFlapFlex(lane,motion,at);}
+    assert.equal(motion.value,1);
+    assert.equal(motion.flex.tx,0,"A previous contact cannot keep a flap half-open");
+    assert(Math.abs(laneLeafPose(lane,leaf,motion).dx)<1e-8);
+    commandFlap(motion,0);
+    for(let at=1480;at<=2480;at+=40){advanceFlapMotor(motion,at);advanceFlapFlex(lane,motion,at);}
+    assert.equal(motion.value,0);
+    assert(Math.abs(laneLeafPose(lane,leaf,motion).dz)<1e-8);
+    assert.equal(sweep({x:x-.03,z},{x:x+.03,z}),1,"A stowed flap cannot block the old path");
   `);
   console.log("通常無札の案内間隔、日英の切替、日本語のみの繰り返し、退出・リセット時の停止を確認");
 };

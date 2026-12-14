@@ -407,6 +407,7 @@ function rebaseTravelerLane(old,next){
   for(const traveler of [passenger,...followingPassengers]){
     Object.assign(traveler,shiftPose(traveler.x,traveler.z));
     traveler.facing+=turn;
+    if(traveler.bodyHeading!=null)traveler.bodyHeading+=turn;
     if(traveler.baggageFacing!=null)traveler.baggageFacing+=turn;
     if(traveler.travelHeading!=null)traveler.travelHeading+=turn;
   }

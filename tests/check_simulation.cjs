@@ -8,6 +8,7 @@ let testDrawLane=true;
 let tint=[], pose=[];
 const gl=new Proxy({
  createBuffer:()=>({}),
+ createLinearGradient:()=>({addColorStop(offset,color){assert(offset>=0&&offset<=1&&typeof color==="string");}}),
  getShaderParameter:()=>true,getProgramParameter:()=>true,
  getUniformLocation:(_program,name)=>name,
  drawArrays:(mode,start,count)=>{if(testDrawLane)draws.push([tint,count,pose]);},
@@ -159,7 +160,7 @@ const script=html.match(/<script>([\s\S]*)<\/script>/)[1]
       const x=barrierX[pair];
       passenger={x:x-.02,z:z+lane.offset-activeLane().offset,flapContact:null};
       flapPositions[pair].value=1;
-      result.motion.push(limitAtFlaps(x-.02,x+.02,passenger.z,1/60)-(x-.02));
+      result.motion.push(.04*flapStepFraction(passenger,x+.02,passenger.z,1/60));
     }
     result.beams=lane.pairs.map(pair=>throughForLane(lane,pair));
     result.reflections=reflectiveBeams.map(beam=>reflectForLane(lane,beam));
@@ -249,7 +250,7 @@ const script=html.match(/<script>([\s\S]*)<\/script>/)[1]
       flapPositions[pair].value=1;
       let frames=0;
       while(direction*(passenger.x-x)<0 && frames<250){
-        passenger.x=limitAtFlaps(passenger.x,passenger.x+.31*direction/60,z,1/60);
+        passenger.x+=.31*direction/60*flapStepFraction(passenger,passenger.x+.31*direction/60,z,1/60);
         frames++;
       }
       return frames;

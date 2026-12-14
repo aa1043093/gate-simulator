@@ -492,7 +492,7 @@ function updatePassengerMeshes(time,firstPerson,p=passenger,recordedWallet=null,
       const {start,end,axis}=limb.stationPoint;
       appendTube(skin,start,end.map((value,index)=>value+axis[index]*.016*stationMeters),.008*stationMeters,true);
     }
-    if(limb.stationPaper)appendPassengerFareMedia(paper,limb.armJoints,true);
+    if(limb.stationPaper)appendPassengerFareMedia(paper,limb.armJoints,true,pupils);
     if(limb.phone)appendPassengerPhone(meshes,limb.phone);
     if(limb.card && (!p.magneticReach || p.magneticPaper || p.magneticReach==="insert" && time<p.cardAt+85)){
       appendPassengerFareMedia(p.magneticReach?paper:card,limb.armJoints,!!p.magneticReach);
@@ -554,13 +554,22 @@ function appendPassengerPhone(meshes,{palm,axis,radius,side,raised}){
   appendTube(meshes.skin,grip,thumb,.0075*stationMeters,true);
 }
 
-function appendPassengerFareMedia(out,{tip,wrist,side},paper){
-  const length=unit(sub(tip,wrist));
-  const palmNormal=unit([side*.35,.82,.45]);
+function appendPassengerFareMedia(out,{tip,wrist,side,offer=0},paper,ink=null){
+  // Tip the printed face toward the clerk while retaining the grip point.
+  const finger=unit(sub(tip,wrist));
+  const length=offer?unit([finger[0]*(1-.34*offer),finger[1]*(1-offer)-.38*offer,finger[2]*(1-offer)-.92*offer]):finger;
+  const palmNormal=unit([side*(.35-.30*offer),.82,.45]);
   const width=cross(palmNormal,length);
   const edge=unit(Math.hypot(...width)>.10?width:cross([0,0,1],length));
   const normal=cross(length,edge);
   const center=tip.map((value,index)=>value+normal[index]*.004*stationMeters);
-  appendHandObjectBox(out,center,edge,normal,length,[-.027,-.0005,-.010],[.027,.0006,paper?.044:.072]);
+  const end=paper && !stationUseShinkansen?.047:.075;
+  appendHandObjectBox(out,center,edge,normal,length,[-.027,-.0005,-.010],[.027,.0006,end]);
+  if(ink && offer){
+    for(let i=0;i<3;i++){
+      const x=.012-i*.009;
+      appendHandObjectBox(ink,center,edge,normal,length,[x,.00065,.012],[x+.003,.00095,end-(i===2?.019:.009)]);
+    }
+  }
 }
 

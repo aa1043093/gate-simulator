@@ -408,49 +408,11 @@ function stationOfficeMesh(item={}){
   return meshes;
 }
 
-// Door panels share their geometry across all rooms. Access is controlled
-// by the same jamb positions used for staff and the player.
-const officeDoorMotion=new WeakMap();
-function drawOfficeDoors(item,time){
-  let panels=stationFacilityMeshes.get("office-sliding-door");
-  if(!panels){
-    const alloy=[.56,.60,.60,1],ivory=[.82,.81,.75,1];
-    const blocks=[[[-.025,0,0],[.025,.95,1.04],ivory],[[-.025,1.84,0],[.025,2.08,1.04],ivory],
-      [[-.02,.95,.13],[.02,1.84,.91],[.23,.41,.51,1]],
-      [[-.026,.95,0],[.026,1.84,.13],ivory],[[-.026,.95,.91],[.026,1.84,1.04],ivory],
-      [[-.04,1.27,.13],[.04,1.31,.91],[.1,.31,.55,1]],
-      [[-.04,.015,0],[.04,.108,1.04],alloy],[[-.064,.84,.049],[.064,1.19,.085],alloy]];
-    panels=stationBlockMeshes(blocks,"駅務室引き戸");
-    stationFacilityMeshes.set("office-sliding-door",panels);
-  }
-  let animation=officeDoorMotion.get(item);
-  if(!animation){animation={};officeDoorMotion.set(item,animation);}
-  const visitors=Array.from(stationStaff.values());
-  if(stationPlayer||passenger)visitors.push(stationPlayer??passenger);
-  for(const side of stationOfficeEntries(item)){
-    const rear=side==="rear",sign=side==="left"?1:-1;
-    const [x,,z]=stationFixturePoint(item,[(rear?-1.86:-1.32)*stationMeters,0,rear?0:1.41*sign*stationMeters]);
-    const angle=stationFixtureAngle(item)+(rear?0:sign*Math.PI/2);
-    const c=Math.cos(angle),s=Math.sin(angle),m=stationMeters;
-    const near=visitors.some(p=>{
-      const pos=stationPassengerScenePoint(p),dx=(pos.x-x)/m,dz=(pos.z-z)/m;
-      return Math.abs(dx*c-dz*s)<.98 && Math.abs(dx*s+dz*c)<.79;
-    });
-    const door=animation[side]??={at:time,t:near?1:0};
-    const dt=clamp(time-door.at,0,100)/1000;
-    door.at=time;
-    door.t=clamp(door.t+(near?4:-1.8)*dt,0,1);
-    if(door.t!==Number(near))schedule();
-    const slide=((rear?1:sign)*door.t*1.04-.52)*m;
-    const pose=[c,s,x+slide*s,z+slide*c];
-    for(const part of panels)draw(part,pose);
-  }
-}
 function stationCounterMesh(style,item={}){
   const key="counter:"+style+(style==="office"?stationOfficeEntries(item).join():"");
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
-  if(style==="office"){
-    const parts=stationOfficeMesh(item);
+  if(style==="office" || style==="glass"){
+    const parts=style==="glass"?stationGlassBoothMesh():stationOfficeMesh(item);
     stationFacilityMeshes.set(key,parts);
     return parts;
   }
@@ -897,15 +859,29 @@ const stationGatePart=(min,max,color,tag)=>{
   return upload(new Float32Array(vertices),color,tag);
 };
 const stationGateLabelTextures=new Map();
+function stationSignTexture(canvas,repeat=false){
+  const texture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return texture;
+}
 function stationGateLabelTexture(kind){
   if(stationGateLabelTextures.has(kind))return stationGateLabelTextures.get(kind);
   const canvas=document.createElement("canvas");
   canvas.width=kind==="flap"?532:48;
   canvas.height=kind==="flap"?268:528;
-  if(kind==="office" || kind==="staffed"){canvas.width=780;canvas.height=230;}
+  if(kind==="office" || kind==="staffed" || kind==="automatic"){canvas.width=780;canvas.height=230;}
   if(kind==="counter"){canvas.width=720;canvas.height=180;}
+  const width=canvas.width,height=canvas.height;
+  canvas.width=2**Math.ceil(Math.log2(width));
+  canvas.height=2**Math.ceil(Math.log2(height));
   const ctx=canvas.getContext("2d");
   if(typeof ctx?.fillText!=="function")return null;
+  ctx.scale(canvas.width/width,canvas.height/height);
   const central=shinkansenOperator==="central";
   if(kind==="staffed"){
     const accent=central?"#ed7511":"#138046";
@@ -915,6 +891,13 @@ function stationGateLabelTexture(kind){
     ctx.fillStyle="#fff";ctx.font="bold 134px sans-serif";ctx.fillText("↓",34,146);
     ctx.fillStyle="#21282b";ctx.font="bold 80px sans-serif";ctx.fillText(central?"精算・ご案内":"有人改札口",214,104);
     ctx.font="39px sans-serif";ctx.fillText(central?"Fare Adjustment & Help":"Staffed Gate",218,166);
+  }else if(kind==="automatic"){
+    ctx.fillStyle="#ffc52b";ctx.fillRect(0,0,780,230);
+    ctx.fillStyle="#262626";ctx.fillRect(20,20,170,190);
+    ctx.fillStyle="#fff";ctx.font="bold 154px serif";ctx.fillText("?",65,164);
+    ctx.fillStyle="#262626";ctx.font="bold 73px sans-serif";ctx.fillText("改札・ご案内",222,92);
+    ctx.font="36px sans-serif";ctx.fillText("Staffed gate / Information",227,146);
+    ctx.font="bold 38px sans-serif";ctx.fillText("自動ドア   Automatic door",227,199);
   }else if(kind==="office"){
     ctx.fillStyle="#fffce9";ctx.fillRect(0,0,780,230);
     ctx.fillStyle="#252d33";ctx.font="bold 93px sans-serif";ctx.fillText("改札口",451,151);
@@ -948,12 +931,7 @@ function stationGateLabelTexture(kind){
     ctx.fillStyle="#25251d";ctx.font="23px sans-serif";ctx.textAlign="center";
     [..."扉にご注意！かけこみはおやめください"].forEach((char,i)=>ctx.fillText(char,24,23+i*28));
   }
-  const texture=gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D,texture);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const texture=stationSignTexture(canvas);
   stationGateLabelTextures.set(kind,texture);
   return texture;
 }
@@ -1178,6 +1156,18 @@ function drawStationFence(id,fence,pose){
   for(const mesh of parts.rails)draw(mesh,leafPose);
 }
 
+function drawBoothPassageSigns(edge){
+  let parts=stationFacilityMeshes.get("glass-passage-sign");
+  if(!parts){
+    const distance=glassBooth.half+.008;
+    parts=stationBlockMeshes([[[distance,2.296,-.644],[distance+.035,2.692,.644],[.14,.16,.17,1]]],"自動ドア上部案内");
+    const label=stationGateLabel("staffed",distance+.036,2.315,2.675,-.62,.62);
+    if(label.artwork)parts.push({...label.mesh,plate:label.artwork});
+    stationFacilityMeshes.set("glass-passage-sign",parts);
+  }
+  for(const side of [-1,1])for(const part of parts)
+    draw(part,[side,0,edge.x,edge.z],!!part.plate,1,part.plate);
+}
 function drawStaffedPassageSign(edge){
   const height=byId("station-environment").value==="interior" && stationInterior?stationInterior.height/stationMeters:3.44;
   let parts=stationFacilityMeshes.get("staffed-sign");
@@ -1201,7 +1191,8 @@ function drawStationPassage(time,passages){
   for(const passage of passages){
     const {id,edge}=passage;
     draw(meshes.floor,[1,0,edge.x,edge.z]);
-    drawStaffedPassageSign(edge);
+    if(passage.counter.style==="glass")drawBoothPassageSigns(edge);
+    else drawStaffedPassageSign(edge);
     if(!stationHasSwingGate(passage))continue;
     const gate=stationGateState(id);
     for(const hand of [-1,1]){
@@ -1237,6 +1228,7 @@ function drawStation(time,cameraMatrix,eye){
   drawStationPassage(time,passages);
   const glass=[];
   if(!stationFixtures.board)byId("station-monitor-surface").hidden=true;
+  drawStationRoomDoors(glass);
   for(const [id,item] of Object.entries(stationFixtures)){
     const kind=stationFixtureKind(id),pose=stationFixturePose(item);
     if(kind==="board"){
@@ -1250,7 +1242,6 @@ function drawStation(time,cameraMatrix,eye){
       offerSceneAction(cameraMatrix,id,"監視盤",screen(stationMonitorRise/2,0),()=>byId("monitor-open").click(),
         [0,stationMonitorRise].flatMap(y=>[-1,1].map(side=>screen(y,side*stationMonitorFace.halfWidth))));
     }else if(kind==="counter"){
-      if(item.style==="office" && item.doors)drawOfficeDoors(item,time);
       for(const part of stationCounterMesh(item.style,item)){
         if(part.officeRoof && eye[1]>2.70*stationMeters)continue;
         if(part.color[3]<1)glass.push({part,pose});

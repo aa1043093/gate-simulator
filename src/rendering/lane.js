@@ -378,88 +378,116 @@ function canWalkAt(x,z){
     return Math.abs(point.x)<.543 && Math.abs(point.z)<halfWidth+.037-1e-6;
   });
 }
-function limitAtFlaps(oldX,nextX,z,elapsed){
-  const p=passenger;
+// Resolve the actual displacement after body contact and obstacle sliding.
+// A passenger can walk diagonally or into a bank rotated relative to the
+// current view. Apply one fraction to both coordinates in the caller's frame.
+function flapStepFraction(p,nextX,nextZ,elapsed){
   const previous=p.flapContact;
   p.flapContact=null;
-  const active=activeLane(),start=gateLocalPoint(active,oldX,z),end=gateLocalPoint(active,nextX,z);
-  const preferred=inLane(z,active) && Math.abs(oldX)<.70?active:null;
-  if(!preferred && Math.abs(nextX-oldX)<1e-8)return nextX;
-  const ordered=preferred?[preferred,...layoutLanes.filter(item=>item!==preferred)]:layoutLanes;
-  const lane=ordered.find(item=>{
-    const position=gateRelativePoint(item,end.x,end.z);
-    return inLane(position.z,item) && Math.abs(position.x)<.60;
-  });
-  if(!lane)return nextX;
-  const from=gateRelativePoint(lane,start.x,start.z),to=gateRelativePoint(lane,end.x,end.z);
-  const allowed=limitAtLaneFlaps(lane,from.x,to.x,to.z,elapsed,p,previous);
-  return Math.abs(to.x-from.x)<1e-8?nextX:oldX+(nextX-oldX)*(allowed-from.x)/(to.x-from.x);
+  if(Math.abs(nextX-p.x)+Math.abs(nextZ-p.z)<1e-8)return 1;
+  const active=activeLane();
+  if(inLane(nextZ,active) && Math.abs(nextX)<.70){
+    return laneFlapStepFraction(active,p,{x:nextX,z:nextZ},elapsed,p,previous);
+  }
+  const end=gateLocalPoint(active,nextX,nextZ);
+  for(const lane of layoutLanes){
+    if(lane===active)continue;
+    const to=gateRelativePoint(lane,end.x,end.z);
+    if(!inLane(to.z,lane) || Math.abs(to.x)>=.70)continue;
+    const start=gateLocalPoint(active,p.x,p.z),from=gateRelativePoint(lane,start.x,start.z);
+    return laneFlapStepFraction(lane,from,to,elapsed,p,previous);
+  }
+  return 1;
 }
-function limitAtLaneFlaps(lane,oldX,nextX,localZ,elapsed,p,previous){
-  const radius=.043;
-  const direction=Math.sign(nextX-oldX);
-  if(Math.abs(nextX-oldX)<1e-8)return nextX;
-  for(const [pair,localX] of Object.entries(barrierX)){
-    const x=localX;
-    if(!hasPhysicalFlap(lane,pair))continue;
-    const closure=lane===activeLane()?flapPositions[pair].value:
-      stationTraffic.get(lane.id)?.flaps[pair].value??lane.flapMotion?.[pair].value??Number(restingFlapClosed(lane,pair));
-    if(closure<.06)continue;
-    // Closed leaves have the same mechanical resistance in every lane mode.
-    const pressing=direction*(x-oldX)>=0;
-    const continuing=previous?.lane===lane && previous.pair===pair && previous.direction===direction;
-    if(!pressing&&!continuing)continue;
-    const distance=(oldX-x)*(nextX-x)<=0?0:Math.min(Math.abs(oldX-x),Math.abs(nextX-x));
-    if(distance>=flapContactDistance)continue;
-    const againstOpening=direction!==flapOpeningDirection[pair];
-    const load=clamp(1-distance/flapContactDistance,0,1);
-    const torso=stationBodyRadius(p,0,1), hinge=flapHingeDistance[pair]+(lane.width-standardClearance)/2;
-    const inner=hinge*(1-Math.sin(closure*Math.PI/2));
-    const leaves={};
-    let yieldRatio=1,leverage=0;
-    for(const side of laneSides){
-      if(!lane.faceData[side]?.profile?.flaps)continue;
-      const lateral=localZ*(side==="tx"?-1:1);
-      const overlap=Math.min(hinge,lateral+torso)-Math.max(inner,lateral-torso);
-      if(overlap<=0)continue;
-      const nearHinge=clamp(Math.max(0,lateral)/hinge,0,1);
-      const arm=1-.6*nearHinge;
-      const hold=(continuing?(previous.leaves?.[side]?.hold??0):0)+(distance<=radius?elapsed:0);
-      const release=againstOpening?clamp(hold/(reverseFlapYieldTime*(.82+nearHinge)),0,1):1;
-      leaves[side]={hold,pressure:direction*load*arm*clamp(overlap/torso,0,1)*(againstOpening?.20+.65*release:1)};
-      yieldRatio=Math.min(yieldRatio,release);
-      leverage=Math.max(leverage,arm);
+// Cabinet-local pivot and scaled tip form the same segment used by WebGL.
+// Keep a small gap at the seam even on older EG40 wide cabinets.
+function laneLeafPose(lane,leaf,movement){
+  const {side,pivot,pair,closed_angle,wide,tip}=leaf,face=lane.faceData[side];
+  if(!face?.profile?.flaps || !!wide!==faceUsesWideHousing(lane,face) || !hasPhysicalFlap(lane,pair))return null;
+  const z=pivot[2]+facePose(face)[3]-lane.offset;
+  const scale=Math.min(laneFlapScale(lane,face),Math.max(0,Math.abs(z)-.0008)/Math.abs(tip));
+  const closure=movement?.value??Number(restingFlapClosed(lane,pair));
+  const deflection=clamp(movement?.flex[side]??0,-closure*.88,closure*.88);
+  const angle=closed_angle*closure-Math.sign(z)*deflection;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  return {x:pivot[0],z,dx:c*tip*scale,dz:-s*tip*scale,c,s,scale};
+}
+function laneFlapMotion(lane){
+  return stationTraffic.get(lane.id)?.flaps??(lane===activeLane()?flapPositions:lane.flapMotion);
+}
+function laneFlapBlocksSegment(lane,from,to){
+  const motion=laneFlapMotion(lane);
+  for(const leaf of movingFlaps){
+    const pose=laneLeafPose(lane,leaf,motion?.[leaf.pair]);
+    if(!pose)continue;
+    const {x,z,dx,dz}=pose,ax=to.x-from.x,az=to.z-from.z;
+    const det=ax*dz-az*dx;
+    if(Math.abs(det)<1e-9)continue;
+    const t=((x-from.x)*dz-(z-from.z)*dx)/det,u=((x-from.x)*az-(z-from.z)*ax)/det;
+    if(t>=0 && t<=1 && u>=0 && u<=1)return true;
+  }
+  return false;
+}
+function laneFlapStepFraction(lane,from,to,elapsed,p,previous){
+  const motion=laneFlapMotion(lane);
+  const yaw=(activeLane().setFrame?.yaw??0)-(lane.setFrame?.yaw??0);
+  const forcing=p.npcMotion && p.forcedPass && p.phase==="push";
+  let fraction=1;
+  for(const pair of flapPairs){
+    const movement=motion?.[pair],closure=movement?.value??Number(restingFlapClosed(lane,pair));
+    if(!closure || Math.abs(barrierX[pair]-from.x)>.48+Math.abs(to.x-from.x))continue;
+    const prior=previous?.lane===lane && previous.pair===pair?previous.leaves:null;
+    let leaves=null,crossAt=Infinity,crossDirection;
+    for(const leaf of movingFlaps){
+      if(leaf.pair!==pair)continue;
+      const pose=laneLeafPose(lane,leaf,movement);
+      if(!pose || Math.abs(pose.dz)<.003)continue;
+      const {side}=leaf,{x,z,dx,dz}=pose,length=Math.hypot(dx,dz);
+      const c=dz/length,s=dx/length;
+      const hit=stationPanelSweep(from.x,from.z,to.x,to.z,x,z,c,s,length);
+      const direction=Math.sign(hit.travel*c);
+      if(!direction)continue;
+      const last=prior?.[side];
+      const continuing=last?.direction===direction;
+      const gap=-Math.sign(hit.travel)*hit.normal;
+      if(gap<0 && !continuing)continue;
+      const distance=Math.sqrt(hit.distance);
+      const nx=distance>1e-7?hit.ox/distance:c,nz=distance>1e-7?hit.oz/distance:-s;
+      const radius=.006+stationBodyRadius(p,nx,nz,yaw);
+      if(distance>=radius)continue;
+      const arm=hit.arm/length;
+      const force=clamp((1-distance/radius)*1.55,0,1);
+      const strength=.40+.60*arm;
+      const hold=(continuing?last.hold:0)+elapsed;
+      const againstOpening=direction!==flapOpeningDirection[pair];
+      const release=againstOpening?clamp(hold/(reverseFlapYieldTime*(1.82-arm)),0,1):1;
+      const pressure=direction*force*strength*(againstOpening?.20+.65*release:1);
+      (leaves??={})[side]={hold,direction,gap};
+      if(movement){
+        const current=movement.pressure??={tx:0,rx:0};
+        if(Math.abs(current[side])<Math.abs(pressure))current[side]=pressure;
+      }
+      const minimumSpeed=forcing?(againstOpening?.63+.30*release:.92):(againstOpening ? .16 : .38)*strength;
+      fraction=Math.min(fraction,1-(1-minimumSpeed)*force*closure);
+      // A hinged leaf resists at its current angle, even while opening.
+      const travel=Math.abs(hit.travel);
+      if(againstOpening && closure>.65 && release<(forcing?.22:1) && gap>=0){
+        fraction=Math.min(fraction,Math.max(0,gap-radius*.52)/travel);
+      }
+      if((gap>=0 || continuing && last.gap>=0) && gap/travel<crossAt){
+        crossAt=gap/travel;
+        crossDirection=direction;
+      }
     }
-    if(!leverage)continue;
-    p.flapContact={lane,pair,direction,leaves};
-    const forcing=p.npcMotion && p.forcedPass && p.phase==="push";
-    const minimumSpeed=forcing?(againstOpening?.63+.30*yieldRatio:.92):(againstOpening ? .16 : .38)*leverage;
-    const speed=1-(1-minimumSpeed)*load*closure;
-    const step=(nextX-oldX)*speed;
-    if(againstOpening && closure>.65 && yieldRatio<(forcing?.22:1) && pressing){
-      // Hold at the leading edge while the panel bears against its stop.
-      const clearance=Math.max(0,Math.abs(x-oldX)-radius*.9);
-      nextX=oldX+direction*Math.min(clearance,Math.abs(step));
-    }else nextX=oldX+step;
-    if(direction*(x-oldX)>=0 && direction*(nextX-x)>0 && p.pushedFlap!==pair){
+    if(!leaves)continue;
+    p.flapContact={lane,pair,leaves};
+    if(crossAt<fraction && p.pushedFlap!==pair){
       p.pushedFlap=pair;
       logEvent("フラップ","押し通し",{lane:laneNumber(lane),pair,side:p.blockSide,
-        from:direction===Math.sign(x)?"通路内":"通路外",againstOpening});
+        from:crossDirection===Math.sign(barrierX[pair])?"通路内":"通路外",againstOpening:crossDirection!==flapOpeningDirection[pair]});
     }
   }
-  return nextX;
-}
-
-function flapPressure(pair,lane,side){
-  const runtime=stationTraffic.get(lane.id);
-  const people=runtime?[passenger,stationPlayer,...runtime.actors,...stationStaff.values()]:[passenger];
-  let pressure=0;
-  for(const p of people){
-    const contact=p?.flapContact;
-    const force=contact?.pair===pair && contact.lane===lane?contact.leaves?.[side]?.pressure??0:0;
-    if(Math.abs(force)>Math.abs(pressure))pressure=force;
-  }
-  return pressure;
+  return fraction;
 }
 
 function angleDifference(target,angle){

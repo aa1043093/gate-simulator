@@ -188,6 +188,7 @@ function prepareSimulatorSettings(input){
     settingsFailed("機種別設定");
   const layout=decodeLayout(JSON.stringify(input.layout),false);
   const fixtures=decodeStationFixtures(input.facilities,true);
+  if(!validStationPartyDoors(stationPartyDoorSets(fixtures)))settingsFailed("団体用の扉");
   const options=Object.fromEntries(settingsFieldIds.map(id=>[id,validateSettingsField(id,
     Object.hasOwn(input.options,id)?input.options[id]:readSettingsOption(id))]));
   const rates=stationManualRateIds.map((id,index)=>validateSettingsField(id,input.rates[index]));

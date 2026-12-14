@@ -73,13 +73,14 @@ function rejectStationActor(station,p,now,waitForPaper=false){
 }
 
 function stationFollowingClearance(a,b){
-  if(a.seated || b.seated)return .96/cabinetLengthCm;
+  if(a.seated || b.seated)return .96*stationMeters;
   const linked=a.familyParent===b || b.familyParent===a;
   if(a.baggage==="stroller" || b.baggage==="stroller" || linked)return .29;
   // Leave room for the preceding passenger to slow down and lift the paper.
   // The follower can still reach the reader while the lead is at the outlet.
   if(a.misuseLeader===b)return Math.max(.15,stationBodyClearance(a,b)*.70);
   if(b.phase==="cross" && (b.waitedAtExit || b.ex || (b.magnetic && !b.magneticTicket)))return .37;
+  if(b.baggage==="suitcase")return Math.max(.22,.59*stationMeters);
   return .22;
 }
 
@@ -562,7 +563,14 @@ function stepStationActor(station,now,elapsed){
         magneticPoint(lane,p.side,"return");
       const at=point[0]-gateX(lane)+direction*.045;
       const takeAt=collectingAfterError?direction*Math.min(direction*at,barrierX[farPair(p.side)]*direction-.038):at;
-      const takeZ=clamp(point[2]-lane.offset,-lane.width/2+.06,lane.width/2-.06);
+      // The hand reaches across the cabinet. Keep the shoulder and hip
+      // inside the passage instead of steering the body at the slot.
+      const room=p.seated?.31*stationMeters:stationMaxBodyRadius(p)+.085*stationMeters;
+      const limit=Math.max(0,lane.width/2-room);
+      const along=takeAt+gateX(lane)-point[0],across=point[2]-lane.offset;
+      const reach=Math.min(fareMediaReach*.90,p.height*.31);
+      const span=Math.sqrt(Math.max(0,reach*reach-along*along));
+      const takeZ=Math.sign(across)*clamp(Math.abs(across)-span,0,limit);
       const movingPickup=!p.stopAtReader && p.caseHand!==1 && !p.seated && p.baggage!=="stroller" &&
         (returnTicket?.media?.count??1)<3;
       if(awaitingTicket && returnTicket.phase==="ready" && ticketWithinReach(point) && !p.magneticReach && !lane.ticketPickup){

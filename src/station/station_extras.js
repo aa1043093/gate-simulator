@@ -1,5 +1,5 @@
 let stationParty=null, stationPartyDue=null, stationPublicWitness=null;
-let stationPartyRequest=null;
+let stationPartyRequest=null,lastStationPartyDoor=null;
 const stationPartyClearances=new Map();
 let stationExtrasSeed=typeof crypto!=="undefined" && crypto.getRandomValues?
   crypto.getRandomValues(new Uint32Array(1))[0]:Date.now()>>>0;
@@ -11,28 +11,36 @@ function stationExtrasRandom(){
 
 function* stationPartyRoutes(side){
   const direction=side==="tx"?1:-1;
-  for(const [id,door] of stationDoorEntries()){
-    const [c,s]=stationFixturePose(door);
-    if(Math.abs(c)<.60 || door.length<.66)continue;
-    const sign=direction*Math.sign(c);
-    const gate=stationFenceDoorState(id);
-    // A following party may take over from the previous closing operator.
-    const closing=gate.motion && gate.motion.actor===stationPartyClearances.get(id)?.operator;
-    if(gate.remote || gate.motion && !closing)continue;
-    const openAngle=stationFenceOpenAngle(id,door,sign);
-    if(!openAngle)continue;
-    const point=(x,z)=>{
-      const [px,,pz]=stationFixturePoint(door,[sign*x,0,z]);
-      return {x:px,z:pz};
-    };
-    const half=door.length*stationMeters/2,extent=Math.max(.56,door.length+.06)*stationMeters;
-    const probe={height:1.73*stationMeters};
-    const obstacles=stationCabinetObstacles(probe);
+  const sets=stationPartyDoorSets(stationFixtures).filter(stationPartyRouteEnabled);
+  const probe={height:1.73*stationMeters},obstacles=stationCabinetObstacles(probe);
+  // Alternate equally suitable routes. A waiting or closing group retains
+  // ownership of every leaf of the same crossing, in either direction.
+  const previous=sets.findIndex(line=>line.doors[0].id===lastStationPartyDoor);
+  if(previous>=0)sets.push(...sets.splice(0,previous+1));
+  for(const line of sets){
+    const {c,s,lo,hi}=line;
+    if(Math.abs(c)<.60)continue;
+    const sign=direction*Math.sign(c),key=line.doors[0].id;
+    const doors=line.doors.map(({id,door,along})=>{
+      const gate=stationFenceDoorState(id);
+      const from=direction*Math.sign(stationFixturePose(door)[0]);
+      const openAngle=stationFenceOpenAngle(id,door,from);
+      return {id,door,along,from,gate,openAngle};
+    }).sort((a,b)=>(b.along-a.along)*sign);
+    if(doors.some(({gate,openAngle})=>!openAngle || gate.remote ||
+      gate.motion && gate.motion.actor!==stationPartyClearances.get(key)?.operator))continue;
+    const {id,door}=doors[0];
+    const mid=(doors[0].along+doors.at(-1).along)/2,u=(lo+hi)/2;
+    const x=c*mid+s*u,z=-s*mid+c*u;
+    const point=(a,b)=>({x:x+c*sign*a+s*b,z:z-s*sign*a+c*b});
+    const axis=[c,s,x,z];
+    const half=(hi-lo)/2;
+    const extent=Math.max(...doors.map(entry=>Math.abs(entry.along-mid)+(entry.door.length+.06)*stationMeters));
     for(const offset of [0,half*.32,-half*.32]){
       const approach=point(extent+.20,offset),exit=point(-extent-.24,offset);
       if(stationZoneAt(approach.x,approach.z)!==side || stationZoneAt(exit.x,exit.z)!==oppositeSide(side) ||
         !stationClearSegment(approach.x,approach.z,exit.x,exit.z,obstacles))continue;
-      yield {id,door,point:(x,z)=>point(x,z+offset),routeOffset:offset,half,extent,openAngle};
+      yield {id,key,door,doors,axis,point:(x,z)=>point(x,z+offset),routeOffset:offset,half,extent};
     }
   }
   const eligible=[...stationTraffic.values()].filter(({lane})=>stationLaneDirection(lane,side) && lane.pendingMode==null);
@@ -44,14 +52,14 @@ function* stationPartyRoutes(side){
   }
 }
 
-const stationPartyRouteKey=group=>group.id??group.lane;
+const stationPartyRouteKey=group=>group.key??group.lane;
 
 function planStationPartyRoute(side,total,excluded=null,minimum=1){
   const dir=side==="tx"?1:-1;
   for(const route of stationPartyRoutes(side)){
     if(stationPartyRouteKey(route)===excluded)continue;
     const plan={...route,side,total,dir};
-    if(!stationPartyChannels(plan,route.openAngle).length)continue;
+    if(!stationPartyChannels(plan,true).length)continue;
     const queuePath=stationPartyQueuePath(plan);
     if(queuePath.length>=Math.max(1,minimum))return {...plan,queuePath};
   }
@@ -128,10 +136,7 @@ function startStationPartyRequest({side,profile,size,manual}){
 function clearStationPartyRoute(group){
   if(group.lane)delete group.lane.stationGroupReserved;
   if(group.lane)delete group.lane.stationGroupOpening;
-  if(group.id){
-    const gate=stationFenceStates.get(group.id);
-    if(gate?.motion && gate.motion.actor===group.operator)releaseStationFenceMotion(gate);
-  }
+  releasePartyHandles(group);
   const operator=group.operator;
   if(operator?.partyDoorDuty===group){
     operator.partyDoorDuty=null;
@@ -141,6 +146,7 @@ function clearStationPartyRoute(group){
 }
 
 function cancelStationParty(){
+  lastStationPartyDoor=null;
   if(stationParty)clearStationPartyRoute(stationParty);
   for(const group of stationPartyClearances.values())clearStationPartyRoute(group);
   stationPartyClearances.clear();
@@ -150,18 +156,18 @@ function cancelStationParty(){
 
 function reserveStationPartyRoute(group){
   const key=stationPartyRouteKey(group);
+  if(group.key)lastStationPartyDoor=group.key;
   const previous=stationPartyClearances.get(key);
   if(previous){
     stationPartyClearances.delete(key);
     previous.clearing=false;
-    if(group.door===previous.door && group.door){
+    if(group.doors && previous.doors){
       group.operator=previous.operator;
       group.openedDoor=previous.openedDoor;
       if(group.operator?.partyDoorDuty===previous)group.operator.partyDoorDuty=group;
       const operator=stationDestinations.find(item=>item.party===previous && item.p===previous.operator);
       if(operator)operator.party=group;
-      const gate=stationFenceStates.get(group.id);
-      if(gate?.motion && gate.motion.actor===previous.operator)releaseStationFenceMotion(gate);
+      releasePartyHandles(previous);
     }else if(group.lane){
       group.open=!!group.lane.stationGroupOpening;
     }
@@ -169,14 +175,26 @@ function reserveStationPartyRoute(group){
   if(group.lane)group.lane.stationGroupReserved=true;
 }
 
+function partyRouteRemoved(group){
+  return group.doors?.some(({id,door})=>stationFixtures[id]!==door) ||
+    group.lane && stationTraffic.get(group.lane.id)!==group.station;
+}
+function releasePartyHandles(group){
+  for(const {gate} of group.doors??[]){
+    if(gate.motion && gate.motion.actor===group.operator)releaseStationFenceMotion(gate);
+  }
+}
 function retireStationPartyRoute(group){
   if(group.lane){
     delete group.lane.stationGroupReserved;
     if(!group.lane.stationGroupOpening)return;
   }else{
-    const gate=stationFenceStates.get(group.id);
-    if(gate?.motion && gate.motion.actor===group.operator)releaseStationFenceMotion(gate);
-    if(!gate?.angle || !gate.authorized || !group.operator)return;
+    releasePartyHandles(group);
+    if(!group.operator || !group.doors.some(({gate})=>gate.angle && gate.authorized))return;
+    // Close the far leaf first and come back to the operator's side.
+    const {x,z}=group.operator;
+    const entrySide=stationPartyLocal(group,x,z).along>0;
+    group.closeOrder=entrySide?[...group.doors].reverse():group.doors;
     group.openedDoor=true;
   }
   group.clearing=true;
@@ -190,17 +208,15 @@ function stepStationPartyClearances(){
       group.clearing=false;
       stationPartyClearances.delete(key);
     };
-    if(group.id && stationFixtures[group.id]!==group.door || group.lane && stationTraffic.get(group.lane.id)!==group.station){
-      discard();
-      continue;
-    }
-    const gate=group.id?stationFenceDoorState(group.id):null;
-    if(gate && !gate.angle && !gate.motion){discard();continue;}
+    if(partyRouteRemoved(group)){discard();continue;}
+    if(group.doors?.some(({gate})=>gate.motion || gate.remote))continue;
+    const next=group.closeOrder?.find(({gate})=>gate.angle && gate.authorized);
+    if(group.doors && !next){discard();continue;}
     if(stationPartyOccupiesAperture(group,group.operator))continue;
-    if(!gate){discard();continue;}
+    if(!next){discard();continue;}
     const operator=group.operator;
-    if(!gate.motion && operator && !operator.stationHeldBy && (!operator.stationRole || stationStaffPausedAt==null))
-      setStationFenceDoor(group.id,false,operator,true);
+    if(operator && !operator.stationHeldBy && (!operator.stationRole || stationStaffPausedAt==null))
+      setStationFenceDoor(next.id,false,operator,true);
   }
 }
 
@@ -227,7 +243,7 @@ function stationPartyLocal(group,x,z){
     const point=gateRelativePoint(group.lane,x,z);
     return {along:point.x*group.dir,lateral:point.z};
   }
-  const [c,s,dx,dz]=stationFixturePose(group.door);
+  const [c,s,dx,dz]=group.axis;
   return {along:(c*(x-dx)-s*(z-dz))*group.dir*Math.sign(c),lateral:s*(x-dx)+c*(z-dz)};
 }
 
@@ -330,14 +346,16 @@ function stationPartyQueuePath(group){
   return points;
 }
 
-function stationPartyChannels(group,openAngle){
+function stationPartyChannels(group,planned=false){
   const scale=stationMeters;
   const obstacles=stationCabinetObstacles({height:1.73*scale});
+  const leaves=(group.doors??[]).map(part=>stationFenceLeafObstacle(part.id,part.door,.28*scale,
+    planned?part.openAngle:part.gate.angle));
   const clear=lateral=>{
     const a=group.point(group.extent+.16,lateral),b=group.point(-group.extent-.25,lateral);
     return Math.abs(lateral+(group.routeOffset??0))+.23*scale<group.half &&
       stationClearSegment(a.x,a.z,b.x,b.z,obstacles) &&
-      (!group.id || stationClearSegment(a.x,a.z,b.x,b.z,[stationFenceLeafObstacle(group.id,group.door,.28*scale,openAngle)]));
+      stationClearSegment(a.x,a.z,b.x,b.z,leaves);
   };
   const wide=group.half>.56*scale && [[-.25,.25],[-.17,.33],[-.33,.17]]
     .map(pair=>pair.map(offset=>offset*scale)).find(pair=>pair.every(clear));
@@ -349,13 +367,11 @@ function stationPartyChannels(group,openAngle){
 }
 
 function stationPartyEntry(group,now){
-  if(group.id){
-    const gate=stationFenceDoorState(group.id);
-    if(gate.remote || gate.motion || gate.angle!==group.openAngle){
-      group.open=false;
-      group.waitingAt=now;
-      return;
-    }
+  if(group.doors?.some(({gate,openAngle})=>gate.remote || gate.motion || gate.angle!==openAngle)){
+    group.open=false;
+    group.waitingAt=now;
+    group.channels=null;
+    return;
   }
   const operator=group.operator;
   if(operator && !group.queue.some(item=>item.p===operator) &&
@@ -377,20 +393,20 @@ function stationPartyEntry(group,now){
     }
     channel.entrants.push(candidate);
     candidate.channel=channel;
-    candidate.stage="merge";
+    // A leader who has just opened the second leaf is already in
+    // the passage. Never send them back through it to the waiting line.
+    const inside=candidate.p===operator && stationPartyLocal(group,operator.x,operator.z).along<group.extent &&
+      stationClearSegment(operator.x,operator.z,channel.exit.x,channel.exit.z,stationFencePathObstacles(operator));
+    candidate.stage=inside?"cross":"merge";
   }
 }
 
 function stationPartyWalk(group,p,point,elapsed,pace=1){
   if(!group.id || !group.open)return walkStationHall(p,point.x,point.z,elapsed,true,pace);
   const obstacles=stationNavigationObstacles(p);
-  const angle=stationFenceDoorState(group.id).angle;
-  if(group.obstacleAngle!==angle){
-    group.obstacleAngle=angle;
-    group.approachObstacles=new Map();
-  }
+  group.approachObstacles??=new Map();
   if(!group.approachObstacles.has(obstacles))group.approachObstacles.set(obstacles,
-    [...obstacles,stationFenceLeafObstacle(group.id,group.door,stationWalkingRadius(p))]);
+    [...obstacles,...group.doors.map(({id,door})=>stationFenceLeafObstacle(id,door,stationWalkingRadius(p)))]);
   return walkStationHallDirect(p,point.x,point.z,elapsed,true,group.approachObstacles.get(obstacles),pace);
 }
 
@@ -445,12 +461,11 @@ function replanWaitingStationParty(group,now){
     if(guide)guide.party=previous;
   }
   if(previous.operator?.partyDoorDuty===group)previous.operator.partyDoorDuty=previous;
-  const gate=group.id?stationFenceStates.get(group.id):null;
-  if(gate?.motion && gate.motion.actor===group.operator)releaseStationFenceMotion(gate);
+  releasePartyHandles(group);
   retireStationPartyRoute(previous);
   if(!previous.clearing)clearStationPartyRoute(previous);
-  for(const field of ["id","door","lane","station","routeOffset","openAngle","operator","openedDoor","channels",
-    "approachObstacles","obstacleAngle"])delete group[field];
+  for(const field of ["id","door","lane","station","routeOffset","operator","openedDoor","channels",
+    "approachObstacles","key","doors","axis","closeOrder","pendingDoor"])delete group[field];
   Object.assign(group,route,{open:false,waitingAt:now,reviewRouteAt:now+4000});
   for(const item of group.queue){
     item.readySince=null;
@@ -477,14 +492,16 @@ function stepStationParty(now){
   }
   const group=stationParty;
   if(!group)return;
-  if(group.id && stationFixtures[group.id]!==group.door || group.lane && stationTraffic.get(group.lane.id)!==group.station){
+  if(partyRouteRemoved(group)){
     finishStationParty(group,false);
     return;
   }
   if(!group.open){
     if(group.id){
-      const gate=stationFenceDoorState(group.id);
-      if(gate.angle===group.openAngle && !gate.motion && !gate.remote){
+      const pending=group.doors.find(({gate,openAngle})=>gate.motion || gate.remote || gate.angle!==openAngle);
+      if(!pending){
+        group.approachObstacles=null;
+        const gate=group.doors[0].gate;
         group.open=true;
         group.openedAt=now;
         if(!group.operator){
@@ -498,7 +515,7 @@ function stepStationParty(now){
         }
         group.openedDoor=gate.authorized && !!group.operator;
         logEvent("団体通行","扉を開けて団体を通す",{fixture:group.id});
-      }else if(!gate.motion && group.live.size){
+      }else if(!pending.gate.motion && !pending.gate.remote && group.live.size){
         const first=group.queue[0]?.readySince!=null?group.queue[0].p:null;
         if(first){
           const nearby=[...stationStaff.values()].filter(staff=>stationStaffAvailable(staff) &&
@@ -508,8 +525,9 @@ function stepStationParty(now){
             nearby.sort((a,b)=>Math.hypot(a.x-group.door.x,a.z-group.door.z)-
             Math.hypot(b.x-group.door.x,b.z-group.door.z))[0]??
             (first.kind==="adult"?first:group.operator??makeStationPartyDoorGuide(group,first));
-          const from=group.dir*Math.sign(stationFixturePose(group.door)[0]);
-          if(setStationFenceDoor(group.id,true,operator,true,from)){
+          if(setStationFenceDoor(pending.id,true,operator,true,pending.from)){
+            if(group.pendingDoor!==pending.id)group.waitingAt=now;
+            group.pendingDoor=pending.id;
             group.operator=operator;
             if(operator.stationRole)operator.partyDoorDuty=group;
           }
@@ -650,7 +668,9 @@ function stepStationPartyMember(item,now,elapsed){
     if(channel.entrants[0]===item && current.along<group.extent+.16-stationBodyClearance(p,p)*1.25)channel.entrants.shift();
     const nearby=stationPeopleInBounds(p,p.x,p.z,across.x,across.z,.32);
     const obstacles=stationCabinetObstacles(p);
-    if(current.along<-.16*stationMeters)
+    if(group.doors && (!stationClearSegment(p.x,p.z,across.x,across.z,obstacles) ||
+      stationFenceDoorBlocks(p.x,p.z,across.x,across.z,p)))stationPartyWalk(group,p,across,elapsed);
+    else if(current.along<-.16*stationMeters)
       walkStationHallDirect(p,across.x,across.z,elapsed,true,obstacles);
     else walkStationActor(p,across.x,across.z,elapsed,false,1,obstacles,0,false,nearby);
     const outside=stationPartyLocal(group,p.x,p.z);

@@ -7,7 +7,8 @@ function stationEquipmentObstacles(p,enterOffice=!!p.stationRole){
   const obstacles=[];
   for(const [,counter] of stationCounters(stationFixtures)){
     const pose=stationFixturePose(counter);
-    const shell=counter.style==="office" && enterOffice?stationOfficeWalls(counter):stationCounterFootprint(counter);
+    const shell=counter.style==="glass"?glassBoothWalls():
+      counter.style==="office" && enterOffice?stationOfficeWalls(counter):stationCounterFootprint(counter);
     for(const bounds of shell)
       obstacles.push(stationObstacle(radius,pose,bounds.map(value=>value*stationMeters)));
   }
@@ -96,7 +97,7 @@ function stationNavigationObstacles(p){
 
 function stationSightObstacles(){
   if(stationNavigationCache.has("visibility"))return stationNavigationCache.get("visibility");
-  const counters=stationCounters(stationFixtures).flatMap(([,counter])=>stationCounterFootprint(counter)
+  const counters=stationCounters(stationFixtures).flatMap(([,counter])=>(counter.style==="glass"?glassBoothWalls():stationCounterFootprint(counter))
     .map(bounds=>({shape:stationObstacle(0,stationFixturePose(counter),bounds.map(value=>value*stationMeters)),
       height:stationCounterHeight*stationMeters})));
   const machines=settlementEntries().map(([,fixture])=>{
@@ -200,15 +201,18 @@ function stationHallWaypoint(p,x,z,obstacles){
 }
 
 function walkStationHall(p,x,z,elapsed,avoidPeople=true,pace=1){
-  if(p.job?.serviceBoundary && p.job.response==="check")
-    return walkStationHallDirect(p,x,z,elapsed,avoidPeople,undefined,pace);
-  if(p.stationRole && !p.job?.reset && stepStationStaffCrossing(p,x,z,elapsed))return false;
+  if(p.stationRole && !p.job?.reset && !stationServiceBoundary(p) &&
+     stepStationStaffCrossing(p,x,z,elapsed))return false;
   return walkStationHallDirect(p,x,z,elapsed,avoidPeople,undefined,pace);
 }
 
+function stationServiceBoundary(p){
+  return p.job?.response==="check"?p.job.serviceBoundary:null;
+}
 function stationHallObstacles(p){
-  return p.job?.serviceBoundary && p.job.response==="check"?
-    p.job.serviceObstacles??=[...stationNavigationObstacles(p),p.job.serviceBoundary]:stationNavigationObstacles(p);
+  const boundary=stationServiceBoundary(p);
+  if(!boundary)return stationNavigationObstacles(p);
+  return p.job.serviceObstacles??=[...stationNavigationObstacles(p),boundary];
 }
 
 // When a crowd blocks a full detour, choose a reachable step instead.
@@ -237,6 +241,60 @@ function stationCrowdStep(p,ux,uz,people,obstacles,now){
   return best;
 }
 
+// If two staff members meet in single file, a lateral step alone cannot
+// release them. Find somewhere one can step back, then out of the other's
+// path. A crossing in open space still uses normal predictive avoidance.
+function stationPassingBay(p,other,people,obstacles,now){
+  const goal=p.hallGoal,oncoming=other.hallGoal;
+  if(!oncoming || now-oncoming.at>140 ||
+    other.hallYield?.until>now || p.running && !other.running)return null;
+  const vx=goal.x-oncoming.x,vz=goal.z-oncoming.z,length=Math.hypot(vx,vz);
+  const m=stationMeters;
+  if(length<.75*m)return null;
+  const ux=vx/length,uz=vz/length;
+  if((oncoming.x-other.x)*ux+(oncoming.z-other.z)*uz>-.26*m ||
+     (goal.x-p.x)*ux+(goal.z-p.z)*uz<.26*m)return null;
+  const {depth,lateral:[left,right]}=liveStationWorldBounds();
+  const clear=(a,b)=>Math.abs(b.x)<=depth && b.z>left && b.z<right &&
+    stationClearSegment(a.x,a.z,b.x,b.z,obstacles) &&
+    !stationWalkingBlocked(p,a.x,a.z,b.x,b.z,people);
+  const space=stationBodyClearance(p,other)+.16*m;
+  for(let i=0;i<=16;i++){
+    const retreat=i*.24*m;
+    const back={x:p.x-ux*retreat,z:p.z-uz*retreat};
+    if(i && !clear(p,back))break;
+    for(const side of [-space,space]){
+      const aside={x:back.x-uz*side,z:back.z+ux*side};
+      if(!clear(back,aside))continue;
+      // Do not opt into a long manoeuvre when there is room to pass here.
+      if(!i)return null;
+      const duration=(space+retreat)/Math.max(.36*m,p.speed*.64);
+      return {back,aside,other,ux,uz,goal,backstep:retreat<=1.92*m,until:now+2300+1000*duration};
+    }
+  }
+  return null;
+}
+function stationBackingUp(p){
+  return p.hallYield?.backstep && p.hallYield.back && p.hallGoal?.at===stationTime;
+}
+function stepStationHallYield(p,x,z,people,obstacles,elapsed,now){
+  const plan=p.hallYield;
+  if(!plan)return false;
+  const {other,ux,uz,goal,aside}=plan,m=stationMeters;
+  const passed=(p.x-other.x)*ux+(p.z-other.z)*uz>.44*m;
+  if(now>=plan.until || passed || Math.hypot(goal.x-x,goal.z-z)>.42*m ||
+     !other.hallGoal || now-other.hallGoal.at>240){
+    p.hallYield=null;
+    p.hallProgress=null;
+    return false;
+  }
+  if(plan.back && Math.hypot(plan.back.x-p.x,plan.back.z-p.z)<.026*m)plan.back=null;
+  const point=plan.back??aside;
+  if(stationBackingUp(p))p.steeringTurn=null;
+  walkStationActor(p,point.x,point.z,elapsed,false,.72,obstacles,0,true,people);
+  return true;
+}
+
 function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationHallObstacles(p),paceLimit=1){
   const goal=stationHallWaypoint(p,x,z,obstacles);
   if(!goal){
@@ -246,18 +304,21 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
   }
   const reachedGoal=goal.x===x && goal.z===z;
   const dx=goal.x-p.x,dz=goal.z-p.z,remaining=Math.hypot(dx,dz);
-  p.hallGoal={x,z};
+  p.hallGoal={x,z,at:stationTime};
   const people=stationPeopleInBounds(p,p.x,p.z,p.x,p.z,1.65);
   let pace=paceLimit;
-  if(avoidPeople && remaining>.045){
-    const staff=p.stationRole;
+  // Urgent duties may close the distance to a traveler. A colleague is
+  // still an obstacle when the destination is another person.
+  const staff=p.stationRole;
+  if(staff && stepStationHallYield(p,x,z,people,obstacles,elapsed,stationTime))return false;
+  if((avoidPeople || staff && people.some(e=>(e.person??e).stationRole)) && remaining>.045){
     const ux=dx/remaining,uz=dz/remaining;
     const lookahead=clamp(.19+(p.moveSpeed??0)*.45,.27,.58);
     const clear=(x,z)=>stationClearSegment(p.x,p.z,x,z,obstacles) &&
       !stationWalkingBlocked(p,p.x,p.z,x,z,people);
     // Detect lack of progress along the path, including oscillation during
     // a bypass. Never use this for a standing queue or a deliberate stop.
-    if(!staff && !p.queuedIn && !p.manual && !p.fenceMotion && paceLimit>.1 && remaining>.38*stationMeters){
+    if(!p.queuedIn && !p.manual && !p.fenceMotion && paceLimit>.1 && remaining>.38*stationMeters){
       const watch=p.hallProgress;
       if(!watch || stationTime-watch.last>250 || Math.hypot(watch.x-x,watch.z-z)>.25*stationMeters){
         p.hallProgress={x,z,last:stationTime,at:stationTime,px:p.x,pz:p.z};
@@ -267,10 +328,15 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         if(progress>.16*stationMeters)Object.assign(watch,{at:stationTime,px:p.x,pz:p.z});
         if(stationTime-watch.at>550+(p.reactionMs??360) && people.length){
           watch.at=stationTime;watch.px=p.x;watch.pz=p.z;
-          if(stationFirstBodyContact(p,p.x,p.z,p.x+ux*.59*stationMeters,p.z+uz*.59*stationMeters,people)){
-            watch.step=stationCrowdStep(p,ux,uz,people,obstacles,stationTime);
+          const hit=stationFirstBodyContact(p,p.x,p.z,p.x+ux*.59*stationMeters,p.z+uz*.59*stationMeters,people);
+          if(hit){
             p.hallAvoid=null;
             p.hallFollow=null;
+            if(staff && hit.other.stationRole){
+              p.hallYield=stationPassingBay(p,hit.other,people,obstacles,stationTime);
+              if(stepStationHallYield(p,x,z,people,obstacles,elapsed,stationTime))return false;
+            }
+            watch.step=stationCrowdStep(p,ux,uz,people,obstacles,stationTime);
           }
         }
         const step=watch.step;
@@ -291,12 +357,12 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         return false;
       }
     }
-    let obstacle=null,leader=null,conflict=null,counterflow=0;
+    let obstacle=null,leader=null,conflict=null,counterflow=0,closestShoulder=Infinity;
     const horizon=clamp(1.36-(p.reactionMs??400)/1300-(p.phoneLook??0)*.35,.42,1.25);
     const intended=Math.min(p.speed*paceLimit,remaining/horizon);
     for(const other of people){
       const person=other.person??other;
-      if(person===p)continue;
+      if(person===p || !avoidPeople && !person.stationRole)continue;
       const px=other.x-p.x,pz=other.z-p.z;
       const ahead=px*ux+pz*uz,lateral=pz*ux-px*uz;
       const clearance=stationBodyClearance(p,person)+.025*stationMeters;
@@ -308,20 +374,40 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       if(ahead<2.5*stationMeters && Math.abs(lateral)<.94*stationMeters &&
         (speedAlong<-.15*stationMeters || velocity && Math.abs(speedAlong)<.1*stationMeters &&
           Math.sin(person.facing)*ux+Math.cos(person.facing)*uz>.68))counterflow++;
-      if(velocity && ahead>clearance && !staff && !p.forcedPass){
+      // Judge the gap at shoulder level ahead of contact. A traveler
+      // passing alongside needs to tuck in even if the paths never cross.
+      const closing=intended-speedAlong;
+      if(closing>.16*stationMeters && ahead<.82*stationMeters && ahead<closing*.56){
+        const transverse=velocity?velocity.z*ux-velocity.x*uz:0;
+        const gap=lateral+transverse*ahead/closing;
+        const width=Math.abs(gap);
+        if(width>.15*stationMeters && width<closestShoulder && width<clearance+.24*stationMeters){
+          closestShoulder=width;
+          const side=Math.sign(gap);
+          const squeeze=clamp((clearance+.145*stationMeters-width)/(.20*stationMeters),0,1);
+          p.nearShoulder={side,turn:-side*.66*squeeze,until:stationTime+235};
+        }
+      }
+      if(velocity && !p.forcedPass){
         const crossing=velocity.z*ux-velocity.x*uz;
-        const hazard=stationCrossingForecast(ahead,lateral,intended-speedAlong,crossing,clearance,horizon);
-        if(hazard && (!conflict || hazard.time<conflict.time))conflict={...hazard,person,lateral,clearance,ahead,crossingSpeed:crossing,speedAlong};
+        const opposing=speedAlong<-.18*stationMeters && Math.abs(crossing)<-speedAlong;
+        // Share the space before the shoulders meet. Keep steering through
+        // the near field, where a close encounter also counts as an obstacle.
+        const gap=opposing?clearance+.17*stationMeters:clearance;
+        const hazard=(opposing || ahead>clearance) && stationCrossingForecast(ahead,lateral,closing,crossing,gap,horizon);
+        if(hazard && (!conflict || hazard.time<conflict.time))
+          conflict={...hazard,person,lateral,clearance:gap,ahead,crossingSpeed:crossing,speedAlong,opposing};
       }
       if(ahead>lookahead || Math.abs(lateral)>clearance)continue;
       const distance=Math.hypot(px,pz);
       if(velocity && Math.abs(lateral)<clearance*.72 && speedAlong>.09 && Math.abs(velocity.z*ux-velocity.x*uz)<.16 && ahead>0){
-        if(!leader || ahead<leader.ahead)leader={person,clearance,ahead,speedAlong};
+        const trail=person.baggage==="suitcase"?Math.max(clearance,.59*stationMeters):clearance;
+        if(!leader || ahead<leader.ahead)leader={person,clearance:trail,ahead,speedAlong};
         continue;
       }
       if(!obstacle || ahead<obstacle.ahead)obstacle={person,ahead,lateral,clearance,distance,speedAlong};
     }
-    if(!staff && (conflict || obstacle)){
+    if(conflict || obstacle){
       const encounter=conflict??obstacle;
       const angle=Math.atan2(-uz*encounter.lateral+ux*encounter.ahead,
         ux*encounter.lateral+uz*encounter.ahead);
@@ -333,7 +419,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       pace=Math.min(pace,stationFollowingPace(p,leader.person,leader.ahead-leader.clearance,
         leader.speedAlong,speed,leader.clearance,stationTime,"hallFollow"));
     }else p.hallFollow=null;
-    if(!staff && !p.queuedIn && !p.manual && remaining>.75*stationMeters){
+    if(!p.queuedIn && !p.manual && remaining>.75*stationMeters){
       if(counterflow>=2)p.keepLeftUntil=stationTime+620;
       if(p.keepLeftUntil>stationTime){
         const {depth,lateral:[left,right]}=liveStationWorldBounds();
@@ -347,7 +433,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         }
       }
     }
-    if(conflict && !leader && !obstacle){
+    if(conflict && !leader && (!obstacle || conflict.opposing && conflict.person===obstacle.person)){
       // Keep a passing side while approaching the same person. A blocked
       // shoulder means slowing to let them pass rather than turning in place.
       const same=previousMeeting?.person===conflict.person;
@@ -371,6 +457,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       const shift=side*Math.min(lead*.52,conflict.clearance*1.22-Math.abs(conflict.miss));
       const tx=p.x+ux*lead-uz*shift,tz=p.z+uz*lead+ux*shift;
       if(!conflict.crossing && clear(tx,tz)){
+        p.crowdDelay=null;
         walkStationActor(p,tx,tz,elapsed,false,pace*.93,obstacles,0,false,people);
         return false;
       }
@@ -385,7 +472,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       p.nextHallAvoid=stationTime+900+(p.reactionMs??360);
       const [rowLeft,rowRight]=layoutBounds();
       const left=Math.min(rowLeft,z,p.z),right=Math.max(rowRight,z,p.z);
-      const oncoming=obstacle.speedAlong<-.08;
+      const oncoming=obstacle.speedAlong<-.08 || staff && obstacle.person.stationRole;
       const side=current?.person===obstacle.person?current.side:
         oncoming?-1:Math.abs(obstacle.lateral)>.025?-Math.sign(obstacle.lateral):(p.number??0)%2?1:-1;
       const apronLimit=p.stationRole?Infinity:Math.max(stationDepth-.025,Math.abs(x),Math.abs(p.x));
@@ -394,7 +481,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
           const offset=bypass*(obstacle.clearance+.045);
           const avoidX=clamp(p.x+ux*forward-uz*offset,-apronLimit,apronLimit);
           const avoidZ=clamp(p.z+uz*forward+ux*offset,left-stationSpread,right+stationSpread);
-          if(!clear(avoidX,avoidZ) || Math.hypot(avoidX-x,avoidZ-z)>Math.hypot(p.x-x,p.z-z)+.12)continue;
+          if(!clear(avoidX,avoidZ) || Math.hypot(avoidX-x,avoidZ-z)>Math.hypot(p.x-x,p.z-z)+(staff?.54*stationMeters:.12))continue;
           const along=Math.max(0,Math.min(remaining,obstacle.ahead+obstacle.clearance)-forward);
           const exit={x:clamp(avoidX+ux*along,-apronLimit,apronLimit),
             z:clamp(avoidZ+uz*along,left-stationSpread,right+stationSpread)};

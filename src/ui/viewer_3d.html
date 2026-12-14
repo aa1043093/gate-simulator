@@ -403,6 +403,10 @@ summary{cursor:pointer;font-weight:700}
 #paving-help{font-size:.78rem;line-height:1.45;margin:7px 0 0}
 .station-world-options{padding-bottom:12px;margin-bottom:12px;border:0;border-bottom:1px solid #dce7ea;border-radius:0;background:none}
 .station-fixture-properties details{margin-top:10px;border-top:1px solid #dce7ea;padding-top:9px;font-size:.84rem}
+#party-door-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+#party-door-list label{display:flex;align-items:center;gap:6px;padding:7px 9px;background:#eff3f5;border:1px solid #d7e2e4;border-radius:7px;font-weight:600;cursor:pointer}
+#party-door-list label:has(:checked){color:#075f50;background:#e4f6ee;border-color:#76bbac}
+#party-door-list input{width:16px;height:16px;margin:0;accent-color:#087a61}
 .station-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
 .station-kind{display:flex;align-items:center;justify-content:space-between;gap:5px;text-align:left;padding:7px 8px;min-height:36px}
 .station-kind b{color:#526b78;background:#e7eef1;border-radius:6px;padding:0 5px;font-size:.75rem}
@@ -924,7 +928,6 @@ __MONITOR_HTML__
 <label>スナップ<select id="station-snap"><option value=".10">10 cm</option><option value=".05">5 cm</option><option value=".25">25 cm</option><option value=".50">50 cm</option><option value="0">なし</option></select></label>
 <button id="station-plan-pan" type="button" aria-pressed="false">図を移動</button>
 <button id="station-plan-select" type="button" aria-pressed="false">範囲選択</button>
-<button id="station-plan-subtract" type="button" aria-pressed="false">範囲で解除</button>
 </div>
 <div>
 <button id="station-plan-zoom-out" type="button" aria-label="縮小">−</button>
@@ -935,7 +938,7 @@ __MONITOR_HTML__
 </div>
 <svg id="station-plan" viewBox="0 0 640 440" tabindex="0" aria-label="駅の平面図" aria-describedby="station-plan-help"></svg>
 <figcaption>
-<p id="station-plan-help" class="model-note">空白をドラッグするか WASD で地図を移動。Shift＋ドラッグで範囲選択。「範囲で解除」で一部を外し、Escで全解除。階段などは近づけると縁がそろいます。</p>
+<p id="station-plan-help" class="model-note">空白をドラッグするか WASD で地図を移動。Shift＋ドラッグで範囲選択。空白をクリック、または Esc で選択を解除。階段などは近づけると縁がそろいます。</p>
 <p id="station-cabinet-state" class="model-note" role="status"></p>
 </figcaption>
 </figure>
@@ -948,7 +951,8 @@ __MONITOR_HTML__
 <label>天井高（m）<input id="layout-ceiling" type="number" min="3.5" max="18" step="any" placeholder="自動（3.5〜18）"></label>
 <label>奥行き（片側・m） <input id="station-world-depth" type="number" min="3" max="60" step="any" placeholder="自動"></label>
 <label>横の余白（片側・m） <input id="station-world-margin" type="number" min="1" max="45" step="any" placeholder="自動"></label>
-<label>床のデザイン<select id="layout-surface"><option value="auto">標準</option><option value="ivory">白磁タイル</option><option value="slate">黒御影・菱形</option><option value="sand">砂岩調・長方形</option><option value="check">グレー市松</option></select></label>
+<label><span id="layout-floor-tx">改札外の床</span><select id="layout-surface"><option value="auto">標準</option><option value="ivory">白磁タイル</option><option value="slate">黒御影・菱形</option><option value="sand">砂岩調・長方形</option><option value="check">グレー市松</option></select></label>
+<label><span id="layout-floor-rx">改札内の床</span><select id="layout-surface-inside"><option value="auto">標準</option><option value="ivory">白磁タイル</option><option value="slate">黒御影・菱形</option><option value="sand">砂岩調・長方形</option><option value="check">グレー市松</option></select></label>
 <label>点字ブロック<select id="layout-paving"><option value="auto">自動</option><option value="custom">手動</option><option value="none">非表示</option></select></label>
 </div>
 <p class="model-note">外枠の緑のハンドルをドラッグして広さを調整できます。設備が収まる広さは自動で確保されます。</p>
@@ -956,6 +960,11 @@ __MONITOR_HTML__
 <button type="button" id="paving-line" aria-pressed="false">誘導線</button><button type="button" id="paving-dot" aria-pressed="false">警告点</button><button type="button" id="paving-erase" aria-pressed="false">消しゴム</button><button type="button" id="paving-clear">全消去</button>
 </div>
 <p id="paving-help" class="model-note" aria-live="polite"></p>
+</section>
+<section id="party-door-options" class="station-world-options" aria-labelledby="party-door-title" hidden>
+<h3 id="party-door-title">団体旅客が通る扉</h3>
+<div id="party-door-list"></div>
+<p class="model-note">1経路以上を選択。二重扉は両方を開けます。</p>
 </section>
 <h3>配置対象</h3>
 <div class="station-kinds" aria-label="配置対象">
@@ -972,7 +981,7 @@ __MONITOR_HTML__
 <button class="station-kind" id="station-kind-escalator" type="button" aria-pressed="false">エスカレーター<b id="station-count-escalator"></b></button>
 <button class="station-kind" id="station-kind-elevator" type="button" aria-pressed="false">エレベーター<b id="station-count-elevator"></b></button>
 </div>
-<section class="station-inspector" id="station-group-inspector" hidden><h3 id="station-group-count"></h3></section>
+<section class="station-inspector" id="station-group-inspector" hidden><h3 id="station-selection-count" aria-live="polite"></h3></section>
 <section class="station-inspector" id="station-gate-inspector" hidden>
 <div class="station-inspector-head">
 <h3 id="station-gate-selection">改札機</h3>
@@ -1005,13 +1014,14 @@ __MONITOR_HTML__
 </div>
 <div id="station-counter-options" hidden>
 <div class="fields">
-<label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option><option value="office">駅務室（ガラス張り）</option></select></label>
+<label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option><option value="office">駅務室（対面窓口）</option><option value="glass">ガラス張り有人改札（自動ドア）</option></select></label>
+<p class="model-note full" hidden id="glass-passage-note">両端の自動ドアを通り、中の窓口で係員が応対します。向きは改札列に合わせて90°と270°から選べます。</p>
 <fieldset class="full" id="office-entries" hidden><legend>駅務室の出入口</legend>
 <p class="model-note">窓口に向かって見た位置。1か所以上を選択</p>
 <label><input type="checkbox" id="office-rear" checked> 後ろ</label>
 <label><input type="checkbox" id="office-left"> 左</label>
 <label><input type="checkbox" id="office-right"> 右</label>
-<label><input type="checkbox" id="office-doors"> 引き戸を付ける</label></fieldset>
+<label><input type="checkbox" id="office-doors"> 外開き扉を付ける</label></fieldset>
 <label><span><input id="station-counter-clerk" type="checkbox" checked> 窓口駅員を配置</span></label>
 <label>窓口駅員の人数<select id="station-counter-clerks"><option value="1">1人</option><option value="2">2人</option><option id="station-counter-clerk-third" value="3">3人</option></select></label>
 </div>
@@ -1175,6 +1185,7 @@ uniform vec4 color;
 uniform bool luminous;
 uniform bool stationMonitorAperture;
 uniform vec4 finishEye;
+uniform vec4 hallLightGrid;
 uniform int finishKind;
 varying mediump vec3 finishPosition,localPosition;
 varying vec3 surfaceNormal;
@@ -1234,7 +1245,7 @@ void main() {
         if(nearWeight>.01){
           float bias=q.x*6.+q.z*3.;
           float ripple=sin(q.y*42.+bias+1.7*sin(bias*2.));
-          folds=nearWeight*(.058*ripple+.038*sin(q.y*79.-bias*3.+ripple));
+          folds=nearWeight*(.025*ripple+.014*sin(q.y*79.-bias*3.+ripple));
         }
         base=base*(1.+folds)+vec3(.065,.078,.093)*(edge*.84+.18*hemi);
       }
@@ -1252,8 +1263,7 @@ void main() {
       base=mix(base*(.78+.22*foot),sky,.105+.24*rim);
       gl_FragColor.rgb=base+vec3(.88,.94,1.0)*(.15*band+.08*rim+.022*grain*nearWeight)*polish;
     }else{
-      // A 45 cm polished tile grid, with stone inserts on the transfer side.
-      vec2 grid=metres.xz/(finishKind==4?vec2(.6,.3):vec2(.45));
+      vec2 grid=metres.xz/(finishKind==4?vec2(.6,.3):vec2(finishKind==3?.60:.45));
       vec2 edge=abs(fract(grid)-.5);
       vec2 inlay=abs(fract(grid*.5)-.5);
       float grout=smoothstep(.484,.5,max(edge.x,edge.y));
@@ -1266,11 +1276,22 @@ void main() {
         tile*=.975+.025*sin(42.0*metres.z+3.1*sin(metres.x*3.0)+chip*4.0);
       }
       if(finishKind==5)tile*=mix(.71,1.,mod(floor(grid.x)+floor(grid.y),2.));
-      if(finishKind==3)tile=mix(tile,vec3(.79,.78,.71),1.0-smoothstep(.09,.11,inlay.x+inlay.y));
-      tile*=1.0-.28*grout*(.22+.78*nearWeight);
-      vec2 ceiling=abs(fract((metres.xz+3.6*r.xz/max(.25,r.y))/vec2(3.6,2.7))-.5);
-      float sheen=(1.0-smoothstep(.06,.27,ceiling.x))*(1.0-smoothstep(.02,.17,ceiling.y));
-      gl_FragColor.rgb=tile+vec3(1.0,.985,.94)*(.078*sheen+.12*grazing*grazing);
+      tile*=1.0-.26*grout*(.22+.78*nearWeight);
+      if(finishKind==3){
+        // Fine stone aggregate fades before it aliases in the distance.
+        if(nearWeight>.01){
+          vec2 cell=floor(metres.xz*157.);
+          float grain=fract(37.19*fract(dot(mod(cell,59.),vec2(.217,.673))));
+          tile+=(grain*grain-.33)*.091*nearWeight;
+        }
+        tile=mix(tile,vec3(.82,.80,.73),1.0-smoothstep(.049,.054,inlay.x+inlay.y));
+      }
+      // Project the reflected ray onto the actual ceiling light grid.
+      vec2 reflected=metres.xz+hallLightGrid.z*r.xz/max(.10,r.y);
+      vec2 ceiling=abs(fract((reflected-hallLightGrid.xy)/vec2(2.4,2.6)+.5)-.5);
+      float sheen=(1.0-smoothstep(.10,.45,ceiling.x))*(1.0-smoothstep(.02,.16,ceiling.y));
+      float gloss=finishKind==3?.225:.068;
+      gl_FragColor.rgb=tile+vec3(1.0,.985,.92)*(gloss*sheen*hallLightGrid.w+.115*grazing*grazing);
     }
   }
   if (stationMonitorAperture) gl_FragColor = vec4(0.0);
@@ -1289,6 +1310,7 @@ const headTransformEnabled=gl.getUniformLocation(program,"headTransformEnabled")
 const headTransformMatrix=gl.getUniformLocation(program,"headTransform");
 const emissive=gl.getUniformLocation(program,"luminous");
 const finishEye=gl.getUniformLocation(program,"finishEye");
+const hallLightGrid=gl.getUniformLocation(program,"hallLightGrid");
 const finishKind=gl.getUniformLocation(program,"finishKind");
 const satinMaterials=new Set(["steel","trim","wide-pocket-steel","wide-hinge-steel","outlet-ring","switch-rim"]);
 let drawnFinish=0;
@@ -1348,7 +1370,8 @@ for (const mesh of model.meshes) {
     object.depth=(accessor.min[2]+accessor.max[2])/2;
     const side = mesh.name.startsWith("TX") ? "tx" : "rx";
     if (flap) {
-      movingFlaps.push({side,object, ...flap});
+      const tip=Math.abs(accessor.min[0])>Math.abs(accessor.max[0])?accessor.min[0]:accessor.max[0];
+      movingFlaps.push({side,object,tip,...flap});
     } else if(panel){
       panels.push({side,object,defaultColor:color});
     } else if(indicator){
@@ -1366,7 +1389,7 @@ const floors=[
   appendQuad(data,[[min,-.008,-2.5],[min,-.008,.8],[max,-.008,.8],[max,-.008,-2.5]],[0,1,0]);
   return upload(new Float32Array(data),color,"floor");
 });
-const floorGrid=upload(new Float32Array(),[.23,.33,.38,1],"grid",gl.LINES);
+const floorGrids=floors.map(()=>upload(new Float32Array(),[.23,.33,.38,1],"grid",gl.LINES));
 const floorBoundary=upload(new Float32Array(),[.68,.76,.76,1],"改札内外の境界",gl.LINES);
 const stationFloorDepth=portals=>liveStationWorldBounds(portals).depth;
 function stationFloorOpenings(){
@@ -1431,7 +1454,7 @@ function resizeLayoutFloor(){
     updateMesh(mesh,data);
   }
   updateMesh(floorBoundary,lineData);
-  const grid=[];
+  const grids=[[],[]];
   const line=(x0,z0,x1,z1)=>{
     const a=[x0,-.004,z0],b=[x1,-.004,z1];
     let segments=[[0,1]];
@@ -1447,7 +1470,23 @@ function resizeLayoutFloor(){
         [start,Math.min(end,near)],[Math.max(start,far),end],
       ].filter(([a,b])=>a<b));
     }
-    for(const segment of segments)for(const t of segment)grid.push(x0+(x1-x0)*t,-.004,z0+(z1-z0)*t,0,1,0);
+    // Clip the grid to its own side. A custom floor on one side must
+    // not inherit the grid or suppress it on the other side.
+    const dx=x1-x0,dz=z1-z0;
+    for(const {from,to} of boundary){
+      const startX=(from.inside+from.outside)/2,endX=(to.inside+to.outside)/2;
+      const span=to.z-from.z,offset=endX-startX;
+      const den=dx*span-dz*offset;
+      if(Math.abs(den)<1e-10)continue;
+      const t=((startX-x0)*span+(z0-from.z)*offset)/den,at=z0+t*dz;
+      if(t<=0 || t>=1 || at<from.z || at>to.z)continue;
+      segments=segments.flatMap(([start,end])=>t>start && t<end?[[start,t],[t,end]]:[[start,end]]);
+    }
+    for(const segment of segments){
+      const mid=(segment[0]+segment[1])/2;
+      const grid=grids[Number(x0+dx*mid<stationBoundaryX(z0+dz*mid))];
+      for(const t of segment)grid.push(x0+dx*t,-.004,z0+dz*t,0,1,0);
+    }
   };
   const frame=layoutFrame(layoutProject);
   if(layoutFrameMatches(frame,defaultLayoutFrame)){
@@ -1473,7 +1512,7 @@ function resizeLayoutFloor(){
     for(let i=Math.ceil(Math.min(...xs)*10);i<=Math.floor(Math.max(...xs)*10);i++)
       drawGridLine(i*.1,Math.min(...zs),i*.1,Math.max(...zs));
   }
-  updateMesh(floorGrid,grid);
+  floorGrids.forEach((mesh,i)=>updateMesh(mesh,grids[i]));
 }
 
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);

@@ -87,7 +87,20 @@ function stationRandom(){
   stationSeed=(Math.imul(stationSeed,1664525)+1013904223)>>>0;
   return stationSeed/4294967296;
 }
-function stationBagParts(kind,height,largeCase=false,caseHand=-1){
+const stationCaseHandleZ=19.5; // cm from the traveller, next to the inside rim
+// Set the handle to a detent that leaves some elbow flex at the longest
+// reach. A stooped shoulder sits farther forward relative to the wheels.
+function stationCaseHandleCm(height,largeCase,figure){
+  const upright={height,figure,posture:figure.stoop?"stoop":"upright"};
+  const body=passengerDimensions(upright);
+  const [x,y,z]=upperBodyTransform(upright).point([body.shoulder*.89,body.collar-.016*height,0]);
+  const reach=.993*(body.upperArmLength+body.forearmLength+.17*body.handLength);
+  const behind=stationCaseHandleZ/cabinetLengthCm-z,beside=(largeCase?.268:.288)*stationMeters-x;
+  const grip=y-Math.sqrt(Math.max(0,reach**2-behind**2-beside**2));
+  return clamp(2*Math.round(grip*cabinetLengthCm/2),largeCase?78:62,106);
+}
+
+function stationBagParts(kind,height,largeCase,caseHand,grip){
   const scale=1/cabinetLengthCm, stature=height*cabinetLengthCm;
   const fabric=[.17,.25,.34,1],details=[.36,.47,.57,1],metal=[.58,.62,.64,1],black=[.095,.105,.115,1];
   const box=(min,max,color,wheel=false)=>({min:min.map(v=>v*scale),max:max.map(v=>v*scale),color,wheel});
@@ -114,10 +127,13 @@ function stationBagParts(kind,height,largeCase=false,caseHand=-1){
   if(kind==="suitcase"){
     const part=(min,max,color,wheel)=>caseHand===1?box(min,max,color,wheel):
       box([-max[0],min[1],min[2]],[-min[0],max[1],max[2]],color,wheel);
+    const rim=largeCase?72:52,handle=stationCaseHandleZ;
+    const outer=largeCase?30:23;
     return [part([2,5,18],[largeCase?32:25,largeCase?73:53,40],[.32,.42,.46,1]),
       part([6,14,40],[largeCase?28:21,largeCase?65:45,41],details),
-      part([10,51,24],[12,76,27],metal),part([20,51,24],[22,76,27],metal),
-      part([10,74,24],[22,77,27],black),part([1,0,21],[6,8,29],black,true),part([21,0,21],[26,8,29],black,true)];
+      part([10,rim,handle-1.5],[12,grip,handle+1.5],metal),part([20,rim,handle-1.5],[22,grip,handle+1.5],metal),
+      part([9,grip-1.5,handle-1.5],[23,grip+1.5,handle+1.5],black),
+      ...[4.5,outer].flatMap(x=>[22,36].map(z=>part([x-1.6,0,z-3.5],[x+1.6,7,z+3.5],black,true)))];
   }
   if(kind==="stroller")return [box([-19,31,-63],[19,51,-20],[.30,.35,.33,1]),
     box([-17,51,-47],[17,66,-25],[.40,.48,.44,1]),box([-3,22,-61],[3,33,-18],metal),
@@ -126,8 +142,20 @@ function stationBagParts(kind,height,largeCase=false,caseHand=-1){
   return [];
 }
 
+function stationBaggageFrame(p){
+  const facing=p.baggageFacing??p.facing;
+  if(p.baggage!=="suitcase")return {facing,x:p.x,z:p.z};
+  // The casters can trail a turn. Swivel around the hand on the bar,
+  // otherwise the entire arm is pulled along the case's orbit.
+  const handleX=p.caseHand*.16*stationMeters,handleZ=stationCaseHandleZ/cabinetLengthCm;
+  const c=Math.cos(p.facing),s=Math.sin(p.facing);
+  const dc=c-Math.cos(facing),ds=s-Math.sin(facing);
+  const shift=p.caseOffset??0,pull=p.casePull??0;
+  return {facing,x:p.x+c*shift-s*pull+dc*handleX+ds*handleZ,z:p.z-s*shift-c*pull-ds*handleX+dc*handleZ};
+}
+
 function stationBaggageBounds(p){
-  const placement=passengerPlacement({...p,facing:p.baggageFacing??p.facing});
+  const placement=passengerPlacement(stationBaggageFrame(p));
   const axes=[[1,0,0],[0,1,0],[0,0,1]].map(placement.vector);
   return p.baggageParts.map(({min,max})=>({center:placement.point([0,0,0]),axes,min,max,
     material:{reflectance:29,gloss:.14,roughness:.48}}));
@@ -135,13 +163,13 @@ function stationBaggageBounds(p){
 
 function stationBaggageGrip(p,side){
   const grip=p.baggage==="wheelchair"?[side*20,70,-12]:p.baggage==="stroller"?[side*14,79,-13]:
-    p.baggage==="suitcase" && side===p.caseHand?[side*16,76,25]:null;
+    p.baggage==="suitcase" && side===p.caseHand?[side*16,p.caseGrip,stationCaseHandleZ]:null;
   if(!grip)return null;
-  return passengerPlacement({...p,facing:p.baggageFacing??p.facing}).point(grip.map(cm=>cm/cabinetLengthCm));
+  return passengerPlacement(stationBaggageFrame(p)).point(grip.map(cm=>cm/cabinetLengthCm));
 }
 
 function stationLuggageAppearance(p,height){
-  const parts=stationBagParts(p.baggage,height,p.largeCase,p.caseHand);
+  const parts=stationBagParts(p.baggage,height,p.largeCase,p.caseHand,p.caseGrip);
   if(!["pack","suitcase"].includes(p.baggage))return parts;
   const style=p.bagStyle??0, tone=stationLuggageColors[style];
   const cm=v=>v/cabinetLengthCm;
@@ -188,6 +216,12 @@ function stationLuggageAppearance(p,height){
       add([pocket.min[0]+cm(.8),y,front-cm(.6)],[pocket.max[0]-cm(.8),y+cm(.55),front],trim);
     }
     const x=(body.min[0]+body.max[0])/2,z=body.max[2]-cm(8),y=body.max[1];
+    const face=body.min[2];
+    const shell=body.color.map((v,i)=>i===3?1:v*1.14);
+    for(let i=-2;i<=2;i++){
+      const strip=x+i*(body.max[0]-body.min[0])*.14;
+      add([strip-cm(.43),body.min[1]+cm(6),face-cm(.28)],[strip+cm(.43),y-cm(6),face+cm(.36)],shell,true);
+    }
     const bandZ=body.min[2]+cm(11);
     add([body.min[0]-cm(.1),body.min[1]+cm(2),bandZ],[body.max[0]+cm(.1),y+cm(.1),bandZ+cm(.72)],trim);
     if(style%2){
@@ -230,7 +264,7 @@ function drawStationBaggage(p,offset,depth=0,lane=null){
   if(!p.baggage)return;
   const cm=Math.round(p.height*cabinetLengthCm/4)*4;
   const styled=["pack","suitcase"].includes(p.baggage);
-  const key=[p.baggage,cm,Number(!!p.largeCase),p.caseHand,styled?p.bagStyle??0:0].join(":");
+  const key=[p.baggage,p.caseGrip??cm,Number(!!p.largeCase),p.caseHand,styled?p.bagStyle??0:0].join(":");
   if(!stationBagMeshes.has(key)){
     const batches=new Map();
     for(const part of stationLuggageAppearance(p,cm/cabinetLengthCm)){
@@ -250,8 +284,8 @@ function drawStationBaggage(p,offset,depth=0,lane=null){
     }
     stationBagMeshes.set(key,[...batches.values()].map(({vertices,color})=>upload(new Float32Array(vertices),color,"luggage")));
   }
-  const angle=p.baggageFacing??p.facing;
-  const pose=gateRenderPose(lane,[Math.cos(angle),Math.sin(angle),p.x+depth,p.z+offset]);
+  const {x,z,facing}=stationBaggageFrame(p);
+  const pose=gateRenderPose(lane,[Math.cos(facing),Math.sin(facing),x+depth,z+offset]);
   if(p.sceneLift)pose.push(p.sceneLift);
   for(const mesh of stationBagMeshes.get(key))draw(mesh,pose);
 }
@@ -383,13 +417,15 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   Object.assign(figure,{style,turnRate:attire.turn*(.94+variation*.12),swing:attire.arm*(.85+variation*.3),
     spacing:attire.spacing,glasses:(behaviorKey>>>17)%100<(figure.stoop?56:style==="office"?32:13),
     scarf:["coat","wool","puffer"].includes(clothing) && variation<.32});
+  const caseGrip=caseHand?stationCaseHandleCm(height,largeCase,figure):null;
   return {number,side,purpose,season,queueOffset:(number%3-1)*.068,x:direction*.92,z:0,reader:[0,0,0],facing:direction*Math.PI/2,
     originZ,exitZ,
     reactionMs:180+(behaviorKey>>>14)%630,impatience:.72+(behaviorKey>>>9)%65/100,
     idleSide:behaviorKey%2?1:-1,idleWidth:seated?0:.18+(rare%7)*.075,
     greets:options.wave??(!seated && !running && (rare% (stationUseShinkansen?13:44)===3)),
     leavePaperBehind:options.forgetTicket??(magnetic && !bad && options.figure==null && rare%251===53),
-    figure,height,npcMotion:true,baggage,largeCase,caseHand,bagStyle:(behaviorKey>>>17)%6,baggageParts:stationBagParts(baggage,height,largeCase,caseHand),reaction,shortTap,kind,commuter,ex,fareFault,
+    figure,height,npcMotion:true,baggage,largeCase,caseHand,caseGrip,bagStyle:(behaviorKey>>>17)%6,
+    baggageParts:stationBagParts(baggage,height,largeCase,caseHand,caseGrip),reaction,shortTap,kind,commuter,ex,fareFault,
     unfamiliar,fareMisuse,phone,phoneHand,preferredHand,phoneTap:phone && !magnetic,phoneBrowsing:phone && (options.phone ?? rare%3!==0),
     routeStrategy:options.routeStrategy??(purpose==="railfan"?"inspect":purpose==="pupil"?"follow":commuter?"habit":unfamiliar?"inspect":rare%4===0?"follow":"direct"),
     exSlipPending:false,exSlip:null,forgetExSlip,

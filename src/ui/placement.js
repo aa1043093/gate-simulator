@@ -6,7 +6,7 @@ function frameStation(fit=true){
   const margin=stationWorldMargin();
   const extent=Object.entries(stationFixtures).map(([kind,item])=>({x:item.x,z:item.z,
     radius:(isStationFence(stationFixtureKind(kind))?item.length/2:
-      stationFixtureKind(kind)==="counter"?Math.hypot(item.style==="office"?2:.74,stationCounterStyles[item.style]):
+      stationFixtureKind(kind)==="counter"?item.style==="glass"?Math.hypot(glassBooth.half,glassBooth.front):Math.hypot(item.style==="office"?2:.74,stationCounterStyles[item.style]):
       stationFixtureKind(kind)==="settlement"?Math.hypot(settlementHalfDepth(),settlementHalfWidth()):
       isStationPortal(stationFixtureKind(kind))?Math.hypot(...stationPortalSizes[stationFixtureKind(kind)]):.35)*stationMeters}));
   const low=Math.min(left-margin,...extent.map(item=>item.z-item.radius));
@@ -52,7 +52,7 @@ let stationFixtureDraft={},stationPlanView=null,stationPlanDrag=null;
 let stationFixtureOpener=null,stationCabinetDraft=[],stationSelectedCabinet=null;
 let stationDraftFrame=defaultLayoutFrame;
 let stationFixtureSelection="board",stationPlanPan=false,stationPendingPlacement=null;
-let stationPlanSelection=null,stationPlanSelectMode=false,stationPlanSubtract=false;
+let stationPlanSelection=null,stationPlanSelectMode=false;
 const stationPlacementHistory=[];
 let pavingPaths=[],pavingTool=null,pavingStart=null;
 const draftInterior=()=>byId("layout-environment").value==="interior";
@@ -61,12 +61,13 @@ function readDecorDraft(){
   if(field.validity?.badInput)return null;
   const height=field.value?Number(field.value):null;
   if(height!==null && !(height>=3.5 && height<=18))return null;
-  return {surface:byId("layout-surface").value,ceiling:height,paving:byId("layout-paving").value,paths:pavingPaths};
+  return {surface:byId("layout-surface").value,surfaceInside:byId("layout-surface-inside").value,
+    ceiling:height,paving:byId("layout-paving").value,paths:pavingPaths};
 }
 function decorChanged(){
   const draft=readDecorDraft();
   return byId("layout-environment").value!==byId("station-environment").value ||
-    draft && (draft.surface!==stationDecor.surface || draft.ceiling!==stationDecor.ceiling ||
+    draft && (draft.surface!==stationDecor.surface || draft.surfaceInside!==stationDecor.surfaceInside || draft.ceiling!==stationDecor.ceiling ||
     draft.paving!==stationDecor.paving || draft.paths!==stationDecor.paths);
 }
 function selectPavingTool(tool){
@@ -82,7 +83,7 @@ function selectPavingTool(tool){
   for(const name of ["line","dot","erase"])byId("paving-"+name).setAttribute("aria-pressed",String(name===tool));
 }
 function visiblePaving(lanes){
-  return stationPavingPaths(readDecorDraft()??stationDecor,draftInterior(),lanes,stationDraftFrame);
+  return stationPavingPaths(readDecorDraft()??stationDecor,draftInterior(),lanes,stationDraftFrame,stationFixtureDraft);
 }
 function editablePaving(){
   if(byId("layout-paving").value==="custom")return pavingPaths;
@@ -133,7 +134,7 @@ function pavingPlanSVG(lanes,meter){
   return markup;
 }
 function setupPavingTools(){
-  for(const id of ["layout-environment","layout-ceiling","layout-surface","layout-paving"])
+  for(const id of ["layout-environment","layout-ceiling","layout-surface","layout-surface-inside","layout-paving"])
     byId(id).addEventListener("input",()=>{
       if(id==="layout-paving")selectPavingTool(null);
       renderStationPlan();
@@ -234,7 +235,7 @@ function writeStationFixtureDraft(id,item){
   if(JSON.stringify(prior)===JSON.stringify(item))return true;
   if(item && (!prior || ["x","z","yaw","level","length","style"].some(key=>prior[key]!==item[key])) &&
     !stationPortalPlacementFits(id,item,stationFixtureDraft)){
-    byId("station-facility-status").textContent="階段・エスカレーターなどの設備に重なっています。";
+    byId("station-facility-status").textContent="改札機や他の設備に重なっています。";
     return false;
   }
   rememberStationMovement();
@@ -251,7 +252,8 @@ function rememberStationMovement(){
 function stationFixtureInFrame(item,oldFrame,newFrame){
   const world=layoutFramePoint(oldFrame,item.x,item.z);
   const point=layoutFramePoint(newFrame,world.x,world.z,true);
-  return {...item,...point,side:point.x<0?"rx":"tx",yaw:normalizeStationYaw(item.yaw+oldFrame.yaw-newFrame.yaw)};
+  const yaw=normalizeStationYaw(item.yaw+oldFrame.yaw-newFrame.yaw);
+  return {...item,...point,side:point.x<0?"rx":"tx",yaw:item.style==="glass"?glassDeskYaw(yaw):yaw};
 }
 
 function reframeStationFixtures(oldFrame,newFrame){
@@ -457,7 +459,7 @@ function readStationFixture(){
     byId("station-console-field").hidden=!item.staffed || item.gate==="open";
     byId("station-counter-end").value=item.z>=stationCenter(stationCabinetDraft)?"left":"right";
     const edge=stationCounterEdge(item,stationCabinetDraft);
-    byId("station-counter-gap").value=edge?(Math.max(0,edge.gap)/stationMeters).toFixed(2):"1.30";
+    byId("station-counter-gap").value=item.style==="glass"?"0.05":edge?(Math.max(0,edge.gap)/stationMeters).toFixed(2):"1.30";
   }else if(isStationFence(kind)){
     byId("station-fence-length").value=String(Number(item.length.toFixed(3)));
     byId("station-door-angle").value=stationDoorDegrees(item.swingDegrees);
@@ -502,9 +504,10 @@ function stationFixtureForm(){
     const style=byId("station-counter-style").value,clerks=Math.min(Number(byId("station-counter-clerks").value)||1,style==="compact"?2:3);
     const consoleOffset=stationConsoleOffset(style,-byId("station-console-offset").valueAsNumber);
     const entries=stationOfficeSides.filter(side=>byId("office-"+side).checked);
+    if(style==="glass")position.yaw=glassDeskYaw(position.yaw);
     if(style==="office" && !entries.length){entries.push("rear");byId("office-rear").checked=true;}
     return {...position,style,...(style==="office"?{entries,doors:byId("office-doors").checked}:{}),clerk:byId("station-counter-clerk").checked,...(clerks>1?{clerks}:{}),
-      staffed:byId("station-counter-staffed").checked,gate:stationCounterGate(byId("station-counter-gate").value),
+      staffed:style==="glass" || byId("station-counter-staffed").checked,gate:stationCounterGate(byId("station-counter-gate").value),
       ...(consoleOffset?{consoleOffset}:{})};
   }
   if(isStationFence(kind)){
@@ -514,7 +517,8 @@ function stationFixtureForm(){
     if(kind==="fenceDoor" && swingDegrees!==stationDoorDegrees(swingDegrees))return null;
     return Number.isFinite(length) && length>=.70 && length<=6?{...position,length,
       ...(kind==="fenceDoor" && swingDegrees!==90?{swingDegrees}:{}),
-      ...(kind==="fenceDoor" && opening!=="forward"?{opening}:{})}:null;
+      ...(kind==="fenceDoor" && opening!=="forward"?{opening}:{}),
+      ...(kind==="fenceDoor" && stationFixtureDraft[selectedStationFixture()]?.partyAllowed===false?{partyAllowed:false}:{})}:null;
   }
   return {...position,gaze:byId("station-staff-gaze").value,strictness:byId("station-staff-strictness").value,
     patrol:kind==="attendant" && byId("station-staff-patrol").value==="patrol"};
@@ -551,7 +555,7 @@ function dockStationCounter(){
     return;
   }
   const sign=left?1:-1;
-  const z=cabinet.offset+sign*(cabinetWidth/2+(gap+.24)*stationMeters);
+  const z=cabinet.offset+sign*(cabinetWidth/2+(gap+(item.style==="glass"?glassBooth.front:.24))*stationMeters);
   if(!writeStationFixtureDraft(selectedStationFixture(),{...item,x:gateX(cabinet),z,yaw:left?90:270}))return;
   byId("station-facility-status").textContent="";
   readStationFixture();
@@ -676,7 +680,7 @@ function setStationPlanSelection(selected){
   renderStationPlan();
 }
 
-function selectStationPlanRect(map,box,subtract=false){
+function selectStationPlanRect(map,box){
   const selected=new Set(),inverse=map.getScreenCTM().inverse();
   for(const marker of map.querySelectorAll("[data-fixture],[data-cabinet]")){
     const transform=inverse.multiply(marker.getScreenCTM());
@@ -690,7 +694,43 @@ function selectStationPlanRect(map,box,subtract=false){
       for(let index=first;index<=last;index++)selected.add(stationCabinetDraft[index].id);
     }
   }
-  setStationPlanSelection(subtract?new Set([...currentStationPlanSelection()].filter(id=>!selected.has(id))):selected);
+  setStationPlanSelection(selected);
+}
+
+function showPartyDoorOptions(sets){
+  const field=byId("party-door-options"),list=byId("party-door-list");
+  field.hidden=!sets.length;
+  if(!sets.length)return;
+  const enabled=sets.filter(stationPartyRouteEnabled).length;
+  const markup=sets.map(line=>{
+    const checked=stationPartyRouteEnabled(line);
+    const ids=line.doors.map(({id})=>id);
+    const label=ids.map(stationFixtureLabel).join(" ＋ ");
+    return `<label><input type="checkbox" data-door-ids="${ids.join(",")}" ${checked?"checked":""} ${checked && enabled===1?"disabled":""}>
+      <span>${label}</span></label>`;
+  }).join("");
+  if(list.dataset?.markup!==markup){
+    list.innerHTML=markup;
+    if(list.dataset)list.dataset.markup=markup;
+  }
+}
+function choosePartyDoors(event){
+  const field=event.target;
+  if(!field.dataset.doorIds)return;
+  const next={...stationFixtureDraft};
+  for(const id of field.dataset.doorIds.split(",")){
+    if(!next[id])return;
+    const item=next[id]={...next[id]};
+    if(field.checked)delete item.partyAllowed;
+    else item.partyAllowed=false;
+  }
+  if(!field.checked && !stationPartyDoorSets(next).some(stationPartyRouteEnabled)){
+    field.checked=true;
+    return;
+  }
+  rememberStationPlacement();
+  stationFixtureDraft=next;
+  renderStationPlan();
 }
 
 function renderStationPlan(){
@@ -701,15 +741,17 @@ function renderStationPlan(){
   const world=readStationWorldDraft(),decor=readDecorDraft();
   const moved=stationCabinetsChanged(),changed=decorChanged() || stationFixtureChanged() || moved || stationWorldChanged(world),locked=moved && stationPlacementBusy();
   const overlapping=moved && stationCabinetOverlap(cabinets);
+  const routes=stationPartyDoorSets(stationFixtureDraft),doorsValid=validStationPartyDoors(routes);
+  showPartyDoorOptions(routes);
   const zoom=stationPlanView.scale/stationPlanView.baseScale;
   byId("station-plan-zoom").textContent=Math.round(zoom*100)+"%";
   byId("station-plan-zoom-out").disabled=zoom<=.65+1e-6;
   byId("station-plan-zoom-in").disabled=zoom>=5-1e-6;
-  byId("station-layout-apply").disabled=!world || !decor || !changed || locked || overlapping || (!stationPlanSelection && !stationSelectedCabinet && !!item && !form);
+  byId("station-layout-apply").disabled=!world || !decor || !doorsValid || !changed || locked || overlapping || (!stationPlanSelection && !stationSelectedCabinet && !!item && !form);
   byId("station-placement-undo").disabled=!stationPlacementHistory.length;
   byId("station-width-layout").disabled=changed;
   const status=byId("station-cabinet-state");
-  const note=!decor?"天井高は3.5〜18 mの範囲、または空欄で自動です。":!world?"前後の奥行きは3〜60 m、左右の余白は1〜45 mで指定できます。空欄は自動です。":
+  const note=!doorsValid?"団体用の扉を1経路以上選んでください。二重扉は両方の指定が必要です。":!decor?"天井高は3.5〜18 mの範囲、または空欄で自動です。":!world?"前後の奥行きは3〜60 m、左右の余白は1〜45 mで指定できます。空欄は自動です。":
     stationPlacementBusy()?"改札機の位置と向きは、旅客操作・駅運用を終了してから反映できます。":
     overlapping?"改札機が重なっています。セットを離してから適用してください。":
       stationPlanPan?"ドラッグで表示範囲を移動":"";
@@ -721,7 +763,8 @@ function renderStationPlan(){
   const passages=stationPassages(planFixtures,cabinets);
   const counter=kind==="counter"?item??form:null;
   const edge=stationCounterEdge(counter,cabinets);
-  byId("station-counter-passage").textContent=edge?
+  byId("station-counter-passage").textContent=counter?.style==="glass"?
+    "自動ドア開口 "+glassBooth.opening.toFixed(2)+" m・室内通路 "+glassBooth.gap.toFixed(2)+" m":edge?
     stationHasStaffedWidth(edge)?
       `${(edge.gap/stationMeters).toFixed(2)} mのすき間${counter.staffed?
         passages.some(passage=>passage.id===id)?
@@ -820,7 +863,7 @@ function renderStationPlan(){
     }
     if(isStationFence(type)){
       const w=fixture.length*meter,door=type==="fenceDoor",swing=stationDoorRadians(fixture);
-      const style=focused?"#007861":"#596b77";
+      const style=focused?"#007861":door && fixture.partyAllowed!==false?"#08795d":"#596b77";
       return `<g data-fixture="${name}" data-selected="${focused}" transform="translate(${x} ${y})">
         <title>${stationRoleNames[type]}</title>
         <g transform="rotate(${-fixture.yaw})">
@@ -832,7 +875,7 @@ function renderStationPlan(){
             stroke="${style}" stroke-width="2"><title>端をドラッグして長さを調整</title></circle>`:
             `<circle cx="${-end*w/2}" r="3" fill="${style}"/>`).join("")}
         </g>
-        <text x="0" y="-7" text-anchor="middle" class="station-plan-name">${stationRoleMarks[type]}</text>
+        <text x="0" y="-7" text-anchor="middle" class="station-plan-name">${door?"扉"+(name.split("-")[1]??"1")+(fixture.partyAllowed===false?"":"・団体"):stationRoleMarks[type]}</text>
       </g>`;
     }
     const boardBounds=board?stationBoardFootprint(fixture.pitch):null;
@@ -859,6 +902,10 @@ function renderStationPlan(){
       <g transform="rotate(${-fixture.yaw})">
         <rect x="${-Math.max(14,halfWidth)}" y="${-Math.max(14,halfDepth)}" width="${2*Math.max(14,halfWidth)}" height="${2*Math.max(14,halfDepth)}" fill="transparent"/>
         ${wings}
+        ${fixture.style==="glass"?`<rect x="${-glassBooth.half*meter}" y="${glassBooth.back*meter}" width="${glassBooth.half*2*meter}" height="${(glassBooth.front-glassBooth.back)*meter}" fill="#d7f0f1" fill-opacity=".45" ${outline}/>
+          <path d="${[-1,1].map(sign=>"M"+sign*glassBooth.half*meter+","+((glassBooth.aisle-glassBooth.opening/2)*meter)+"v"+glassBooth.opening*meter).join(" ")}" stroke="#fff" stroke-width="5"/>
+          <path d="M${-glassBooth.half*meter} ${glassBooth.aisle*meter}h${2*glassBooth.half*meter}" stroke="#087365" stroke-dasharray="5 3"/>
+          <text x="0" y="${-.87*meter}" text-anchor="middle" class="station-plan-name">ガラス張り</text>`:""}
         ${fixture.style==="office"?`<rect x="${-halfWidth+2}" y="${-2*meter+2}" width="${halfWidth*2-4}" height="${1.76*meter-4}" fill="#efe7d8"/>
           <text x="0" y="${-meter}" text-anchor="middle" class="station-plan-name">駅務室</text>
           ${stationOfficeEntries(fixture).map(side=>`<path d="${side==="rear"?"M"+(-.52*meter)+","+(-2*meter)+"h":"M"+((side==="left"?-1:1)*1.5*meter)+","+(-1.84*meter)+"v"}${1.04*meter}" stroke="white" stroke-width="5"/>`).join("")}`:""}
@@ -943,7 +990,7 @@ function updateStationPlacementInspector(id,kind,item,range,cabinets,lanes){
   byId("station-fixture-inspector").hidden=selected || !!stationPlanSelection;
   byId("station-gate-inspector").hidden=!selected;
   byId("station-group-inspector").hidden=!stationPlanSelection;
-  if(stationPlanSelection)byId("station-group-count").textContent=stationPlanSelection.size?
+  if(stationPlanSelection)byId("station-selection-count").textContent=stationPlanSelection.size?
     stationPlanSelection.size+"個を選択中":"選択なし";
   byId("station-kind-gates").disabled=!cabinets.length;
   byId("station-kind-gates").setAttribute("aria-pressed",String(selected));
@@ -983,6 +1030,14 @@ function updateStationPlacementInspector(id,kind,item,range,cabinets,lanes){
   byId("station-fixture-add").textContent=stationRoleNames[kind]+"を追加";
   byId("station-board-on-counter").disabled=!stationCounters(stationFixtureDraft).length;
   byId("station-counter-clerks").disabled=!byId("station-counter-clerk").checked;
+  const glazed=kind==="counter" && byId("station-counter-style").value==="glass";
+  byId("glass-passage-note").hidden=!glazed;
+  byId("station-turn-left").textContent=glazed?"↶ 反転":"↶ 左に15°";
+  byId("station-turn-right").textContent=glazed?"↷ 反転":"↷ 右に15°";
+  byId("station-turn-left").title=glazed?"窓口を反転":"選択中の設備を左に15度回転";
+  byId("station-turn-right").title=glazed?"窓口を反転":"選択中の設備を右に15度回転";
+  byId("station-counter-staffed").disabled=glazed;
+  if(glazed)byId("station-counter-staffed").checked=true;
   byId("office-entries").hidden=byId("station-counter-style").value!=="office";
   const entries=stationOfficeSides.map(side=>byId("office-"+side));
   for(const field of entries)field.disabled=field.checked && !entries.some(other=>other!==field && other.checked);
@@ -1027,7 +1082,7 @@ function placeStationPlanPoint(event,drag){
     if(kind==="row")turnStationRow(snapped,frame,fixtures,pivot);
     else if(kind==="set")turnStationSet(snapped,drag.rotate.range);
     else{
-      const item={...fixture,yaw:normalizeStationYaw(snapped)};
+      const item={...fixture,yaw:fixture.style==="glass"?glassDeskYaw(snapped):normalizeStationYaw(snapped)};
       if(isStationFence(stationFixtureKind(id)) && !stationFenceFits(item))return;
       if(!writeStationFixtureDraft(id,item))return;
       writeStationFixturePosition(item);
@@ -1111,18 +1166,19 @@ function stationPlacementBoxesOverlap(a,b){
 }
 const stationCabinetPlacementBox=cabinet=>stationPlacementBox(gateRenderPose(cabinet,gatePose(cabinet)),
   [-.51,.51,-cabinetWidth/2,cabinetWidth/2]);
+const stationNeedsRoom=(id,item)=>isStationPortal(stationFixtureKind(id)) || item.style==="glass";
 function stationPortalPlacementFits(id,item,fixtures,cabinets=null){
-  const portal=isStationPortal(stationFixtureKind(id)),boxes=stationFixturePlacementBoxes(id,item);
+  const portal=stationNeedsRoom(id,item),boxes=stationFixturePlacementBoxes(id,item);
   if(!boxes.length)return true;
   for(const [otherId,other] of Object.entries(fixtures)){
-    if(otherId===id || !portal && !isStationPortal(stationFixtureKind(otherId)))continue;
+    if(otherId===id || !portal && !stationNeedsRoom(otherId,other))continue;
     if(stationFixturePlacementBoxes(otherId,other).some(otherBox=>boxes.some(box=>stationPlacementBoxesOverlap(box,otherBox))))return false;
   }
   return !portal || !(cabinets??deriveLayout(stationProposedLayout()).cabinets).some(cabinet=>
     boxes.some(box=>stationPlacementBoxesOverlap(box,stationCabinetPlacementBox(cabinet))));
 }
 function stationCabinetsClearPortals(next,fixtures,ids,project=stationProposedLayout()){
-  const portals=Object.entries(fixtures).filter(([id])=>isStationPortal(stationFixtureKind(id)))
+  const portals=Object.entries(fixtures).filter(([id,item])=>stationNeedsRoom(id,item))
     .flatMap(([id,item])=>stationFixturePlacementBoxes(id,item));
   if(!portals.length)return true;
   const {cabinets}=deriveLayout({...project,cabinets:next});
@@ -1224,7 +1280,9 @@ function openStationLayout(opener,kind=selectedStationFixture()){
   stationFixtureOpener=opener;
   selectPavingTool(null);
   pavingPaths=stationDecor.paths;
+  for(const side of laneSides)byId("layout-floor-"+side).textContent=stationSideLabel(side)+"の床";
   byId("layout-surface").value=stationDecor.surface;
+  byId("layout-surface-inside").value=stationDecor.surfaceInside;
   byId("layout-environment").value=byId("station-environment").value;
   byId("layout-ceiling").value=stationDecor.ceiling??"";
   byId("layout-paving").value=stationDecor.paving;
@@ -1246,7 +1304,7 @@ function openStationLayout(opener,kind=selectedStationFixture()){
 function applyStationLayout(){
   const moved=stationCabinetsChanged(),world=readStationWorldDraft();
   if(moved && (stationPlacementBusy() || stationCabinetOverlap(deriveLayout(stationProposedLayout()).cabinets)))return;
-  if(!world || !readDecorDraft() || (!decorChanged() && !stationFixtureChanged() && !moved && !stationWorldChanged(world)) ||
+  if(!world || !readDecorDraft() || !validStationPartyDoors(stationPartyDoorSets(stationFixtureDraft)) || (!decorChanged() && !stationFixtureChanged() && !moved && !stationWorldChanged(world)) ||
     (!stationPlanSelection && stationFixtureDraft[selectedStationFixture()] && !stationFixtureForm()))return;
   if(moved && !commitLayoutProject(stationProposedLayout()))return;
   for(const id of Object.keys({...stationFixtures,...stationFixtureDraft})){
@@ -1279,12 +1337,10 @@ function setStationPlanPan(enabled){
   else map.removeAttribute("data-pan");
   renderStationPlan();
 }
-function setStationPlanSelectMode(enabled,subtract=false){
+function setStationPlanSelectMode(enabled){
   if(enabled)selectPavingTool(null);
   stationPlanSelectMode=enabled;
-  stationPlanSubtract=enabled && subtract;
-  byId("station-plan-select").setAttribute("aria-pressed",String(enabled && !subtract));
-  byId("station-plan-subtract").setAttribute("aria-pressed",String(stationPlanSubtract));
+  byId("station-plan-select").setAttribute("aria-pressed",String(enabled));
   const map=byId("station-plan");
   if(enabled)map.setAttribute("data-selecting","");
   else map.removeAttribute("data-selecting");
@@ -1369,13 +1425,9 @@ function setupStationLayout(){
   byId("station-plan-select").addEventListener("click",()=>{
     cancelStationPlacement();
     setStationPlanPan(false);
-    setStationPlanSelectMode(!stationPlanSelectMode || stationPlanSubtract);
+    setStationPlanSelectMode(!stationPlanSelectMode);
   });
-  byId("station-plan-subtract").addEventListener("click",()=>{
-    cancelStationPlacement();
-    setStationPlanPan(false);
-    setStationPlanSelectMode(!stationPlanSubtract,true);
-  });
+  byId("party-door-list").addEventListener("change",choosePartyDoors);
   byId("station-placement-undo").addEventListener("click",undoStationPlacement);
   map.addEventListener("wheel",event=>{
     if(stationPlanDrag)return;
@@ -1451,6 +1503,13 @@ function setupStationLayout(){
   byId("station-board-on-counter").addEventListener("click",placeStationBoardOnCounter);
   byId("station-counter-dock").addEventListener("click",dockStationCounter);
   byId("station-remove").addEventListener("click",removeStationFixture);
+  byId("station-counter-style").addEventListener("change",()=>{
+    if(byId("station-counter-style").value!=="glass")return;
+    byId("station-counter-gap").value="0.05";
+    byId("station-fixture-angle").value=byId("station-counter-end").value==="left"?"90":"270";
+    const id=selectedStationFixture(),item=stationFixtureForm();
+    if(item && stationFixtureDraft[id] && !stationPortalPlacementFits(id,item,stationFixtureDraft))dockStationCounter();
+  });
   function adjustFixture(){
     if(stationFixtureDraft[selectedStationFixture()] && stationFixtureForm())placeStationFixture();
     else renderStationPlan();
@@ -1463,7 +1522,8 @@ function setupStationLayout(){
   for(const [id,delta] of [["station-turn-left",15],["station-turn-right",-15]]){
     byId(id).addEventListener("click",()=>{
       const field=byId("station-fixture-angle");
-      field.value=String(normalizeStationYaw((Number(field.value)||0)+delta));
+      const glazed=stationFixtureKind(selectedStationFixture())==="counter" && byId("station-counter-style").value==="glass";
+      field.value=String(normalizeStationYaw((Number(field.value)||0)+(glazed?180:delta)));
       adjustFixture();
     });
   }
@@ -1505,10 +1565,10 @@ function setupStationLayout(){
       Object.assign(drag,{world,start:start/stationMeters,mapX:point.x,mapY:point.y});
     }else if(!explicitPan && (event.shiftKey || stationPlanSelectMode)){
       const {width,top,bottom}=stationPlanSize;
-      Object.assign(drag,{marquee:true,subtract:stationPlanSubtract || event.altKey,
+      Object.assign(drag,{marquee:true,
         start:{x:clamp(point.x,0,width),y:clamp(point.y,top,bottom)},marker,cabinet});
     }else if(explicitPan || !marker && !cabinet && !rotate){
-      Object.assign(drag,{pan:true,mapX:point.x,mapY:point.y,centerX:stationPlanView.centerX,centerZ:stationPlanView.centerZ});
+      Object.assign(drag,{pan:true,empty:event.button===0 && !marker && !cabinet && !rotate && !handle,mapX:point.x,mapY:point.y,centerX:stationPlanView.centerX,centerZ:stationPlanView.centerZ});
     }else if(stationPlanSelection?.has(marker??cabinet)){
       drag.group={cabinets:stationCabinetDraft,fixtures:stationFixtureDraft,start:stationPlanLocalPoint(point)};
     }else if(rotate){
@@ -1572,15 +1632,16 @@ function setupStationLayout(){
         if(type==="pointerup" && pavingStart && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)>5)placePaving(stationMapPoint(event));
         return;
       }
-      if(type==="pointerup" && (drag.box || map.hasAttribute("data-dragging")))placeStationPlanPoint(event,drag);
+      const moved=drag.box || map.hasAttribute("data-dragging") || Math.hypot(event.clientX-drag.x,event.clientY-drag.y)>=4;
+      if(type==="pointerup" && moved)placeStationPlanPoint(event,drag);
       stationPlanDrag=null;
       map.removeAttribute("data-dragging");
+      if(type==="pointerup" && drag.empty && !moved)setStationPlanSelection(new Set());
       if(!drag.marquee)return;
       map.querySelector("[data-plan-marquee]")?.remove();
       if(type!=="pointerup")return;
       setStationPlanSelectMode(false);
-      if(drag.box)selectStationPlanRect(map,drag.box,drag.subtract);
-      else if(drag.subtract)selectStationPlanRect(map,{...drag.start,width:0,height:0},true);
+      if(drag.box)selectStationPlanRect(map,drag.box);
       else if(drag.marker)chooseStationFixture(drag.marker);
       else if(drag.cabinet)selectStationCabinet(drag.cabinet);
       else setStationPlanSelection(new Set());

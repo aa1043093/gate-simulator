@@ -366,8 +366,11 @@ module.exports=({context,elements,assert,advance})=>{
     return followingTap>=0 && firstFinished>followingTap;
   })()`),"The following passenger taps while the preceding passenger is still in the passage");
   assert(run("simulationLog.some(event=>event.message==='先行旅客の通過中に後続が進む')"));
-  assert(run(`simulationLog.some(event=>event.message==='NPCが通過' && event.details.figure==='子供' &&
-    event.details.media===stationActorMedia(followThroughProbe[2]))`));
+  assert(run(`(() => {
+    const child=followThroughProbe[2];
+    const exit=simulationLog.findLast(event=>event.message==="NPCが通過" && event.details.traveler===child.number);
+    return exit?.details.figure==="子供" && exit.details.media===stationActorMedia(child);
+  })()`),"The child's own departure must be recorded against their IC transaction");
   assert(run(`simulationLog.some(event=>event.message==='処理完了' && event.details.card==="npc-"+followThroughProbe[2].number &&
     event.details.response===(stationUseShinkansen?"sf":"pass") && event.details.debit===0)`));
   click("station-finish");
@@ -1045,10 +1048,14 @@ module.exports=({context,elements,assert,advance})=>{
   set("operation-mode","operate");
   elements["operation-mode"].listeners.change();
   set("station-clock","custom");
+  // Restore the saved manual rates before editing them, as the UI does.
+  // An unrelated arrival must not occupy the isolated ticket outlet below.
+  change("station-clock");
   set("station-entry-rate",0);
   set("station-exit-rate",0);
   click("station-start");
   run(`
+    assert(stationProfile.rates.tx===0 && stationProfile.rates.rx===0);
     stationAccepting=false;
     const station=[...stationTraffic.values()].find(item=>item.lane.mode==="both");
     assert(station);
@@ -1185,7 +1192,7 @@ module.exports=({context,elements,assert,advance})=>{
     withStationLane(station,()=>{
       assert(ticketWithinReach(point));
       stepStationActor(station,now,.033);
-      assert.equal(lane.ticketPickup?.traveler,p,"An available ticket is taken as soon as it is within reach");
+      assert(lane.ticketPickup?.traveler===p,"An available ticket is taken as soon as it is within reach");
       advanceMagneticHandlers(lane.ticketPickup.at,[lane]);
       assert.equal(p.magneticTicket,ticket.media);
       assert.equal(lane.ticketOutlets.tx,undefined);

@@ -1,4 +1,5 @@
 function stationCounterFootprint(counter){
+  if(counter.style==="glass")return [[glassBooth.back,glassBooth.front,-glassBooth.half,glassBooth.half]];
   const half=stationCounterStyles[counter.style], width=.24;
   const boxes=[[-width,width,-half,half]];
   if(counter.style==="office")boxes.push([-2,-width,-half,half]);
@@ -8,7 +9,13 @@ function stationCounterFootprint(counter){
 }
 
 function stationCounterEdge(counter,cabinets=physicalCabinets){
-  if(!counter || !cabinets.length)return null;
+  if(!counter)return null;
+  if(counter.style==="glass"){
+    const [x,,z]=stationFixturePoint(counter,[glassBooth.aisle*stationMeters,0,0]);
+    const sign=Math.sign(counter.z-z),gap=glassBooth.gap*stationMeters;
+    return {x,z,gap,rowEdge:z-sign*gap/2,counterEdge:z+sign*gap/2};
+  }
+  if(!cabinets.length)return null;
   const left=counter.z>=stationCenter(cabinets);
   const cabinet=left?cabinets.at(-1):cabinets[0];
   const sign=left?1:-1;
@@ -41,7 +48,7 @@ function stationPassages(fixtures=stationFixtures,cabinets=physicalCabinets){
   // counter with a usable opening defines the physical passage on that end.
   const ends=new Map();
   for(const passage of passages.sort((a,b)=>a.edge.gap-b.edge.gap)){
-    const end=passage.edge.z>passage.edge.rowEdge?"left":"right";
+    const end=passage.counter.style==="glass"?passage.id:passage.edge.z>passage.edge.rowEdge?"left":"right";
     if(!ends.has(end))ends.set(end,passage);
   }
   const result=[...ends.values()];
@@ -60,28 +67,48 @@ function stationGateLeafPose(edge,hand,gate){
   return [Math.cos(angle),Math.sin(angle),edge.x,stationHingeZ(edge,hand)];
 }
 
-function stationGateLeafDistance(x,z,edge,hand,gate){
-  const [c,s,px,pz]=stationGateLeafPose(edge,hand,gate);
+function stationPanelDistance(x,z,[c,s,px,pz],length){
   const normal=c*(x-px)-s*(z-pz),along=s*(x-px)+c*(z-pz);
-  const end=clamp(along,0,stationGateLeaf.length*stationMeters);
-  return Math.hypot(normal,along-end);
+  return Math.hypot(normal,along-clamp(along,0,length));
+}
+function stationGateLeafDistance(x,z,edge,hand,gate){
+  return stationPanelDistance(x,z,stationGateLeafPose(edge,hand,gate),stationGateLeaf.length*stationMeters);
 }
 const stationGateContactRadius=p=>(p?stationWalkingRadius(p):.185*stationMeters)+stationGateLeaf.thickness/2*stationMeters;
 
+// Project the step into the panel's frame. The closest point is either
+// on the face, at a corner of the sweep, or at one of the two ends.
+function stationPanelSweep(x,z,tx,tz,px,pz,c,s,length){
+  const dx=tx-x,dz=tz-z;
+  const normal=c*(x-px)-s*(z-pz),travel=c*dx-s*dz;
+  const along=s*(x-px)+c*(z-pz),slide=s*dx+c*dz;
+  const step=dx*dx+dz*dz;
+  const reach=along-clamp(along,0,length),before=normal*normal+reach*reach;
+  let best=before,t=0;
+  const test=fraction=>{
+    if(fraction<=0 || fraction>1)return;
+    const u=along+fraction*slide,v=normal+fraction*travel;
+    const distance=v*v+(u-clamp(u,0,length))**2;
+    if(distance<best){best=distance;t=fraction;}
+  };
+  if(step>1e-16){
+    test(1);
+    if(Math.abs(travel)>1e-9)test(-normal/travel);
+    const projection=normal*travel+along*slide;
+    test(-projection/step);
+    test((length*slide-projection)/step);
+  }
+  const arm=clamp(along+t*slide,0,length);
+  return {before,distance:best,normal,travel,arm,
+    ox:x+t*dx-px-s*arm,oz:z+t*dz-pz-c*arm};
+}
+function stationPanelClear(x,z,tx,tz,[c,s,px,pz],tip,radius){
+  const hit=stationPanelSweep(x,z,tx,tz,px,pz,c,s,tip);
+  return hit.distance>=Math.max(0,Math.min(Math.sqrt(hit.before),radius)-geometryTolerance)**2;
+}
 function stationGateLeafClear(x,z,tx,tz,p,edge,hand,gate){
-  const radius=stationGateContactRadius(p);
-  const before=stationGateLeafDistance(x,z,edge,hand,gate);
-  const after=stationGateLeafDistance(tx,tz,edge,hand,gate);
-  // A movement step follows a line. Check its closest point to the rounded leaf.
-  const [c,s,px,pz]=stationGateLeafPose(edge,hand,gate);
-  const dx=tx-x,dz=tz-z,normal=c*(x-px)-s*(z-pz),travel=c*dx-s*dz;
-  const crossAt=Math.abs(travel)>geometryTolerance?clamp(-normal/travel,0,1):0;
-  const distanceAt=t=>stationGateLeafDistance(x+dx*t,z+dz*t,edge,hand,gate);
-  const step=Math.max(dx*dx+dz*dz,geometryTolerance**2);
-  const tip=stationGateLeaf.length*stationMeters;
-  const closestTo=(px,pz)=>distanceAt(clamp(((px-x)*dx+(pz-z)*dz)/step,0,1));
-  return Math.min(before,after,distanceAt(crossAt),closestTo(px,pz),closestTo(px+s*tip,pz+c*tip))>=
-    Math.min(before,radius)-geometryTolerance;
+  return stationPanelClear(x,z,tx,tz,stationGateLeafPose(edge,hand,gate),
+    stationGateLeaf.length*stationMeters,stationGateContactRadius(p));
 }
 function stationGateLeafHit(x,z,tx,tz,p,passage){
   const {id,edge}=passage;
@@ -93,7 +120,7 @@ function stationGateLeafHit(x,z,tx,tz,p,passage){
 
 function stationGateBlocks(x,z,tx,tz,p){
   return stationPassages().some(passage=>stationGateLeafHit(x,z,tx,tz,p,passage)) ||
-    stationFenceDoorBlocks(x,z,tx,tz,p);
+    stationFenceDoorBlocks(x,z,tx,tz,p) || stationRoomDoorBlocks(x,z,tx,tz,p);
 }
 
 function resistStationGate(p,x,z,tx,tz,elapsed){
@@ -416,6 +443,7 @@ function stepStationGateClock(now){
   const elapsed=stationGateTime===null?0:clamp((now-stationGateTime)/1000,0,.05);
   stationGateTime=now;
   advanceStationGate(elapsed);
+  advanceStationRoomDoors(now,elapsed);
   for(const [id,door] of stationFenceStates){
     if(!stationFixtures[id]){
       releaseStationFenceMotion(door);

@@ -1,5 +1,10 @@
 // Direction follows changes in the longitudinal span of the shaded beams.
-const passageStations=new Map(model.extras.beams.filter(beam=>beam.receiver).map(beam=>[beam.id,beam.start[0]]));
+// The extra low beams can be the last ones to clear on a wide lane.
+// Only installed pairs contribute samples. An outer beam alone never starts a track.
+const widePassageSensors=model.extras.wide_housing?.sensors??[];
+const orderedPassageSensors=[...model.extras.beams.filter(beam=>beam.receiver),...widePassageSensors]
+  .sort((a,b)=>a.start[0]-b.start[0]);
+const passageStations=new Map(orderedPassageSensors.map(beam=>[beam.id,beam.start[0]]));
 const heightBeamStations=new Map(model.extras.beams.filter(beam=>beam.display_end).map(beam=>[beam.id,beam.start[0]]));
 const heightStations=[...new Set(heightBeamStations.values())].sort((a,b)=>a-b);
 // The first height-sensor zone ends halfway to the next mounted station.
@@ -10,8 +15,10 @@ const entranceZoneEnd={
 };
 const pastEntranceZone=(side,station)=>side==="tx"?station<entranceZoneEnd.tx:station>entranceZoneEnd.rx;
 const meetsHeightRule=(rule,tx,rx)=>rule==="or"?tx||rx:tx&&rx;
-const {boundaryBeams,lowerPassageBeams,terminalBeams,decisionBeams,decisionEndBeams,
+const {boundaryBeams,lowerPassageBeams,terminalBeams:standardTerminalBeams,decisionBeams,decisionEndBeams,
   reverseHeightPairs,decisionHeightPair,forwardHeightPairs,fareCheckBeams}=model.extras.passage;
+const terminalBeams=Object.fromEntries(Object.entries(standardTerminalBeams).map(([side,ids])=>
+  [side,[...ids,...widePassageSensors.filter(beam=>(beam.start[0]>0)===(side==="tx")).map(beam=>beam.id)]]));
 const heightSensorIds={tx:[],rx:[]};
 for(const beam of model.extras.beams)if(beam.display_end)heightSensorIds[beam.emitter.toLowerCase()].push(beam.id);
 let sensorTravelerSerial=0;
@@ -26,7 +33,7 @@ function newSensorTraveler(session,tracks=[]){
 }
 
 function newPassage(){
-  return {side:null,previous:new Set(),paid:false,decided:false,lowerSeen:false,decisionSeen:false,decisionEndSeen:false,
+  return {side:null,exitFringe:null,previous:new Set(),paid:false,decided:false,lowerSeen:false,decisionSeen:false,decisionEndSeen:false,
     heightSeen:{tx:false,rx:false},heightLogic:{or:false,and:false},heightChecked:false,innerSeen:false,reverseArmed:false,
     paidCandidate:false,fareCheckSeen:false,returnCheckSeen:false,returnPaid:false,judgedSide:null,shadedSpan:null,travelSide:null,traveler:null,position:null};
 }
@@ -36,8 +43,6 @@ function newPassage(){
 // lower-beam requirement and gap tolerance below are simulator
 // assumptions for EG40 and EG-7000. Neither the physical pairings used in
 // their controllers nor their recognition timing have been verified.
-const orderedPassageSensors=model.extras.beams.filter(beam=>beam.receiver)
-  .sort((a,b)=>a.start[0]-b.start[0]);
 const flapTrackingHeights=orderedPassageSensors.filter(beam=>beam.row==="flap").map(beam=>beam.start[1]);
 const flapTrackingSplitHeight=(Math.min(...flapTrackingHeights)+Math.max(...flapTrackingHeights))/2;
 const lowerTrackingBeams=new Set(orderedPassageSensors.filter(beam=>beam.row!=="window" &&
@@ -177,6 +182,11 @@ function recognizedSensorPosition(state){
   return state.lowerSeen?state.position:null;
 }
 
+function lastTerminalBeam(state,side){
+  return terminalBeams[side].find(id=>state.previous.has(id)) ??
+    (state.exitFringe===side?state.previous.values().next().value:null);
+}
+
 function sampleTraveler(state,blocked,heightSensors,rule,reentry=null){
   const events=[];
   let traveler=state.traveler;
@@ -184,6 +194,7 @@ function sampleTraveler(state,blocked,heightSensors,rule,reentry=null){
   const sideAtBoundary=Object.keys(boundaryBeams).find(side=>blocked.has(boundaryBeams[side]));
   if(!state.side && (sideAtBoundary || reentry)){
     state.side=sideAtBoundary??reentry;
+    state.exitFringe=null;
     state.paid=false;
     state.heightSeen={tx:false,rx:false};
     state.heightLogic={or:false,and:false};
@@ -215,11 +226,18 @@ function sampleTraveler(state,blocked,heightSensors,rule,reentry=null){
     const returning=state.innerSeen && state.travelSide===state.side;
     const opposite=state.side==="tx"?"rx":"tx";
     const reverseDirection=state.reverseArmed && returning;
-    const ends=Object.keys(terminalBeams).filter(side=>terminalBeams[side].some(id=>previous.has(id)));
+    const ends=Object.keys(terminalBeams).filter(side=>lastTerminalBeam(state,side));
     // When both ends clear in one sample, use this body's last measured
     // direction. Enumeration order must not turn a passage into a retreat.
     const exitSide=ends.length===1?ends[0]:ends.find(side=>side===state.travelSide);
     const leaving=!blocked.size && exitSide;
+    // A trailing wheel or foot can still shade an inner flap beam after
+    // the outer pair has cleared. Carry the measured end forward only
+    // while that same shadow stays connected inside this end zone.
+    const leaveBeam=leaving && lastTerminalBeam(state,exitSide);
+    state.exitFringe=exitSide && state.innerSeen && blocked.size &&
+      [...blocked].every(id=>!pastEntranceZone(exitSide,passageStations.get(id))) &&
+      [...blocked].some(id=>previous.has(id))?exitSide:null;
     const txDetected=heightSensors.tx.length>0,rxDetected=heightSensors.rx.length>0;
     if(!state.decided || !state.paid){
       state.heightSeen.tx ||= txDetected;
@@ -276,7 +294,7 @@ function sampleTraveler(state,blocked,heightSensors,rule,reentry=null){
     if(leaving){
       events.push({type:"leave",side:state.side,exitSide,paid:state.paid,credit:traveler?.credit??state.credit??null,
         lowerSeen:state.lowerSeen,judgedSide:state.judgedSide,
-        completed:state.decided && exitSide!==state.side,beam:terminalBeams[exitSide].find(id=>previous.has(id))});
+        completed:state.decided && exitSide!==state.side,beam:leaveBeam});
       state.side=null;
       state.paid=false;
       state.decided=false;
@@ -329,7 +347,7 @@ function shadedTravelerGroups(blocked){
 
 // Keep an arriving signal at the outer flap separate from an exiting track.
 // The usual lower-sensor and progression checks still govern fare decisions.
-const groupSupportsTraveler=(group,side)=>group.windows>=2 || terminalBeams[side].some(id=>group.ids.has(id));
+const groupSupportsTraveler=(group,side)=>group.windows>=2 || standardTerminalBeams[side].some(id=>group.ids.has(id));
 function groupAheadOf(group,side,span){
   return side==="tx"?group.high<span.low:group.low>span.high;
 }
@@ -356,7 +374,7 @@ function samplePassage(state,blocked,heightSensors,rule,now=performance.now()){
   let traffic=state.traffic;
   if(!traffic && state.side && state.decided && groups.length===1){
     const entrance=state.side,exit=entrance==="tx"?"rx":"tx";
-    const clearedExit=terminalBeams[exit].some(id=>previous.has(id)) && !terminalBeams[exit].some(id=>blocked.has(id));
+    const clearedExit=lastTerminalBeam(state,exit) && !terminalBeams[exit].some(id=>blocked.has(id));
     const entranceGroup=groups[0].ids.has(boundaryBeams[entrance]) &&
       (entrance==="tx"?groups[0].low>entranceZoneEnd.tx:groups[0].high<entranceZoneEnd.rx);
     if(clearedExit && entranceGroup){

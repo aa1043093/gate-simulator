@@ -19,9 +19,10 @@ function concourseSign(face,transfer){
   let texture=stationGateLabelTextures.get(key);
   if(!texture){
     const canvas=document.createElement("canvas");
-    canvas.width=1024;canvas.height=192;
+    canvas.width=1024;canvas.height=256;
     const ctx=canvas.getContext("2d");
     if(typeof ctx?.fillText!=="function" || typeof ctx.roundRect!=="function" || typeof gl.createTexture!=="function")return null;
+    ctx.scale(1,canvas.height/192);
     const entry=face>0;
     const central=shinkansenOperator==="central";
     const panel=central?"#123e80":"#007b46";
@@ -49,10 +50,7 @@ function concourseSign(face,transfer){
       ctx.fillRect(872,32,67,128);ctx.fillStyle="#ffd64b";ctx.fillRect(884,43,56,105);
       ctx.fillStyle="#171e22";ctx.font="bold 92px sans-serif";ctx.fillText("→",901,128);
     }
-    texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
-    for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    texture=stationSignTexture(canvas);
     stationGateLabelTextures.set(key,texture);
   }
   const m=stationMeters,z=1.6*m,x=face*.071*m,y=2.53*m,h=.6*m;
@@ -66,14 +64,14 @@ const stationSurfaces={
   sand:[[.78,.70,.57,1],4],check:[[.76,.77,.76,1],5],
 };
 function decodeStationDecor(input){
-  if(input==null)return {surface:"auto",ceiling:null,paving:"auto",paths:[]};
-  const {surface,ceiling,paving,paths}=input;
-  if(surface!=="auto" && !Object.hasOwn(stationSurfaces,surface) ||
+  if(input==null)return {surface:"auto",surfaceInside:"auto",ceiling:null,paving:"auto",paths:[]};
+  const {surface,surfaceInside=surface,ceiling,paving,paths}=input;
+  if([surface,surfaceInside].some(key=>key!=="auto" && !Object.hasOwn(stationSurfaces,key)) ||
      ceiling!==null && (!Number.isFinite(ceiling) || ceiling<3.5 || ceiling>18) ||
      !["auto","custom","none"].includes(paving) || !Array.isArray(paths) || paths.length>512 ||
      !paths.every(p=>Array.isArray(p) && p.length===4 && p.every(v=>Number.isFinite(v) && Math.abs(v)<500)))
     settingsFailed("駅レイアウト");
-  return {surface,ceiling,paving,paths:paths.map(p=>[...p])};
+  return {surface,surfaceInside,ceiling,paving,paths:paths.map(p=>[...p])};
 }
 let stationDecor=decodeStationDecor(),stationInterior=null;
 function stationSignGroups(lanes){
@@ -93,7 +91,7 @@ function stationSignGroups(lanes){
 }
 // The automatic plan and the mesh use the same centrelines. Custom marks
 // stay fixed in world coordinates when the bank of gates is rotated.
-function stationPavingPaths(decor,interior,lanes,frame){
+function stationPavingPaths(decor,interior,lanes,frame,fixtures=stationFixtures){
   if(decor.paving==="none")return [];
   if(decor.paving==="custom")return decor.paths.map(([x,z,a,b])=>{
     const p=layoutFramePoint(frame,x,z,true),q=layoutFramePoint(frame,a,b,true);
@@ -107,6 +105,25 @@ function stationPavingPaths(decor,interior,lanes,frame){
       const u=face*(.5+1.08*stationMeters);
       paths.push([...point(u,-span),...point(u,span)],
         [...point(u,0),...point(u+face*3.75*stationMeters,0)],[...point(u,0),...point(u,0)]);
+    }
+  }
+  // The threshold is a decision point. A manual paving plan overrides
+  // these links just as it does the main bank of gates.
+  const crosswalks=paths.filter(([x,z,a,b])=>Math.abs(z-b)>Math.abs(x-a));
+  for(const [,room] of stationCounters(fixtures)){
+    if(room.style!=="glass")continue;
+    const edge=stationCounterEdge(room);
+    for(const side of [-1,1]){
+      const x=edge.x+side*(glassBooth.half+.44)*stationMeters,z=edge.z;
+      const choices=crosswalks.flatMap(([u,v,a,b])=>[[u,v],[a,b]])
+        .filter(([u])=>side*(u-edge.x)>0)
+        .sort(([a,b],[c,d])=>Math.hypot(x-a,z-b)-Math.hypot(x-c,z-d));
+      const target=choices[0];
+      if(target && Math.hypot(target[0]-x,target[1]-z)<2.2*stationMeters){
+        const [u,v]=target;
+        paths.push([x,z,x,v],[x,v,u,v],[x,v,x,v]);
+      }
+      paths.push([x,z,x,z]);
     }
   }
   return paths;
@@ -154,6 +171,7 @@ function buildStationInterior(bounds,transfer){
     ["stairs","escalator"].includes(stationFixtureKind(id)) && item.level!=="below");
   const h=stationDecor.ceiling??(high?5.85:3.95);
   const walls=[],ceiling=[],lights=[],signs=[],floor=[],parts=[];
+  const lightGrid=new Float32Array([-d+1.785,l+1.235,h-.265,1]);
   const add=(list,min,max,finish)=>list.push([min,max,concoursePaint[finish]]);
   // Side walls are recessed beyond the walking area. The two ends stay open
   // for the existing entry / exit streams, including custom station layouts.
@@ -181,43 +199,47 @@ function buildStationInterior(bounds,transfer){
         for(const offset of [-.8,0,.8]){
           const u=c+offset;
           panel(u-.385,u+.385,.06,1.86,.14,.37,"steel");
-          panel(u-.35,u+.35,.91,1.62,.09,.15,"ink");
-          panel(u-.31,u+.14,1.18,1.55,.084,.1,"light");
-          panel(u-.31,u+.14,1.48,1.55,.079,.085,"blue");
-          for(let row=0;row<3;row++)for(let col=0;col<4;col++){
-            const a=u-.29+col*.11,b=1.21+row*.085;
-            panel(a,a+.09,b,b+.06,.076,.085,col===0?"teal":"steel");
+          // Reader, help button, inlets and separate change trays.
+          panel(u+.19,u+.335,1.43,1.54,.067,.11,"blue");
+          panel(u+.205,u+.32,1.457,1.523,.056,.069,"ink");
+          panel(u+.243,u+.31,1.342,1.392,.052,.11,"ochre");
+          for(const [a,b,paint] of [[-.30,-.13,"ochre"],[-.12,.07,"teal"],[.185,.321,"steel"]]){
+            panel(u+a,u+b,1.07,1.154,.061,.115,paint);
+            panel(u+a+.013,u+b-.013,1.094,1.138,.05,.065,"ink");
           }
-          panel(u+.19,u+.29,1.38,1.48,.055,.10,"ochre");
-          panel(u+.215,u+.266,1.414,1.443,.049,.06,"ink");
-          panel(u-.27,u+.27,.94,1.06,.056,.11,"teal");
-          panel(u-.23,u+.23,.97,1.03,.049,.06,"ink");
-          panel(u-.35,u+.35,.82,.88,.008,.15,"slate");
+          for(const [a,b] of [[-.28,-.052],[.002,.30]]){
+            panel(u+a,u+b,.91,.98,.074,.11,"ink");
+            panel(u+a,u+b,.894,.919,.018,.106,"slate");
+            panel(u+a,u+b,.917,.929,.008,.024,"steel");
+          }
+          panel(u-.35,u+.35,.82,.87,.008,.15,"slate");
           panel(u-.33,u+.33,.23,.77,.125,.14,"porcelain");
         }
       }else if(i%3===0){
-        // Coin lockers with two sizes of compartment and recessed locks.
-        panel(c-1.18,c+1.18,.02,2.08,.115,.68,"slate");
-        for(let col=0;col<6;col++)for(let row=0;row<4;row++){
-          const u=c-1.16+col*.39,v=.11+row*.48;
-          panel(u,u+.375,v,v+.46,.083,.12,row===3?"blue":"steel");
-          panel(u+.04,u+.14,v+.25,v+.3,.062,.087,"ink");
-          panel(u+.05,u+.09,v+.26,v+.29,.056,.062,"light");
+        // Lockers with a full-height luggage compartment in the last bay.
+        panel(c-1.18,c+1.18,.02,2.31,.115,.68,"slate");
+        panel(c-1.17,c+1.17,2.075,2.31,.085,.12,"ink");
+        for(let col=0;col<6;col++){
+          const u=c-1.17+col*.39;
+          let top=2.03;
+          for(const height of stationLockerHeights(col)){
+            const y=top-.185;
+            panel(u+.036,u+.138,y,y+.062,.073,.115,"ink");
+            panel(u+.046,u+.077,y+.018,y+.048,.059,.076,"light");
+            panel(u+.093,u+.114,y-.065,y+.036,.043,.078,"steel");
+            top-=height/1000;
+          }
         }
       }else{
         panel(c-1.18,c+1.18,1.04,2.05,.58,.68,"slate");
         panel(c-1.13,c+1.13,1.09,2,.55,.58,"light");
-        for(let j=0;j<3;j++){
-          const v=1.27+j*.25;
-          panel(c-1,c+1,v,v+.033,.534,.555,["teal","blue","ochre"][j]);
-          for(let k=-4;k<=4;k++)panel(c+k*.22-.024,c+k*.22+.024,v-.021,v+.054,.525,.54,"ink");
-        }
         for(const a of [-.78,.78])panel(c+a-.045,c+a+.045,.01,.43,.13,.6,"slate");
         for(let j=0;j<5;j++)panel(c-1.15,c+1.15,.43,.49,.07+j*.11,.17+j*.11,"wood");
       }
     }
     add(floor,[-d,-.025,Math.min(z,z+side*.7)],[d,0,Math.max(z,z+side*.7)],"steel");
-    walls.push({side,z:z*m,meshes:stationBlockMeshes(wall,"コンコース側壁")});
+    const guide=stationWallGuides(bounds,side,pitch,-d+pitch/2,bays,z,wall,transfer);
+    walls.push({side,z:z*m,guide,meshes:stationBlockMeshes(wall,"コンコース側壁")});
   }
   // Extend the visible hall past the spawn boundary. No walls or pillars
   // are placed inside the simulated walking surface.
@@ -249,7 +271,7 @@ function buildStationInterior(bounds,transfer){
   add(ceiling,[-d-4,h,l-.7],[d+4,h+.12,r+.7],"porcelain");
   for(let i=-d;i<d;i+=.61)add(ceiling,[i,h-.018,l-.7],[i+.016,h,r+.7],"steel");
   for(let i=-d+.4;i<d;i+=4.8)add(ceiling,[i,h-.2,l-.7],[i+.22,h,r+.7],"steel");
-  for(let z=l+1.1;z<r;z+=2.6)for(let x=-d+.91;x+1.75<d;x+=2.4){
+  for(let z=lightGrid[1]-.135;z<r;z+=2.6)for(let x=lightGrid[0]-.875;x+1.75<d;x+=2.4){
     add(ceiling,[x,h-.25,z],[x+1.75,h-.18,z+.27],"slate");
     for(const a of [.03,.15])add(lights,[x+.04,h-.265,z+a],[x+1.71,h-.25,z+a+.09],"light");
   }
@@ -260,32 +282,61 @@ function buildStationInterior(bounds,transfer){
     signs.push({pose:[c,s,x,z],meshes:stationBlockMeshes(frame,"案内板"),labels:[-1,1].map(face=>concourseSign(face,transfer)).filter(Boolean)});
   }
   const base=stationBlockMeshes(floor,"壁際");
+  if(transfer && stationUseShinkansen && stationDecor.surfaceInside==="auto"){
+    // The pale stone continues under the cabinets as far as their end.
+    // Clip both finish strips at the same stair openings as the main floor.
+    const trim=[],apron=[],openings=stationFloorOpenings().map(stationOpeningPlanes);
+    for(const lane of layoutLanes){
+      if(!lane.valid)continue;
+      const half=(lane.width+cabinetWidth)/2;
+      const corner=(x,z)=>{
+        const point=gateLocalPoint(lane,x,z);
+        return [point.x,-.006,point.z];
+      };
+      const strip=(data,a,b)=>appendStationFloor(data,
+        [corner(a,-half),corner(a,half),corner(b,half),corner(b,-half)],openings);
+      strip(apron,-.50-.092*m,0);
+      strip(trim,-.50-.22*m,-.50-.092*m);
+    }
+    if(apron.length)base.push({...upload(new Float32Array(apron),[.805,.787,.744,1],"改札機下の敷石"),finish:2},
+      upload(new Float32Array(trim),[.699,.46,.349,1],"敷石の縁"));
+  }
   const roof=stationBlockMeshes(ceiling,"格天井"),lit=stationBlockMeshes(lights,"天井照明");
-  parts.push(...ends.flatMap(w=>w.meshes),...base,...roof,...lit,...walls.flatMap(w=>w.meshes),...signs.flatMap(s=>[...s.meshes,...s.labels.map(l=>l.mesh)]));
-  return {bounds,transfer,decor:stationDecor,ends,base,roof,lit,walls,signs,parts,height:h*m};
+  parts.push(...ends.flatMap(w=>w.meshes),...base,...roof,...lit,...walls.flatMap(w=>[...w.meshes,...(w.guide?.labels??[]).map(l=>l.mesh)]),
+    ...signs.flatMap(s=>[...s.meshes,...s.labels.map(l=>l.mesh)]));
+  return {bounds,transfer,decor:stationDecor,ends,base,roof,lit,walls,signs,parts,height:h*m,lightGrid};
 }
 function drawStationEnvironment(eye){
   const interior=byId("station-environment").value==="interior";
   const bounds=liveStationWorldBounds(),transfer=stationIsTransfer();
-  const surface=stationSurfaces[stationDecor.surface];
-  if(surface)for(const mesh of floors)draw({...mesh,color:surface[0],finish:surface[1]});
-  else if(!interior){
-    for(const floor of floors)draw(floor);
-    draw(floorGrid);draw(floorBoundary);
+  if(interior){
+    if(stationInterior?.bounds!==bounds || stationInterior.transfer!==transfer || stationInterior.decor!==stationDecor){
+      for(const part of stationInterior?.parts??[])gl.deleteBuffer(part.buffer);
+      for(const wall of stationInterior?.walls??[])if(wall.guide)releaseReplayTexture(wall.guide.texture);
+      stationInterior=buildStationInterior(bounds,transfer);
+    }
+    gl.uniform4fv(hallLightGrid,stationInterior.lightGrid);
+  }else gl.uniform4f(hallLightGrid,0,0,0,0);
+  const stone=transfer && stationUseShinkansen;
+  const surfaces=[stationDecor.surface,stationDecor.surfaceInside];
+  for(const [i,mesh] of floors.entries()){
+    const custom=stationSurfaces[surfaces[i]];
+    if(custom)draw({...mesh,color:custom[0],finish:custom[1]});
+    else if(interior){
+      const color=i===0?[.80,.79,.74,1]:stone?[.205,.226,.243,1]:[.68,.72,.71,1];
+      draw({...mesh,color,finish:stone && i===1?3:2});
+    }else{draw(mesh);draw(floorGrids[i]);}
   }
+  if(!interior && surfaces.includes("auto"))draw(floorBoundary);
   drawStationPaving(bounds,interior);
   if(!interior)return;
-  if(stationInterior?.bounds!==bounds || stationInterior.transfer!==transfer || stationInterior.decor!==stationDecor){
-    for(const part of stationInterior?.parts??[])gl.deleteBuffer(part.buffer);
-    stationInterior=buildStationInterior(bounds,transfer);
-  }
   const {base,roof,lit,walls,signs,height}=stationInterior;
-  const stone=transfer && stationUseShinkansen;
-  const finishes=[[.80,.79,.74,1],stone?[.205,.226,.243,1]:[.68,.72,.71,1]];
-  if(!surface)for(const [i,mesh] of floors.entries())draw({...mesh,color:finishes[i],finish:stone && i===1?3:2});
   for(const mesh of base)draw(mesh);
   for(const {side,meshes} of stationInterior.ends)if(eye[0]*side<bounds.depth)for(const mesh of meshes)draw(mesh);
-  for(const {side,z,meshes} of walls)if((eye[2]-z)*side<0)for(const mesh of meshes)draw(mesh);
+  for(const {side,z,meshes,guide} of walls)if((eye[2]-z)*side<0){
+    for(const mesh of meshes)draw(mesh);
+    if(guide)for(const {mesh,artwork} of guide.labels)draw(mesh,fixedPose,true,1,artwork);
+  }
   if(eye[1]>=height-.28*stationMeters)return;
   for(const part of roof)draw(part);
   for(const part of lit)draw(part,fixedPose,true);
