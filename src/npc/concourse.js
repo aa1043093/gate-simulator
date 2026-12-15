@@ -1,14 +1,28 @@
+// A consultation can be handled on the concourse or at a window. In
+// either case the traveller still has an intended onward destination.
+function resumeStationApproach(item,now){
+  const incident=item.p.stationIncident;
+  if(incident?.kind==="question")incident.resolvedAt=now;
+  Object.assign(item,{state:"arrival",target:item.resumeArrival,resumeArrival:null,
+    counterId:null,queuedForStaffAt:null,windowStaff:null,queuePredecessor:null});
+}
+
 function stepStationConcourse(now,elapsed){
   const contacts=new Map(), next=new Map(), checking=new Map(), crossing=new Map(), queues=new Map();
   // Group by the actual lane being approached, not by every traveler
   // still in the hall. A companion stops reserving the leader's place
   // as soon as that leader joins the queue or leaves the approach.
-  const destinations=new Map(),approaches=new Map();
+  const destinations=new Map(),approaches=new Map(),outbound=new Map();
   for(const item of stationDestinations){
     if(item.done)continue;
     if(item.p.stationGesture?.presentation)item.p.stationGesture=null;
     destinations.set(item.p,item);
-    if(item.state!=="arrival" && item.state!=="transfer")continue;
+    if(item.boothExit){
+      const {id}=item.boothExit;
+      if(!outbound.has(id))outbound.set(id,[]);
+      outbound.get(id).push(item);
+    }
+    if(item.portalTrip || item.state!=="arrival" && item.state!=="transfer")continue;
     if(!approaches.has(item.target))approaches.set(item.target,[]);
     approaches.get(item.target).push(item);
   }
@@ -18,7 +32,8 @@ function stepStationConcourse(now,elapsed){
     const entry=destinations.get(leader);
     return entry && !entry.done && (entry.state==="arrival" || entry.state==="transfer")?leader:p;
   };
-  const queueOrder=(a,b)=>Number(b.state==="queue")-Number(a.state==="queue") ||
+  const queueOrder=(a,b)=>Number(!!b.approachingWindow)-Number(!!a.approachingWindow) ||
+    Number(b.state==="queue")-Number(a.state==="queue") ||
     a.queuedForStaffAt-b.queuedForStaffAt || a.p.number-b.p.number;
   for(const item of stationDestinations){
     if(item.done || item.portalTrip || item.clearPortal || item.staffTask || !["service","staffed-cross","queue","walk"].includes(item.state))continue;
@@ -28,6 +43,7 @@ function stepStationConcourse(now,elapsed){
       item.state="walk";
       item.windowStaff=null;
     }
+    if(item.counterId!==contact.id)item.approachingWindow=false;
     item.counterId=contact.id;
     contacts.set(item,contact);
     if(item.state==="service"){
@@ -69,6 +85,25 @@ function stepStationConcourse(now,elapsed){
     if(item.party){stepStationPartyMember(item,now,elapsed);continue;}
     if(stepStationBalance(p,now,elapsed))continue;
     if(item.state==="settlement"){stepStationSettlement(item,now,elapsed);continue;}
+    if(item.boothExit){
+      const {x,z,direction}=item.boothExit;
+      const depth=(x-p.x)*direction;
+      const radius=stationWalkingRadius(p);
+      // Once outside the jamb, turning toward the gates can put the
+      // traveller level with the door again. Keep observing the motion,
+      // but do not make the door a waypoint a second time.
+      if(depth<=-radius)item.boothExit.cleared=true;
+      if(item.boothExit.cleared){
+        if(Math.hypot(depth,p.z-z)>radius+1.4*stationMeters)item.boothExit=null;
+      }else{
+        const lane=stationTraffic.get(item.target)?.lane;
+        const goal=lane?gateLocalPoint(lane,side*1.04,p.queueOffset):item;
+        if(goal.x==null || !stationClearSegment(p.x,p.z,goal.x,goal.z,stationHallObstacles(p))){
+          walkStationHall(p,x+direction*(radius+.22*stationMeters),z,elapsed);
+          continue;
+        }
+      }
+    }
     if(item.state==="depart"){
       const childEntry=p.familyChild && stationPeopleGrid?.entries.get(p.familyChild);
       const childReturning=childEntry?.item && ["depart","staffed-return","exit"].includes(childEntry.item.state);
@@ -193,6 +228,7 @@ function stepStationConcourse(now,elapsed){
       continue;
     }
     const contact=contacts.get(item);
+    const booth=contact?.counter.style==="glass"?glassBoothSize(contact.counter):null;
     if(item.state==="staffed-cross" && contact?.staffed){
       const gate=stationGateState(contact.id);
       if(!item.enteredStaffedGate && stationHasSwingGate(contact) && Math.abs(gate.angle)<.90){
@@ -210,6 +246,7 @@ function stepStationConcourse(now,elapsed){
       walkStationHall(p,goal,contact.z,elapsed,false);
       item.enteredStaffedGate ||= (p.x-contact.gateX)*side<0;
       if((p.x-contact.gateX)*-side>=clearance){
+        if(booth)item.boothExit={id:contact.id,direction:-side,x:contact.edge.x-side*booth.half*stationMeters,z:contact.z};
         p.passed=true;
         stationTotals[p.side]++;
         if(crossing.get(contact.id)===item)crossing.delete(contact.id);
@@ -219,6 +256,7 @@ function stepStationConcourse(now,elapsed){
       continue;
     }
     if(!contact || item.state==="exit" || item.state==="staffed-cross"){
+      if(item.resumeArrival){resumeStationApproach(item,now);continue;}
       if(walkStationToExit(item,stationApronX(side,stationDepth-.08),p.originZ,elapsed))item.done=true;
       continue;
     }
@@ -241,7 +279,10 @@ function stepStationConcourse(now,elapsed){
         stationTotals.served++;
         logEvent(contact.atGate?"有人改札":stationFacilities.counter,"案内が終了",{traveler:p.number,side:p.side});
         checking.delete(contact.id);
-        if(nextPassage){
+        if(booth && !nextPassage)item.boothExit={id:contact.id,direction:side,x:contact.edge.x+side*booth.half*stationMeters,z:contact.z};
+        if(item.resumeArrival){
+          resumeStationApproach(item,now);
+        }else if(nextPassage){
           item.state="staffed-cross";
           crossing.set(contact.id,item);
           if(!stationHasSwingGate(contact))sayStationDialogue(item.windowStaff,p,"staffedOpen",now);
@@ -261,20 +302,26 @@ function stepStationConcourse(now,elapsed){
     const passer=crossing.get(contact.id),person=passer?.p;
     const safeToCheck=!passer || person.side===p.side &&
       (person.x-contact.gateX)*side<-.12*stationMeters;
-    const clerk=safeToCheck && !checking.has(contact.id) && item===next.get(contact.id)?
+    const flow=booth && stationWindowFlow(item,contact,booth,side,outbound.get(contact.id),
+      [passer,checking.get(contact.id),next.get(contact.id),queues.get(contact.id+":"+(side>0?"rx":"tx"))?.[0]]);
+
+    const clerk=safeToCheck && !flow?.meeting && !checking.has(contact.id) && item===next.get(contact.id)?
       stationCounterOfficer(contact.id,!!passer):null;
     if(clerk){
       const target=contact.staffed?staffedWaitPoint(contact.edge,p,side):contact;
       item.queueWait=null;
+      // A visitor already called forward keeps their turn even while walking.
+      item.approachingWindow=true;
       walkStationHall(p,target.x,target.z,elapsed);
       const greetingDistance=(passer?.enteredStaffedGate ? .32 : .08)*stationMeters;
       if(Math.hypot(p.x-target.x,p.z-target.z)<greetingDistance){
         item.state="service";
+        item.approachingWindow=false;
         // A quick inspection and a consultation do not occupy the window
         // for the same time. Keep this independent of the arrival generator.
         item.serviceDuration=(item.staffedPass?2120:3210)+p.reactionMs*.57+stationStaffSample(clerk,"visit")*780;
         item.until=now+item.serviceDuration;
-        item.offer=prepareStationFare(item,now);
+        item.offer=item.resumeArrival?null:prepareStationFare(item,now);
         item.greeted=false;
         item.windowStaff=clerk;
         clerk.returning=false;
@@ -284,7 +331,7 @@ function stepStationConcourse(now,elapsed){
       const waiting=contact.staffed?staffedWaitPoint(contact.edge,p,side):contact;
       const margin=passer && passer.p.side!==p.side?stationGateLeaf.length*stationMeters+.34*stationMeters:0;
       const front=contact.staffed?Math.max(side*waiting.x,side*contact.gateX+margin):Math.max(.67,side*waiting.x);
-      const point=stationCounterQueuePoint(item,contact,front,item.queuePredecessor,now);
+      const point=stationCounterQueuePoint(item,contact,front,item.queuePredecessor,now,flow);
       if(point && walkStationHall(p,point.x,point.z,elapsed)){
         item.state="queue";
         const leader=item.queuePredecessor?.p;
@@ -297,6 +344,48 @@ function stepStationConcourse(now,elapsed){
     if(!contact.staffed && now-item.queuedForStaffAt>20000 && item.state!=="service")item.state="exit";
   }
   for(let index=stationDestinations.length-1;index>=0;index--)if(stationDestinations[index].done)stationDestinations.splice(index,1);
+}
+
+// Estimate where the two paths will intersect in the shared passage.
+// People on a different route, or already moving away in the hall, need
+// no reservation. A visitor farther back can start walking immediately.
+function stationWindowFlow(item,contact,booth,side,outbound,visitors){
+  const {p}=item;
+  const mouth=contact.edge.x+side*booth.half*stationMeters;
+  const approach=side*(p.x-mouth)<0?side*(p.x-mouth):Math.hypot(p.x-mouth,p.z-contact.z);
+  const speed=actor=>{
+    const motion=stationSeenMotion(actor,stationTime);
+    const walking=motion?Math.hypot(motion.x,motion.z):actor.moveSpeed??0;
+    return Math.max(walking,(actor.speed??stationMeters)*.65);
+  };
+  const width=actor=>stationWalkingRadius(actor)+(actor.largeCase?.09:actor.baggage==="suitcase"?.05:.02)*stationMeters;
+  let meeting=false,clearance=0;
+  for(const trip of outbound??[]){
+    if(trip.boothExit?.direction!==side)continue;
+    const other=trip.p;
+    const space=width(p)+width(other)+.12*stationMeters;
+    const depth=side*(mouth-other.x);
+    if(depth < -space && Math.abs(other.z-contact.z)>space)continue;
+    const pace=speed(other);
+    const timeToMeet=Math.max(0,(approach+depth)/(speed(p)+pace));
+    const crossingAt=depth-timeToMeet*pace;
+    const motion=stationSeenMotion(other,stationTime);
+    const lateral=other.z-contact.z+(motion?.z??0)*timeToMeet;
+    const offset=depth>0?Math.min(Math.abs(lateral),booth.opening*stationMeters/2-width(other)):Math.abs(lateral);
+    if(crossingAt>-space && offset<space && timeToMeet<1.6){
+      meeting=true;
+      clearance=Math.max(clearance,space);
+    }
+  }
+  for(const other of visitors){
+    if(!other || other===item)continue;
+    const fromHere=other.p.side===p.side;
+    if(fromHere===!!other.staffedPass)continue;
+    if(other.state==="service" || other.state==="staffed-cross" || other.approachingWindow ||
+      other.queuedForStaffAt<=item.queuedForStaffAt)
+      clearance=Math.max(clearance,width(p)+width(other.p)+.12*stationMeters);
+  }
+  return {mouth,meeting,clearance,opening:booth.opening*stationMeters};
 }
 
 function prepareStationFare({p,staffedHelp,until},now){

@@ -6,7 +6,7 @@ function frameStation(fit=true){
   const margin=stationWorldMargin();
   const extent=Object.entries(stationFixtures).map(([kind,item])=>({x:item.x,z:item.z,
     radius:(isStationFence(stationFixtureKind(kind))?item.length/2:
-      stationFixtureKind(kind)==="counter"?item.style==="glass"?Math.hypot(glassBooth.half,glassBooth.front):Math.hypot(item.style==="office"?2:.74,stationCounterStyles[item.style]):
+      stationFixtureKind(kind)==="counter"?item.style==="glass"?Math.hypot(glassRoomLength(item.glassLength)/2,Math.max(-glassBooth.back,glassBoothSize(item).front)):Math.hypot(item.style==="office"?2:.74,stationCounterStyles[item.style]):
       stationFixtureKind(kind)==="settlement"?Math.hypot(settlementHalfDepth(),settlementHalfWidth()):
       isStationPortal(stationFixtureKind(kind))?Math.hypot(...stationPortalSizes[stationFixtureKind(kind)]):.35)*stationMeters}));
   const low=Math.min(left-margin,...extent.map(item=>item.z-item.radius));
@@ -233,7 +233,7 @@ function undoStationPlacement(){
 function writeStationFixtureDraft(id,item){
   const prior=stationFixtureDraft[id];
   if(JSON.stringify(prior)===JSON.stringify(item))return true;
-  if(item && (!prior || ["x","z","yaw","level","length","style"].some(key=>prior[key]!==item[key])) &&
+  if(item && (!prior || ["x","z","yaw","level","length","style","glassWidth","glassLength"].some(key=>prior[key]!==item[key])) &&
     !stationPortalPlacementFits(id,item,stationFixtureDraft)){
     byId("station-facility-status").textContent="改札機や他の設備に重なっています。";
     return false;
@@ -446,6 +446,8 @@ function readStationFixture(){
   }
   else if(counter){
     byId("station-counter-style").value=item.style;
+    byId("station-glass-width").value=String(glassAisleWidth(item.glassWidth));
+    byId("station-glass-length").value=String(glassRoomLength(item.glassLength));
     for(const side of stationOfficeSides)byId("office-"+side).checked=stationOfficeEntries(item).includes(side);
     byId("office-doors").checked=!!item.doors;
     byId("station-counter-clerk").checked=item.clerk;
@@ -453,13 +455,13 @@ function readStationFixture(){
     byId("station-counter-staffed").checked=item.staffed;
     byId("station-counter-gate").value=item.gate??"swing";
     const offset=byId("station-console-offset");
-    offset.max=stationConsoleLimit(item.style).toFixed(3);
+    offset.max=stationConsoleLimit(item.style,item.glassLength).toFixed(3);
     offset.min=-Number(offset.max);
     offset.value=String(-(item.consoleOffset??0));
     byId("station-console-field").hidden=!item.staffed || item.gate==="open";
     byId("station-counter-end").value=item.z>=stationCenter(stationCabinetDraft)?"left":"right";
     const edge=stationCounterEdge(item,stationCabinetDraft);
-    byId("station-counter-gap").value=item.style==="glass"?"0.05":edge?(Math.max(0,edge.gap)/stationMeters).toFixed(2):"1.30";
+    byId("station-counter-gap").value=item.style==="glass"?(glassRowGap(item)??.05).toFixed(2):edge?(Math.max(0,edge.gap)/stationMeters).toFixed(2):"1.30";
   }else if(isStationFence(kind)){
     byId("station-fence-length").value=String(Number(item.length.toFixed(3)));
     byId("station-door-angle").value=stationDoorDegrees(item.swingDegrees);
@@ -476,6 +478,15 @@ function readStationFixture(){
   renderStationPlan();
 }
 
+// Keep the glass against the cabinet row when resizing a docked booth.
+// For a free-standing booth the counter itself is the fixed origin.
+function glassRowGap(item){
+  const sign=item.yaw===90?1:-1;
+  const end=sign>0?stationCabinetDraft.at(-1):stationCabinetDraft[0];
+  if(!end || Math.abs(item.x-gateX(end))>1e-5)return null;
+  const gap=(sign*(item.z-end.offset)-cabinetWidth/2)/stationMeters-glassBoothSize(item).front;
+  return gap>=-1e-5 && gap<=2.50001?Math.max(0,gap):null;
+}
 function stationFixtureForm(){
   const kind=stationFixtureKind(selectedStationFixture()),side=byId("station-fixture-side").value;
   const distance=byId("station-fixture-distance").valueAsNumber;
@@ -502,9 +513,18 @@ function stationFixtureForm(){
   }
   if(kind==="counter"){
     const style=byId("station-counter-style").value,clerks=Math.min(Number(byId("station-counter-clerks").value)||1,style==="compact"?2:3);
-    const consoleOffset=stationConsoleOffset(style,-byId("station-console-offset").valueAsNumber);
+    const length=glassRoomLength(byId("station-glass-length").valueAsNumber);
+    const consoleOffset=stationConsoleOffset(style,-byId("station-console-offset").valueAsNumber,length);
     const entries=stationOfficeSides.filter(side=>byId("office-"+side).checked);
-    if(style==="glass")position.yaw=glassDeskYaw(position.yaw);
+    if(style==="glass"){
+      position.yaw=glassDeskYaw(position.yaw);
+      position.glassLength=length;
+      position.glassWidth=glassAisleWidth(byId("station-glass-width").valueAsNumber);
+      if(previous?.style==="glass" && position.yaw===previous.yaw && z===previous.z && x===previous.x &&
+         glassRowGap(previous)!=null){
+        position.z+=(position.yaw===90?1:-1)*stationMeters*(position.glassWidth-glassAisleWidth(previous.glassWidth));
+      }
+    }
     if(style==="office" && !entries.length){entries.push("rear");byId("office-rear").checked=true;}
     return {...position,style,...(style==="office"?{entries,doors:byId("office-doors").checked}:{}),clerk:byId("station-counter-clerk").checked,...(clerks>1?{clerks}:{}),
       staffed:style==="glass" || byId("station-counter-staffed").checked,gate:stationCounterGate(byId("station-counter-gate").value),
@@ -555,7 +575,7 @@ function dockStationCounter(){
     return;
   }
   const sign=left?1:-1;
-  const z=cabinet.offset+sign*(cabinetWidth/2+(gap+(item.style==="glass"?glassBooth.front:.24))*stationMeters);
+  const z=cabinet.offset+sign*(cabinetWidth/2+(gap+(item.style==="glass"?glassBoothSize(item).front:.24))*stationMeters);
   if(!writeStationFixtureDraft(selectedStationFixture(),{...item,x:gateX(cabinet),z,yaw:left?90:270}))return;
   byId("station-facility-status").textContent="";
   readStationFixture();
@@ -728,9 +748,9 @@ function choosePartyDoors(event){
   renderStationPlan();
 }
 
-function renderStationPlan(){
+function renderStationPlan({preview}={}){
   if(!stationPlanView)return;
-  const id=selectedStationFixture(),kind=stationFixtureKind(id),item=stationFixtureDraft[id],form=stationFixtureForm();
+  const id=selectedStationFixture(),kind=stationFixtureKind(id),item=preview??stationFixtureDraft[id],form=stationFixtureForm();
   const {cabinets,lanes}=deriveLayout(stationProposedLayout());
   const range=stationSelectedCabinet?stationCabinetGroup(stationSelectedCabinet):[-1,-1];
   const world=readStationWorldDraft(),decor=readDecorDraft();
@@ -758,8 +778,19 @@ function renderStationPlan(){
   const passages=stationPassages(planFixtures,cabinets);
   const counter=kind==="counter"?item??form:null;
   const edge=stationCounterEdge(counter,cabinets);
-  byId("station-counter-passage").textContent=counter?.style==="glass"?
-    "自動ドア開口 "+glassBooth.opening.toFixed(2)+" m・室内通路 "+glassBooth.gap.toFixed(2)+" m":edge?
+  const booth=counter?.style==="glass"?glassBoothSize(counter):null;
+  if(booth){
+    const clear=booth.gap-(counter.gate==="open"?0:2*stationGateHousingDimensions.depth);
+    byId("station-glass-size").textContent=booth.gap.toFixed(2)+" m";
+    byId("station-glass-width").setAttribute("aria-valuetext",booth.gap.toFixed(2)+" m");
+    const length=(booth.half*2).toFixed(2)+" m";
+    byId("station-glass-span").textContent=length;
+    byId("station-glass-length").setAttribute("aria-valuetext",length);
+    byId("glass-width-guide").textContent="室内通路幅はカウンターからガラスまで、横の長さは自動ドア間の距離です。"+
+      (counter.gate==="open"?"":"ゲート内幅 "+clear.toFixed(2)+" m。")+"自動ドア開口 "+booth.opening.toFixed(2)+" m。";
+  }
+  byId("station-counter-passage").textContent=booth?
+    "窓口の外寸　横 "+(booth.half*2).toFixed(2)+" m × 奥行 "+(booth.front-booth.back).toFixed(2)+" m":edge?
     stationHasStaffedWidth(edge)?
       `${(edge.gap/stationMeters).toFixed(2)} mのすき間${counter.staffed?
         passages.some(passage=>passage.id===id)?
@@ -875,7 +906,7 @@ function renderStationPlan(){
     }
     const boardBounds=board?stationBoardFootprint(fixture.pitch):null;
     const halfWidth=boardBounds?boardBounds.halfWidth*scale:
-      (staff?.21:type==="settlement"?settlementHalfWidth():stationCounterStyles[fixture.style])*meter;
+      (staff?.21:type==="settlement"?settlementHalfWidth():stationDeskHalfWidth(fixture.style,fixture.glassLength))*meter;
     const halfDepth=boardBounds?(boardBounds.front-boardBounds.back)/2*scale:
       (staff?.19:type==="settlement"?settlementHalfDepth():.24)*meter;
     const fill={board:"#14686d",counter:"#9a6b3f",guard:"#426489",attendant:"#825a8f",settlement:"#34715b"}[type];
@@ -890,6 +921,7 @@ function renderStationPlan(){
       <path d="M -3 ${radius+2} H 3 L 0 ${radius+7} Z" fill="${fill}" transform="rotate(${-fixture.yaw})"/>
       <text class="station-plan-number" x="0" y="4" text-anchor="middle">${stationRoleMarks[type]}</text>
     </g>`;
+    const glazedRoom=fixture.style==="glass"?glassBoothSize(fixture):null;
     const wings=type==="counter"?stationCounterFootprint(fixture).slice(1).map(([x0,x1,z0,z1])=>
       `<rect x="${-z1*meter}" y="${x0*meter}" width="${(z1-z0)*meter}" height="${(x1-x0)*meter}" fill="${fill}" ${outline}/>`).join(""):"";
     return `<g data-fixture="${name}" data-selected="${focused}" transform="translate(${x} ${y})">
@@ -897,9 +929,9 @@ function renderStationPlan(){
       <g transform="rotate(${-fixture.yaw})">
         <rect x="${-Math.max(14,halfWidth)}" y="${-Math.max(14,halfDepth)}" width="${2*Math.max(14,halfWidth)}" height="${2*Math.max(14,halfDepth)}" fill="transparent"/>
         ${wings}
-        ${fixture.style==="glass"?`<rect x="${-glassBooth.half*meter}" y="${glassBooth.back*meter}" width="${glassBooth.half*2*meter}" height="${(glassBooth.front-glassBooth.back)*meter}" fill="#d7f0f1" fill-opacity=".45" ${outline}/>
-          <path d="${[-1,1].map(sign=>"M"+sign*glassBooth.half*meter+","+((glassBooth.aisle-glassBooth.opening/2)*meter)+"v"+glassBooth.opening*meter).join(" ")}" stroke="#fff" stroke-width="5"/>
-          <path d="M${-glassBooth.half*meter} ${glassBooth.aisle*meter}h${2*glassBooth.half*meter}" stroke="#087365" stroke-dasharray="5 3"/>
+        ${glazedRoom?`<rect x="${-glazedRoom.half*meter}" y="${glazedRoom.back*meter}" width="${glazedRoom.half*2*meter}" height="${(glazedRoom.front-glazedRoom.back)*meter}" fill="#d7f0f1" fill-opacity=".45" ${outline}/>
+          <path d="${[-1,1].map(sign=>"M"+sign*glazedRoom.half*meter+","+((glazedRoom.aisle-glazedRoom.opening/2)*meter)+"v"+glazedRoom.opening*meter).join(" ")}" stroke="#fff" stroke-width="5"/>
+          <path d="M${-glazedRoom.half*meter} ${glazedRoom.aisle*meter}h${2*glazedRoom.half*meter}" stroke="#087365" stroke-dasharray="5 3"/>
           <text x="0" y="${-.87*meter}" text-anchor="middle" class="station-plan-name">ガラス張り</text>`:""}
         ${fixture.style==="office"?`<rect x="${-halfWidth+2}" y="${-2*meter+2}" width="${halfWidth*2-4}" height="${1.76*meter-4}" fill="#efe7d8"/>
           <text x="0" y="${-meter}" text-anchor="middle" class="station-plan-name">駅務室</text>
@@ -1091,7 +1123,7 @@ function placeStationPlanPoint(event,drag){
   if(drag.console){
     const id=drag.console,fixture=stationFixtureDraft[id],angle=stationFixtureAngle(fixture);
     const offset=stationConsoleOffset(fixture.style,snapStationCoordinate(
-      (x-fixture.x)*Math.sin(angle)+(z-fixture.z)*Math.cos(angle))/stationMeters);
+      (x-fixture.x)*Math.sin(angle)+(z-fixture.z)*Math.cos(angle))/stationMeters,fixture.glassLength);
     const {consoleOffset:previous,...item}=fixture;
     writeStationFixtureDraft(id,offset?{...item,consoleOffset:offset}:item);
     byId("station-console-offset").value=String(-offset);
@@ -1498,6 +1530,20 @@ function setupStationLayout(){
   byId("station-board-on-counter").addEventListener("click",placeStationBoardOnCounter);
   byId("station-counter-dock").addEventListener("click",dockStationCounter);
   byId("station-remove").addEventListener("click",removeStationFixture);
+  for(const [field,min,max,value] of [
+    ["station-glass-width",glassBooth.minWidth,glassBooth.maxWidth,glassBooth.defaultWidth],
+    ["station-glass-length",glassBooth.minLength,glassBooth.maxLength,glassBooth.defaultLength],
+  ]){
+    const control=byId(field);
+    control.min=String(min);
+    control.max=String(max);
+    control.value=String(value);
+    control.addEventListener("input",()=>{
+      const preview=stationFixtureDraft[selectedStationFixture()]?stationFixtureForm():null;
+      renderStationPlan({preview});
+    });
+    control.addEventListener("change",adjustFixture);
+  }
   byId("station-counter-style").addEventListener("change",()=>{
     if(byId("station-counter-style").value!=="glass")return;
     byId("station-counter-gap").value="0.05";

@@ -1,7 +1,7 @@
 // The walkable room is modelled in desk coordinates. Glazing is submitted
 // after opaque objects so the clerk and travellers remain visible through it.
-function stationGlassBoothMesh(){
-  const {back,front,half,opening,aisle}=glassBooth;
+function stationGlassBoothMesh(item){
+  const {back,front,half,opening,aisle,wall,ratio,deskHalf}=glassBoothSize(item);
   const alloy=[.63,.65,.64,1],trim=[.29,.33,.34,1],ink=[.09,.13,.15,1];
   const oak=[.76,.55,.34,1],grain=[.57,.39,.23,1],stone=[.85,.82,.74,1];
   const glass=[.61,.77,.79,.098],light=[1,.976,.84,1],paper=[.97,.97,.94,1];
@@ -9,14 +9,14 @@ function stationGlassBoothMesh(){
   const blocks=[],roof=[];
   const box=(x,X,y,Y,z,Z,color)=>blocks.push([[x,y,z],[X,Y,Z],color]);
   // Fascia, plinth, side panes and cladding behind the service desk.
-  for(const [a,b] of [[back,back+.085],[front-.08,front]]){
+  for(const [a,b] of [[back,back+.085],[front-wall,front]]){
     box(a,b,0,.135,-half,half,alloy);
     box(a,b,.135,2.21,-half,half,a===back?stone:glass);
     box(a,b,2.21,2.27,-half,half,trim);
     box(a,b,2.27,2.72,-half,half,umber);
     box(a-.006,b+.006,2.72,2.75,-half,half,alloy);
   }
-  for(const z of [-1.28,-.63,.63,1.28])box(front-.09,front+.004,.13,2.22,z-.019,z+.019,alloy);
+  for(const z of [-1.28,-.63,.63,1.28].map(z=>z*ratio))box(front-.09,front+.004,.13,2.22,z-.019,z+.019,alloy);
   box(front-.09,front+.004,1.01,1.026,-half,half,trim);
   box(front-.09,front+.004,1.035,1.047,-half,half,light);
   for(const hand of [-1,1]){
@@ -37,7 +37,7 @@ function stationGlassBoothMesh(){
     box(aisle-.125,aisle+.125,2.115,2.173,z-.096,Z+.096,ink);
     stripe(aisle-opening/2,aisle+opening/2,.001,.009,trim);
     // Illuminated task lighting and cabinet behind the clerk.
-    const span=(l,r)=>hand>0?[l,r]:[-r,-l];
+    const span=(l,r)=>hand>0?[l*ratio,r*ratio]:[-r*ratio,-l*ratio];
     box(back+.085,back+.268,.09,.82,...span(.12,1.82),stone);
     for(const k of [.14,.55,.96,1.37]){
       box(back+.267,back+.273,.095,.806,...span(k,k+.008),alloy);
@@ -53,32 +53,36 @@ function stationGlassBoothMesh(){
     box(back+.124,back+.13,1.10,1.76,...span(.35,1.17),paper);
     box(back+.13,back+.134,1.62,1.75,...span(.35,1.17),blue);
     for(let i=0;i<5;i++)box(back+.131,back+.134,1.15+i*.09,1.17+i*.09,...span(.41,.99),trim);
-    roof.push([[-.98,2.64,hand*1.18-.09],[1.66,2.68,hand*1.18+.09],light]);
+    roof.push([[-.98,2.64,hand*1.18*ratio-.09],[front-.42,2.68,hand*1.18*ratio+.09],light]);
   }
   // Timber counter with inset toe-kick, vertical slats, till, receipt
   // printer, forms, work mat, a privacy screen and task lighting.
-  box(-.225,.181,.018,.137,-1.11,1.11,trim);
-  box(-.22,.208,.137,.95,-1.13,1.13,oak);
-  for(let i=-17;i<=17;i++)box(.208,.211,.137,.947,i*.063-.003,i*.063+.003,grain);
-  box(.208,.215,.894,.927,-1.13,1.13,light);
-  box(-.24,.24,.953,1,-1.13,1.13,stone);
-  box(.24,.26,.95,.993,-1.13,1.13,alloy);
+  box(-.225,.181,.018,.137,-deskHalf+.02,deskHalf-.02,trim);
+  box(-.22,.208,.137,.95,-deskHalf,deskHalf,oak);
+  const slats=Math.floor((deskHalf-.03)/.063);
+  for(let i=-slats;i<=slats;i++)box(.208,.211,.137,.947,i*.063-.003,i*.063+.003,grain);
+  box(.208,.215,.894,.927,-deskHalf,deskHalf,light);
+  box(-.24,.24,.953,1,-deskHalf,deskHalf,stone);
+  box(.24,.26,.95,.993,-deskHalf,deskHalf,alloy);
   box(-.05,.221,1,1.012,-.30,.28,green);
   box(.04,.175,1.012,1.017,-.20,.01,paper);
   box(.061,.068,1.017,1.022,-.168,-.027,blue);
-  box(-.19,.08,1,1.034,-.97,-.59,trim);
-  box(-.076,-.018,1.032,1.31,-.83,-.73,alloy);
-  box(-.068,.001,1.188,1.53,-1.06,-.53,ink);
-  box(-.073,-.068,1.21,1.506,-1.033,-.56,blue);
-  box(-.11,.15,1,1.173,.40,.623,stone);
-  box(-.126,.07,1.17,1.179,.437,.577,ink);
-  for(let i=0;i<4;i++)box(-.05,.19,1+.022*i,1.022+.022*i,.717,.99,i===1?blue:paper);
-  box(-.18,.24,1,1.03,1.066,1.109,alloy);
-  box(-.17,.235,1.03,1.59,1.073,1.085,glass);
+  // Move the monitor, forms and screen inward with the worktop ends.
+  // Their own dimensions and the clear opening of each door stay independent.
+  const inset=1.13-deskHalf;
+  box(-.19,.08,1,1.034,-.97+inset,-.59+inset,trim);
+  box(-.076,-.018,1.032,1.31,-.83+inset,-.73+inset,alloy);
+  box(-.068,.001,1.188,1.53,-1.06+inset,-.53+inset,ink);
+  box(-.073,-.068,1.21,1.506,-1.033+inset,-.56+inset,blue);
+  box(-.11,.15,1,1.173,.31,.52,stone);
+  box(-.126,.07,1.17,1.179,.34,.49,ink);
+  for(let i=0;i<4;i++)box(-.05,.19,1+.022*i,1.022+.022*i,.55,.55+.22*ratio,i===1?blue:paper);
+  box(-.18,.24,1,1.03,1.066-inset,1.109-inset,alloy);
+  box(-.17,.235,1.03,1.59,1.073-inset,1.085-inset,glass);
   roof.push([[back,2.68,-half],[front,2.75,half],stone]);
   // Shallow seams distinguish the individual fascia panels.
   for(const h of [-half,half]){
-    for(const x of [-1.51,-.58,.35,1.89])box(x,x+.007,2.276,2.715,h-.004,h+.004,trim);
+    for(const x of [-1.51,-.58,.35,front-.19])box(x,x+.007,2.276,2.715,h-.004,h+.004,trim);
   }
   const meshes=stationBlockMeshes(blocks,"ガラス張り有人改札");
   for(const part of meshes)if(part.color===alloy)part.finish=1;
@@ -88,11 +92,11 @@ function stationGlassBoothMesh(){
   return meshes;
 }
 
-function stationDoorMesh(slide){
-  const key=slide?"booth-automatic-door":"office-swing-door";
+function stationDoorMesh(door){
+  const {slide}=door,width=door.width/stationMeters;
+  const key=slide?"booth-automatic-door:"+width.toFixed(2):"office-swing-door";
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
   const alloy=[.58,.62,.62,1],ink=[.12,.15,.16,1],ivory=[.89,.87,.80,1];
-  const width=slide?glassBooth.opening:1.04;
   const blocks=[];
   const slab=(d,y,Y,z,Z,paint)=>blocks.push([[-d,y,z],[d,Y,Z],paint]);
   if(slide){
@@ -130,7 +134,7 @@ function stationDoorMesh(slide){
 
 function drawStationRoomDoors(glass){
   for(const door of stationRoomDoors()){
-    for(const part of stationDoorMesh(door.slide)){
+    for(const part of stationDoorMesh(door)){
       if(part.color[3]<1)glass.push({part,pose:door.pose});
       else draw(part,door.pose,!!part.plate,1,part.plate);
     }

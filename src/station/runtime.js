@@ -34,8 +34,13 @@ const stationStaffStrictness=["lenient","relaxed","normal","strict","very-strict
 const stationFixtureLimit=30;
 const stationCounterHeight=1;
 const stationConsoleHalfWidth=.104;
-const stationConsoleLimit=style=>stationCounterStyles[style]-stationConsoleHalfWidth-.018;
-const stationConsoleOffset=(style,value)=>clamp(Number(value)||0,-stationConsoleLimit(style),stationConsoleLimit(style));
+const stationDeskHalfWidth=(style,length)=>style==="glass"?
+  stationCounterStyles.glass*glassRoomLength(length)/glassBooth.legacyLength:stationCounterStyles[style];
+const stationConsoleLimit=(style,length)=>stationDeskHalfWidth(style,length)-stationConsoleHalfWidth-.018;
+function stationConsoleOffset(style,value,length){
+  const limit=stationConsoleLimit(style,length);
+  return clamp(Number(value)||0,-limit,limit);
+}
 const stationDoorDegrees=value=>Number.isFinite(value)?clamp(value,5,180):90;
 const stationDoorRadians=fixture=>stationDoorDegrees(fixture.swingDegrees)*Math.PI/180;
 const stationDoorOpening=value=>["forward","backward","both"].includes(value)?value:"forward";
@@ -195,12 +200,12 @@ let stationArrivalMedia={ticket:0,ic:0};
 const stationWaves=[];
 let stationNextWaveAt=null,stationLastWave=null;
 function stationWaveInterval(){
-  return clamp(byId("station-wave-interval").valueAsNumber||120,15,900)*1000;
+  return Math.max(15,byId("station-wave-interval").valueAsNumber||120)*1000;
 }
 function enqueueStationWave(now=stationTime??performance.now()){
   if(!stationAccepting)return;
-  const count=clamp(Math.floor(byId("station-wave-count").valueAsNumber)||28,1,120);
-  stationWaves.push(stationLastWave={at:now,count,released:0,entered:0});
+  const count=Math.max(1,Math.floor(byId("station-wave-count").valueAsNumber)||28);
+  stationWaves.push(stationLastWave={at:now,count,ready:0,released:0,entered:0});
   logEvent("駅運用","電車到着・出場旅客が流入",{人数:count});
   schedule();
 }
@@ -214,9 +219,12 @@ function releaseStationWaves(now){
     }
   }else stationNextWaveAt=null;
   for(const wave of stationWaves){
-    const portion=clamp((now-wave.at)/12000,0,1);
-    const due=Math.ceil(wave.count*(1-(1-portion)**2));
-    while(wave.released<due && stationBacklog.rx.length<64){
+    // The train unloads in a short surge, then a diminishing tail.
+    // Keep the demand as a count, instantiating only the next batch of
+    // people. A blocked entrance must not discard the rest of the train.
+    const portion=clamp((now-wave.at)/6000,0,1);
+    wave.ready=Math.ceil(wave.count*(1-(1-portion)**4));
+    while(wave.released<wave.ready && stationBacklog.rx.length<64){
       const p=stationNextArrival("rx",stationProfile);
       p.waveArrival=wave;
       stationBacklog.rx.push(p);
@@ -247,9 +255,11 @@ function decodeStationFixtures(saved,strict=false){
     else if(kind==="counter")fixtures[name]={...position,style:Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",
       ...(item.style==="office"?{entries:stationOfficeEntries(item),doors:item.doors===true}:{}),
       clerk:item.clerk!==false,...(item.clerks>1?{clerks:stationClerkCount({...item,clerk:true})}:{}),
-      ...(item.style==="glass"?{yaw:glassDeskYaw(yaw)}:{}),
+      ...(item.style==="glass"?{yaw:glassDeskYaw(yaw),
+        glassWidth:glassAisleWidth(item.glassWidth??glassBooth.legacyWidth),
+        glassLength:glassRoomLength(item.glassLength??glassBooth.legacyLength)}:{}),
       staffed:item.style==="glass" || item.staffed===true,gate:stationCounterGate(item.gate),
-      ...(item.consoleOffset?{consoleOffset:stationConsoleOffset(Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",item.consoleOffset)}:{})};
+      ...(item.consoleOffset?{consoleOffset:stationConsoleOffset(Object.hasOwn(stationCounterStyles,item.style)?item.style:"standard",item.consoleOffset,item.glassLength??glassBooth.legacyLength)}:{})};
     else if(isStationFence(kind))fixtures[name]={...position,
       length:clamp(Number(item.length)||1.15,.70,6),
       ...(kind==="fenceDoor" && Number.isFinite(item.swingDegrees)?{swingDegrees:stationDoorDegrees(item.swingDegrees)}:{}),

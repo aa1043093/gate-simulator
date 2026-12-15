@@ -674,8 +674,8 @@ __MONITOR_HTML__
 <label><span id="station-ic-share-label">ICのうち定期券（%）</span> <input id="station-pass-rate" type="number" min="0" max="100" step="1" value="52"></label>
 <label>読取・券のエラー（%） <input id="station-error-rate" type="number" min="0" max="100" step="0.1" value="1.8"></label>
 <label class="full"><span><input id="station-wave-enabled" type="checkbox"> 電車到着に合わせて出場客が流入</span></label>
-<label>到着間隔（秒） <input id="station-wave-interval" type="number" min="15" max="900" step="1" value="120"></label>
-<label>1回の出場旅客数 <input id="station-wave-count" type="number" min="1" max="120" step="1" value="28"></label>
+<label>到着間隔（秒） <input id="station-wave-interval" type="number" min="15" step="1" value="120"></label>
+<label>1回の出場旅客数 <input id="station-wave-count" type="number" min="1" step="1" value="28"></label>
 <p id="station-wave-progress" class="model-note full" role="status"></p>
 <button id="station-wave-now" class="station-tool-button" type="button" disabled>出場の波を今発生</button>
 </div>
@@ -1015,7 +1015,13 @@ __MONITOR_HTML__
 <div id="station-counter-options" hidden>
 <div class="fields">
 <label class="full">形状 <select id="station-counter-style"><option value="standard">標準</option><option value="compact">コンパクト</option><option value="long">横長</option><option value="corner">L字</option><option value="u">コの字</option><option value="window">仕切り付き窓口</option><option value="office">駅務室（対面窓口）</option><option value="glass">ガラス張り有人改札（自動ドア）</option></select></label>
-<p class="model-note full" hidden id="glass-passage-note">両端の自動ドアを通り、中の窓口で係員が応対します。向きは改札列に合わせて90°と270°から選べます。</p>
+<div class="full" hidden id="glass-passage-note">
+<label for="station-glass-width">室内通路幅　<output id="station-glass-size" for="station-glass-width"></output></label>
+<input id="station-glass-width" type="range" step="0.01" aria-describedby="glass-width-guide">
+<label for="station-glass-length">横の長さ　<output id="station-glass-span" for="station-glass-length"></output></label>
+<input id="station-glass-length" type="range" step="0.10" aria-describedby="glass-width-guide">
+<p class="model-note" id="glass-width-guide">カウンターからガラスの内側までの幅です。両端の自動ドアは通路の中心に合わせて移動します。</p>
+</div>
 <fieldset class="full" id="office-entries" hidden><legend>駅務室の出入口</legend>
 <p class="model-note">窓口に向かって見た位置。1か所以上を選択</p>
 <label><input type="checkbox" id="office-rear" checked> 後ろ</label>

@@ -359,7 +359,9 @@ module.exports=({context,assert})=>{
         {p:make(side,i),returning:i===3},i===3?exit:entry,true,0));
       assert.equal(incoming[3].portalTrip.portal.lateral,entry.lateral,"復路も乗車列の反対側に降りる");
       const car=incoming[0].portalTrip.lift;
-      assert(!stationLiftArrivalFits("elevator",0));
+      assert.equal(car.occupied,6,"車椅子のスペースと一般客3人分");
+      assert(stationLiftArrivalFits("elevator",0,3));
+      assert(!stationLiftArrivalFits("elevator",0,3,1));
       const waiting=Array.from({length:5},(_,i)=>{
         const p=make(oppositeSide(side),i);
         Object.assign(p,{x:exit.x+.65*i*m*dir,z:exit.z,passed:true});
@@ -401,6 +403,20 @@ module.exports=({context,assert})=>{
       assert(incoming.every(item=>item.done) && waiting.every(item=>item.done),"降車後に定員を超える乗車列も次の便で解消");
       stationDestinations.splice(stationDestinations.indexOf(incoming[0]),incoming.length+waiting.length+1);
       stationPortalTrips.clear();
+      const group=Array.from({length:9},(_,i)=>startStationPortalTrip({p:make(side,i+1)},entry,true,0));
+      const shared=group[0].portalTrip.lift;
+      assert(group.every(r=>r.portalTrip.lift===shared) && shared.riders===9);
+      assert(!stationLiftArrivalFits("elevator",0),"満員なら次の便を待つ");
+      stationPortalTrips.clear();
+      stationFixtures.stairs={...fixture,z:fixture.z+2.15*m};
+      stationNavigationCache.clear();
+      const light={...make(side,1),speed:1.35*m,purpose:"commute",largeCase:false,figure:{stoop:false}};
+      const routes=stationPortalPoints(light,side,false);
+      const stairs=routes.find(q=>q.kind==="stairs");
+      assert(stairs && stationPortalEffort(light,stairs,2,false,0)<stationPortalEffort(light,exit,1,false,0),
+        "身軽なら近くの階段がエレベーターより早い");
+      assert(stationPortalPoints(make(side,0),side,false).every(q=>q.kind!=="stairs"));
+      delete stationFixtures.stairs;
       delete stationFixtures.elevator;
       stationNavigationCache.clear();
       stationTime=before;
@@ -434,10 +450,31 @@ module.exports=({context,assert})=>{
   context.runTrafficTest(`
     if(layoutLanes.length===1){resetLayoutDraft();addLayoutLane("dual");assert(commitLayoutDraft());}
     let time=performance.now();
-    for(const yaw of [90,270]){
+    const legacy={counter:{style:"glass",x:0,z:0,yaw:90}};
+    assert.equal(decodeStationFixtures(legacy,true).counter.glassWidth,1.76);
+    assert.equal(decodeStationFixtures(legacy,true).counter.glassLength,4.20);
+    assert.equal(glassBoothSize({}).gap,1.30);
+    assert.equal(glassBoothSize({}).half,1.80);
+    let earlyApproaches=0;
+    for(const [width,length] of [[1.20,3.4],[1.30,3.6],[1.80,4.2]])for(const yaw of [90,270]){
       const end=yaw===90?physicalCabinets.at(-1).offset:physicalCabinets[0].offset;
-      stationFixtures.counter={style:"glass",x:0,z:end+(yaw===90?1:-1)*(cabinetWidth/2+2.13*stationMeters),side:"tx",yaw,clerk:true,staffed:true,gate:"swing"};
+      const sign=yaw===90?1:-1;
+      const counter={style:"glass",glassWidth:width,glassLength:length,x:0,z:end+sign*(cabinetWidth/2+(.37+width)*stationMeters),
+        side:"tx",yaw,clerk:true,staffed:true,gate:"swing"};
+      stationFixtures.counter=decodeStationFixtures({counter},true).counter;
+      const edge=stationCounterEdge(stationFixtures.counter);
+      assert(Math.abs(edge.gap/stationMeters-width)<1e-6);
+      const outer=stationCounterFootprint(stationFixtures.counter)[0][1];
+      assert(Math.abs(outer-width-.32)<1e-6);
+      assert(Math.abs(glassBoothWalls(counter)[2][1]-outer)<1e-6);
       updateStationEquipment();
+      const doors=stationRoomDoors();
+      assert.equal(doors.length,2);
+      for(const door of doors){
+        assert(Math.abs(door.z-edge.z)<1e-6);
+        assert(Math.abs(Math.abs(door.x-edge.x)/stationMeters-length/2-glassBooth.track)<1e-6);
+        assert(Math.abs(door.width/stationMeters-Math.min(width-.16,1.16))<1e-6);
+      }
       assert(ensureStationRuntime());
       for(const side of ["tx","rx"])for(const mode of ["suitcase","wheelchair","return"]){
         const p=makeStationActor(side,{figure:"woman",wheelchair:mode==="wheelchair",magnetic:true,bad:mode==="return",phone:mode==="suitcase",baggage:mode==="suitcase"?mode:""});
@@ -466,9 +503,27 @@ module.exports=({context,assert})=>{
         assert.equal(opened.size,mode==="return"?1:2);
         assert(doors.every(door=>door.t===0),"Both entrances must close fully");
       }
+      if(width===1.30){
+        assert(ensureStationRuntime());
+        const p=makeStationActor("tx",{figure:"man",magnetic:false,bad:false,baggage:""});
+        const lane=layoutLanes.find(lane=>lane.valid && stationLaneSupports(lane,p));
+        assert(lane,"道案内先の改札を用意");
+        Object.assign(p,{x:2.24,z:stationCenter()});
+        const item={p,state:"walk",counterId:"counter",resumeArrival:lane.id};
+        stationDestinations.push(item);
+        let advised=false;
+        for(let frame=0;frame<900 && !item.done;frame++){
+          stepStationSlice(time+=40);
+          if(item.state==="service"){advised=true;assert(!item.offer);}
+        }
+        assert(advised && item.done && item.target===lane.id && !item.resumeArrival,
+          "行き先を聞いた旅客は窓口を出て改札に戻る");
+        for(let i=0;i<240;i++)stepStationSlice(time+=40);
+      }
       // Two opposing queues can push a traveler toward the parked leaf.
       // Crossing the swing gate alone does not prove the route is clear.
       const visitors=[];
+      let overlappingApproach=false;
       for(let frame=0;frame<2700;frame++){
         if(frame<8*44 && frame%44===0){
           const side=visitors.length%2?"rx":"tx";
@@ -481,10 +536,65 @@ module.exports=({context,assert})=>{
           stationDestinations.push(visit);
         }
         stepStationSlice(time+=40);
+        for(const entering of visitors){
+          const {p}=entering,sign=p.side==="tx"?1:-1;
+          if(!entering.approachingWindow || !(sign*p.hallMotion?.x < -.12*stationMeters))continue;
+          if(visitors.some(v=>v.state==="depart" && v.p.side!==p.side &&
+            Math.abs(v.p.x-edge.x)<length*.5*stationMeters))overlappingApproach=true;
+        }
         if(visitors.length===8 && visitors.every(it=>it.done))break;
       }
       assert(visitors.every(it=>it.done && it.p.passed),"Both queues must leave the booth and reach the edge of the hall");
+      if(width===1.80 && overlappingApproach)earlyApproaches++;
       finishStation();
     }
+    assert(earlyApproaches>0,"往来に余裕があるときも退出完了を待っている");
+  `);
+  context.runTrafficTest(`
+    // A train unloads into a crossing stream. Count substantial changes of
+    // side over 280 ms windows rather than measuring single-frame jitter.
+    resetLayoutDraft();
+    for(let i=0;i<6;i++)addLayoutLane("dual");
+    commitLayoutDraft();
+    stationWorldSize={"station-world-depth":"10","station-world-margin":"8"};
+    stationNavigationCache.clear();
+    stationSeed=57173;
+    const m=stationMeters,x0=4.25*m,z0=stationCenter(),crowd=[];
+    for(let arm=0;arm<4;arm++)for(let j=-1;j<=1;j++)for(let row=0;row<5;row++){
+      const angle=arm*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle);
+      const span=1.7+row*.735,lateral=j*.635;
+      const p=makeStationActor(arm===0?"tx":"rx",{figure:"man",baggage:(arm+j+1+row)%4===2?"suitcase":"",
+        wheelchair:false,magnetic:false,running:false,phone:false,bad:false,forcedPass:false});
+      Object.assign(p,{x:x0+m*(span*dx-lateral*dz),z:z0+m*(span*dz+lateral*dx),
+        facing:Math.atan2(dx,dz),speed:(1.05+.5*stationRandom())*m});
+      crowd.push({p,dx,dz,x:x0-m*(2.06*dx+lateral*dz),z:z0-m*(2.06*dz-lateral*dx),ox:p.x,oz:p.z,stall:0});
+    }
+    stationDestinations.push(...crowd);
+    let turns=0,longest=0,remaining=crowd.length;
+    for(let frame=1;frame<=625 && remaining;frame++){
+      stationTime=frame*40;
+      refreshStationPeople();
+      for(const it of crowd){
+        if(it.done)continue;
+        const {p,dx,dz}=it;
+        walkStationHallDirect(p,it.x,it.z,.04,true,[]);
+        if((p.x-x0)*dx+(p.z-z0)*dz < -1.54*m){it.done=true;remaining--;}
+        if(frame%7)continue;
+        const vx=(p.x-it.ox)/m,vz=(p.z-it.oz)/m;
+        const side=dx*vz-dz*vx;
+        it.stall=Math.hypot(vx,vz)<.042?it.stall+.28:0;
+        longest=Math.max(longest,it.stall);
+        if(Math.abs(side)>.075){
+          if(it.side*side<0)turns++;
+          it.side=side;
+        }
+        it.ox=p.x;it.oz=p.z;
+      }
+    }
+    assert.equal(remaining,0,"四方向の交差流が解消しない");
+    assert(longest<4,"障害物のない交差部で停止し続けている");
+    assert(turns<120,"頻繁に左右の回避を繰り返している");
+    stationDestinations.length=0;
+    stationPeopleGrid=null;
   `);
 };

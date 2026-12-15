@@ -112,9 +112,9 @@ function stationPavingPaths(decor,interior,lanes,frame,fixtures=stationFixtures)
   const crosswalks=paths.filter(([x,z,a,b])=>Math.abs(z-b)>Math.abs(x-a));
   for(const [,room] of stationCounters(fixtures)){
     if(room.style!=="glass")continue;
-    const edge=stationCounterEdge(room);
+    const edge=stationCounterEdge(room),{half}=glassBoothSize(room);
     for(const side of [-1,1]){
-      const x=edge.x+side*(glassBooth.half+.44)*stationMeters,z=edge.z;
+      const x=edge.x+side*(half+.44)*stationMeters,z=edge.z;
       const choices=crosswalks.flatMap(([u,v,a,b])=>[[u,v],[a,b]])
         .filter(([u])=>side*(u-edge.x)>0)
         .sort(([a,b],[c,d])=>Math.hypot(x-a,z-b)-Math.hypot(x-c,z-d));

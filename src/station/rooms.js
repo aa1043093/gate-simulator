@@ -1,11 +1,30 @@
 // Dimensions relative to the desk, in metres. The two entrances share a
 // centreline with the staffed gate, including when docked on the other end.
-const glassBooth={back:-1.60,front:2.08,half:2.10,aisle:1.12,opening:1.16,gap:1.76,track:.032,rail:.026};
+const glassBooth={back:-1.60,desk:.24,wall:.08,track:.032,rail:.026,
+  minLength:3.40,maxLength:4.20,defaultLength:3.60,legacyLength:4.20,
+  minWidth:1.20,maxWidth:1.80,defaultWidth:1.30,legacyWidth:1.76};
+function glassAisleWidth(width){
+  const {minWidth,maxWidth,defaultWidth}=glassBooth;
+  return Number.isFinite(width)?Math.round(clamp(width,minWidth,maxWidth)*100)/100:defaultWidth;
+}
+function glassRoomLength(length){
+  const {minLength,maxLength,defaultLength}=glassBooth;
+  return Number.isFinite(length)?Math.round(clamp(length,minLength,maxLength)*10)/10:defaultLength;
+}
+function glassBoothSize(counter){
+  // Measure from the counter lip to the inside of the glass. The frame
+  // needs a jamb on either side even at the narrowest setting.
+  const gap=glassAisleWidth(counter.glassWidth),{desk,wall}=glassBooth;
+  const length=glassRoomLength(counter.glassLength),ratio=length/glassBooth.legacyLength;
+  return {...glassBooth,half:length/2,ratio,deskHalf:stationDeskHalfWidth("glass",length),
+    gap,aisle:desk+gap/2,front:desk+gap+wall,
+    opening:Math.min(1.16,Math.round((gap-.16)*100)/100)};
+}
 const glassDeskYaw=angle=>Math.sin(angle*Math.PI/180)<-1e-6?270:90;
-function glassBoothWalls(){
-  const {back,front,half,aisle,opening,track,rail}=glassBooth;
-  const walls=[[-.24,.26,-1.13,1.13],[back,back+.085,-half,half],[front-.08,front,-half,half],
-    [back+.085,back+.29,-1.84,1.84]];
+function glassBoothWalls(counter){
+  const {back,front,half,aisle,opening,track,rail,wall,ratio,deskHalf}=glassBoothSize(counter);
+  const walls=[[-.24,.26,-deskHalf,deskHalf],[back,back+.085,-half,half],[front-wall,front,-half,half],
+    [back+.085,back+.29,-1.84*ratio,1.84*ratio]];
   for(const sign of [-1,1]){
     const z=sign*(half-.05);
     walls.push([back,aisle-opening/2,z-.05,z+.05],[aisle+opening/2,front,z-.05,z+.05]);
@@ -29,7 +48,8 @@ function stationRoomDoors(){
   }
   for(const [,item] of stationCounters(stationFixtures)){
     if(item.style==="glass"){
-      for(const side of [-1,1])append(item,true,glassBooth.aisle,side*(glassBooth.half+glassBooth.track),Math.PI/2,glassBooth.opening);
+      const {aisle,half,track,opening}=glassBoothSize(item);
+      for(const side of [-1,1])append(item,true,aisle,side*(half+track),Math.PI/2,opening);
     }else if(item.style==="office" && item.doors){
       for(const side of stationOfficeEntries(item)){
         if(side==="rear")append(item,false,-1.965,0,0,1.04);

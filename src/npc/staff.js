@@ -955,8 +955,7 @@ function finishStationStaffJob(staff,completed){
     }
   }
   if(item?.resumeArrival && completed){
-    Object.assign(item,{state:"arrival",target:item.resumeArrival});
-    item.resumeArrival=null;
+    resumeStationApproach(item,stationTime);
   }else if(item && !item.done && completed && item.state!=="depart"){
     const direction=Math.sign(p.x) || Math.sign(meeting.x);
     Object.assign(item,{state:"depart",x:stationApronX(direction,stationDepth-.08),z:
@@ -1214,9 +1213,9 @@ function stepStationWindowService(staff,visitor,now,elapsed){
   const sample=()=>stationStaffSample(staff,"window");
   if(!visitor.greeted){
     visitor.greeted=true;
-    const kind=p.magneticTicket || p.magnetic?"ticket":visitor.staffedHelp || sample()<.45?"explain":"listen";
+    const kind=visitor.resumeArrival?"explain":p.magneticTicket || p.magnetic?"ticket":visitor.staffedHelp || sample()<.45?"explain":"listen";
     visitor.counterGesture={kind,start:420+sample()*490,duration:520+sample()*520};
-    sayStationDialogue(staff,p,"counterGreeting",now);
+    sayStationDialogue(staff,p,visitor.resumeArrival?"wayfindingAnswer":"counterGreeting",now);
     staff.stationNod={at:now+90+sample()*310,duration:360+sample()*235};
   }
   stationStaffFace(staff,p.x,p.z,elapsed);
@@ -1784,7 +1783,7 @@ function updateStationStatus(){
   byId("station-wave-now").disabled=!stationAccepting;
   const wave=stationLastWave;
   const progress=stationOperating && wave && (wave.entered<wave.count || stationTime-wave.at<20000)?
-    "直近の列車　流入 "+wave.entered+" / "+wave.count+"人"+(wave.released>wave.entered?"　入口待ち "+(wave.released-wave.entered)+"人":""):"";
+    "直近の列車　流入 "+wave.entered+" / "+wave.count+"人"+(wave.ready>wave.entered?"　入口待ち "+(wave.ready-wave.entered)+"人":""):"";
   if(byId("station-wave-progress").textContent!==progress)byId("station-wave-progress").textContent=progress;
   const guidance=byId("passenger-status");
   const hideGuidance=stationTraffic.size>0 && !stationPlayer;

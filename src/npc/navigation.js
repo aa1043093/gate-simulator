@@ -7,7 +7,7 @@ function stationEquipmentObstacles(p,enterOffice=!!p.stationRole){
   const obstacles=[];
   for(const [,counter] of stationCounters(stationFixtures)){
     const pose=stationFixturePose(counter);
-    const shell=counter.style==="glass"?glassBoothWalls():
+    const shell=counter.style==="glass"?glassBoothWalls(counter):
       counter.style==="office" && enterOffice?stationOfficeWalls(counter):stationCounterFootprint(counter);
     for(const bounds of shell)
       obstacles.push(stationObstacle(radius,pose,bounds.map(value=>value*stationMeters)));
@@ -97,7 +97,7 @@ function stationNavigationObstacles(p){
 
 function stationSightObstacles(){
   if(stationNavigationCache.has("visibility"))return stationNavigationCache.get("visibility");
-  const counters=stationCounters(stationFixtures).flatMap(([,counter])=>(counter.style==="glass"?glassBoothWalls():stationCounterFootprint(counter))
+  const counters=stationCounters(stationFixtures).flatMap(([,counter])=>(counter.style==="glass"?glassBoothWalls(counter):stationCounterFootprint(counter))
     .map(bounds=>({shape:stationObstacle(0,stationFixturePose(counter),bounds.map(value=>value*stationMeters)),
       height:stationCounterHeight*stationMeters})));
   const machines=settlementEntries().map(([,fixture])=>{
@@ -295,6 +295,78 @@ function stepStationHallYield(p,x,z,people,obstacles,elapsed,now){
   return true;
 }
 
+// Plan one short stretch against the surrounding stream. Work in the
+// walker's frame, so forward progress, lateral motion and separation
+// have the same meaning at an angled crossing and at a gate.
+const stationTravelAngles=[0,-.22,.22,-.44,.44,-.72,.72,-1.03,1.03,-1.34,1.34]
+  .map(angle=>[Math.cos(angle),Math.sin(angle)]);
+function stationTravelPlan(p,ux,uz,remaining,pace,people,obstacles,horizon){
+  const now=stationTime,m=stationMeters,old=p.travelPlan;
+  const continuity=old && now-old.at<450 && old.ux*ux+old.uz*uz>.72;
+  if(continuity && now<old.review)return old;
+  const own=stationSeenMotion(p,now);
+  const speed=Math.min(p.speed*pace,remaining/horizon);
+  const forward=own?(own.x*ux+own.z*uz):speed,across=own?(own.z*ux-own.x*uz):0;
+  const stream=[];
+  let risk=false,opposition=0;
+  for(const entry of people){
+    const q=entry.person??entry;
+    const dx=entry.x-p.x,dz=entry.z-p.z;
+    const a=dx*ux+dz*uz,b=dz*ux-dx*uz;
+    if(a<-.38*m || a>remaining+.4*m || Math.abs(b)>1.8*m)continue;
+    const seen=stationSeenMotion(q,now);
+    const frame=q.station?.lane??q.queuedIn?.lane;
+    const motion=seen && frame?.setFrame?gateStationVector(frame,seen.x,seen.z):seen;
+    const vx=motion?.x??0,vz=motion?.z??0;
+    const u=vx*ux+vz*uz,v=vz*ux-vx*uz;
+    const r=stationBodyClearance(p,q)+m*(q.baggage==="suitcase" || p.baggage==="suitcase"?.115:.066);
+    if(a>0 && u<-.15*m && Math.abs(b)<r*2.7 && a<2.9*m)opposition+=Math.max(0,1-Math.abs(b)/(r*2.7));
+    const closing=speed-u;
+    const t=clamp((a*closing-b*v)/(closing*closing+v*v+.00001),0,horizon);
+    const d2=(a-closing*t)**2+(b+v*t)**2;
+    if(d2<(r+.22*m)**2 && a>0)risk=true;
+    if(d2>(r+speed*horizon)**2)continue;
+    stream.push({a,b,u,v,r});
+  }
+  if(!risk && opposition<.48 || !stream.length)return null;
+  const {depth,lateral:[left,right]}=liveStationWorldBounds();
+  const margin=stationWalkingRadius(p);
+  const last=continuity?old.vz*ux-old.vx*uz:across;
+  let best=Infinity,choice=null;
+  // Prefer a small speed change to cutting across another stream. A
+  // consistent passing side emerges when two flows meet head on.
+  for(const gain of [1,.60,.26,0]){
+    for(const [c,s] of stationTravelAngles){
+      if(!gain && s || gain<.4 && c<.48)continue;
+      const u=speed*gain*c,v=speed*gain*s;
+      let cost=1-gain*c+.22*Math.abs(s)*gain+
+        (.14*(u-forward)**2+.23*(v-across)**2+.46*(v-last)**2)/(speed*speed+.02);
+      if(opposition)cost+=Math.min(1.36,opposition*.62)*s*gain;
+      if(cost>=best)continue;
+      for(const q of stream){
+        const du=u-q.u,dv=v-q.v;
+        const dot=q.a*du+q.b*dv;
+        if(dot<=0)continue;
+        const t=Math.min(horizon,dot/(du*du+dv*dv+.00001));
+        const gap2=(q.a-du*t)**2+(q.b-dv*t)**2;
+        if(gap2>=q.r*q.r*1.75)continue;
+        const gap=Math.sqrt(gap2)/q.r;
+        cost+=(1-.55*t/horizon)*(.48*Math.max(0,1.32-gap)+2.8*Math.max(0,1-gap));
+        if(cost>=best)break;
+      }
+      if(cost>=best)continue;
+      const vx=ux*u-uz*v,vz=uz*u+ux*v;
+      const reach=Math.min(.62,remaining/Math.max(.01,speed));
+      const x=p.x+vx*reach,z=p.z+vz*reach;
+      if(s && (Math.abs(x)>Math.max(Math.abs(p.x),depth-margin) || z<left+margin || z>right-margin ||
+         !stationClearSegment(p.x,p.z,x,z,obstacles) || stationGateBlocks(p.x,p.z,x,z,p)))continue;
+      best=cost;
+      choice={vx,vz,ux,uz,x:ux*c-uz*s,z:uz*c+ux*s,pace:pace*gain,at:now,review:now+clamp((p.reactionMs??360)*.42,100,205)};
+    }
+  }
+  return p.travelPlan=choice;
+}
+
 function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationHallObstacles(p),paceLimit=1){
   const goal=stationHallWaypoint(p,x,z,obstacles);
   if(!goal){
@@ -357,7 +429,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
         return false;
       }
     }
-    let obstacle=null,leader=null,conflict=null,counterflow=0,closestShoulder=Infinity;
+    let obstacle=null,leader=null,conflict=null,closestShoulder=Infinity;
     const horizon=clamp(1.36-(p.reactionMs??400)/1300-(p.phoneLook??0)*.35,.42,1.25);
     const intended=Math.min(p.speed*paceLimit,remaining/horizon);
     for(const other of people){
@@ -371,9 +443,6 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       const frame=person.station?.lane??person.queuedIn?.lane;
       const velocity=motion && frame?.setFrame?gateStationVector(frame,motion.x,motion.z):motion;
       const speedAlong=velocity?velocity.x*ux+velocity.z*uz:0;
-      if(ahead<2.5*stationMeters && Math.abs(lateral)<.94*stationMeters &&
-        (speedAlong<-.15*stationMeters || velocity && Math.abs(speedAlong)<.1*stationMeters &&
-          Math.sin(person.facing)*ux+Math.cos(person.facing)*uz>.68))counterflow++;
       // Judge the gap at shoulder level ahead of contact. A traveler
       // passing alongside needs to tuck in even if the paths never cross.
       const closing=intended-speedAlong;
@@ -419,18 +488,14 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
       pace=Math.min(pace,stationFollowingPace(p,leader.person,leader.ahead-leader.clearance,
         leader.speedAlong,speed,leader.clearance,stationTime,"hallFollow"));
     }else p.hallFollow=null;
-    if(!p.queuedIn && !p.manual && remaining>.75*stationMeters){
-      if(counterflow>=2)p.keepLeftUntil=stationTime+620;
-      if(p.keepLeftUntil>stationTime){
-        const {depth,lateral:[left,right]}=liveStationWorldBounds();
-        for(const angle of [.55,1.04,1.52]){
-          const lead=Math.cos(angle)*.49*stationMeters,shift=Math.sin(angle)*.49*stationMeters;
-          const targetX=p.x+ux*lead+uz*shift,targetZ=p.z+uz*lead-ux*shift;
-          if(Math.abs(targetX)>depth-.145 || targetZ<left || targetZ>right || !clear(targetX,targetZ))continue;
-          p.hallFollow=null;
-          walkStationActor(p,targetX,targetZ,elapsed,false,paceLimit*.85,obstacles,0,false,people);
-          return false;
-        }
+    if(!p.queuedIn && !p.manual && !staff && !p.forcedPass && remaining>.46*stationMeters &&
+       (people.length>1 || p.travelPlan?.review>stationTime) && (people.length>3 || conflict || obstacle || p.travelPlan?.review>stationTime)){
+      const plan=stationTravelPlan(p,ux,uz,remaining,paceLimit,people,obstacles,horizon);
+      if(plan){
+        p.hallAvoid=p.meeting=p.crowdDelay=null;
+        const reach=Math.min(remaining,.8*stationMeters);
+        walkStationActor(p,p.x+plan.x*reach,p.z+plan.z*reach,elapsed,false,Math.min(pace,plan.pace),obstacles,0,false,people);
+        return false;
       }
     }
     if(conflict && !leader && (!obstacle || conflict.opposing && conflict.person===obstacle.person)){
@@ -498,7 +563,7 @@ function walkStationHallDirect(p,x,z,elapsed,avoidPeople=true,obstacles=stationH
   return walkStationActor(p,goal.x,goal.z,elapsed,false,pace,obstacles,0,reachedGoal,people) && reachedGoal;
 }
 
-// Sample usable waiting space along both flanks in the lift's own frame.
+// Sample the whole landing in the lift's own frame.
 // Cache only geometry. Which spots are desirable depends on live traffic.
 function liftWaitingArea(p,exit,obstacles){
   const m=stationMeters,r=stationWalkingRadius(p),f=exit.fixture;
@@ -508,13 +573,11 @@ function liftWaitingArea(p,exit,obstacles){
   const {depth,lateral:[left,right]}=liveStationWorldBounds();
   const paths=stationPavingPaths(stationDecor,byId("station-environment").value==="interior",layoutLanes,layoutFrame(layoutProject));
   const points=[];
-  // Keep a continuous central aisle for both alighting and boarding. A
-  // shallow crescent against a wall is preferable to blocking the hall.
   const [c,s]=stationFixturePose(f);
   for(let i=0;i<260;i++){
     const angle=i*2.3999632297,radius=Math.sqrt(i/260)*3.85;
     const along=.52+Math.abs(Math.sin(angle))*radius,across=Math.cos(angle)*radius;
-    if(Math.abs(across)<.64+r/m || along>3.85)continue;
+    if(along>3.85)continue;
     const x=f.x+(c*along+s*across)*m,z=f.z+(-s*along+c*across)*m;
     if(Math.abs(x)>depth-r || z<left+r || z>right-r ||
        !stationClearSegment(x,z,x,z,mouths) || !stationClearSegment(x,z,exit.x,exit.z,obstacles))continue;
@@ -524,7 +587,7 @@ function liftWaitingArea(p,exit,obstacles){
       return Math.hypot(x-u-dx*t,z-v-dz*t)<r+.20*m;
     });
     const cost=Math.hypot(along-.6,across)+.43*along+(onGuidance?4:0);
-    points.push({x,z,cost});
+    points.push({x,z,cost,along,across});
   }
   points.sort((a,b)=>a.cost-b.cost);
   stationNavigationCache.set(key,points);
@@ -539,16 +602,32 @@ function chooseLiftWaitingPoint(p,exit,obstacles,people){
     const peer=q.hallExit?.id===exit.id?q.hallExit:null;
     const gap=stationBodyClearance(p,q)+(q.baggage || p.baggage?.22:.15)*m;
     if(peer?.waitPoint)space.push({...peer.waitPoint,gap,claimed:true});
+    else if(peer?.joinedAt!=null){
+      // This rider is approaching or boarding. Price the actual swept
+      // path, including a stopped rider who has yet to pass the sill.
+      const start=q.liftPosition?entry:exit;
+      const vx=exit.fixture.x-start.x,vz=exit.fixture.z-start.z;
+      space.push({x:start.x,z:start.z,vx,vz,speed2:vx*vx+vz*vz,gap:gap+.12*m,boarding:true});
+    }
     const motion=stationSeenMotion(q,stationTime);
     const vx=(motion?.x??0)*.95,vz=(motion?.z??0)*.95;
     space.push({x:entry.x,z:entry.z,gap,vx,vz,speed2:vx*vx+vz*vz});
   }
+  // An empty lift and a full approaching car create different traffic.
+  // Project the arriving stream from the door into the available landing.
+  const arriving=stationPortalTrips.get(exit.id)?.find(ride=>ride.arriving && ride.endsAt>stationTime);
+  const stream=arriving?arriving.riders*clamp(1-(arriving.exitAt-stationTime)/12000,0,1):0;
+  const span=stationWalkingRadius(p)/m+.32+Math.sqrt(stream)*.27;
   const companion=(p.familyParent??p.familyChild??p.companion??p.assists)?.hallExit?.waitPoint;
   let best=Infinity,target=null;
   for(const point of liftWaitingArea(p,exit,obstacles)){
     if(point.cost>best+.55)break;
     const {x,z}=point;
     let cost=point.cost+.29*Math.hypot(x-p.x,z-p.z)/m;
+    if(stream){
+      const overlap=Math.max(0,span-Math.abs(point.across));
+      cost+=overlap*stream*2.4*Math.min(1,2/point.along);
+    }
     if(companion)cost+=.34*Math.hypot(x-companion.x,z-companion.z)/m;
     if(previous===point)cost-=.52;
     if(exit.ahead===1)cost+=.89*Math.hypot(x-exit.x,z-exit.z)/m;
@@ -561,7 +640,7 @@ function chooseLiftWaitingPoint(p,exit,obstacles,people){
       // Penalise a position *on* a walking trajectory even if empty now.
       const t=other.speed2?clamp((dx*other.vx+dz*other.vz)/other.speed2,0,1):0;
       const gap=Math.hypot(dx-t*other.vx,dz-t*other.vz)/other.gap;
-      if(gap<1.38)cost+=(1.38-gap)*(gap<.86?7:1.5);
+      if(gap<1.38)cost+=(1.38-gap)*(other.boarding?12:gap<.86?7:1.5);
     }
     if(cost>=best || stationGateBlocks(x,z,exit.x,exit.z,p))continue;
     if(!stationClearSegment(p.x,p.z,x,z,obstacles))cost+=1;
@@ -584,7 +663,8 @@ function waitForStationLift(p,exit,obstacles,elapsed){
     const other=entry.person??entry,goal=other.hallExit;
     if(goal?.id!==exit.id || goal.joinedAt==null)continue;
     if((goal.joinedAt-exit.joinedAt || goal.joinDistance-exit.joinDistance || other.number-p.number)>=0)continue;
-    if((entry.x-exit.x)*c-(entry.z-exit.z)*s<-.62*m)continue;
+    const lead=(exit.x-entry.x)*c-(exit.z-entry.z)*s;
+    if(lead>stationBodyClearance(p,other)+(other.largeCase?.23:.09)*m)continue;
     ahead++;
   }
   if(!ahead){
@@ -593,9 +673,9 @@ function waitForStationLift(p,exit,obstacles,elapsed){
     // Keep an open car for the next approaching rider, but do not hold
     // a full lift, a queued return trip or a rider stuck across the hall.
     const car=stationPortalTrips.get(exit.id)?.at(-1);
-    if(car && !car.arriving && car.riders<4 && now>=car.boardAt && now<=car.moveAt-700 &&
+    if(car && !car.arriving && stationLiftFits(car,stationLiftSpaces(p)) && now>=car.boardAt && now<=car.moveAt-700 &&
        Math.hypot(p.x-exit.x,p.z-exit.z)<1.95*m && stationClearSegment(p.x,p.z,exit.x,exit.z,obstacles)){
-      car.closeLimit??=car.moveAt+1850;
+      car.closeLimit??=car.moveAt+2600;
       const delay=Math.max(0,Math.min(car.closeLimit,now+1150)-car.moveAt);
       car.moveAt+=delay;
       car.exitAt+=delay;
@@ -628,6 +708,49 @@ function waitForStationLift(p,exit,obstacles,elapsed){
   return true;
 }
 
+// Changing how to get to the platform must not change which floor
+// the traveller is trying to reach. Street exits are a separate choice.
+const stationPortalFloor=point=>point.kind==="entrance"?"hall":point.fixture.level??"above";
+function stationSameFloorRoutes(points,distance,preferred){
+  if(points.length<2)return points;
+  const target=preferred??points.reduce((a,b)=>distance(a)<=distance(b)?a:b);
+  const floor=stationPortalFloor(target);
+  return points.filter(p=>stationPortalFloor(p)===floor);
+}
+
+// Compare time to the other floor, including the occupied car and the
+// people already trying to board it. Use seconds for both walking and delay.
+function stationPortalEffort(p,point,walk,arriving,now){
+  const {kind,fixture,id}=point;
+  const pace=Math.max(.35,p.speed/stationMeters);
+  const burden=(p.figure?.stoop || p.purpose==="senior"?1.1:0)+(p.largeCase?.95:p.baggage==="suitcase"?.52:0);
+  if(kind==="stairs"){
+    const length=Math.hypot(stationPortalSize(kind,fixture.level)[0],stationPortalRise);
+    return walk+length/clamp(pace*.72,.55,1.15)*(1+burden);
+  }
+  if(kind==="escalator")
+    return walk+stationPortalSize(kind,fixture.level)[0]/(stationEscalatorRide(p,fixture,arriving).walks?1.24:.57);
+  if(kind!=="elevator")return walk;
+  const car=stationPortalTrips.get(id)?.at(-1);
+  let opens=1.1,load=0;
+  if(car && car.endsAt>now){
+    if(car.arriving===arriving && now<car.moveAt-700){
+      opens=Math.max(0,(car.boardAt-now)/1000);
+      load=car.occupied;
+    }else opens=(car.endsAt-now)/1000+(car.arriving===arriving?3.3:0);
+  }
+  if(!arriving){
+    for(const other of stationDestinations){
+      if(other.done || other.p===p || other.portalTrip || other.p.hallExit?.id!==id)continue;
+      const ahead=other.p.hallExit.joinedAt??Infinity;
+      if(ahead<(p.hallExit?.joinedAt??Infinity) || ahead===Infinity && !p.hallExit?.joinedAt)
+        load+=stationLiftSpaces(other.p);
+    }
+  }
+  const rides=Math.floor((load+stationLiftSpaces(p)-1)/stationLiftCapacity);
+  return Math.max(walk,opens+rides*11.2)+8.1+load%stationLiftCapacity*.72;
+}
+
 function walkStationToExit(item,x,z,elapsed){
   const {p}=item;
   const obstacles=stationNavigationObstacles(p);
@@ -642,18 +765,26 @@ function walkStationToExit(item,x,z,elapsed){
     exit.movedAt=stationTime;
   }
   const blocked=exit && stationTime-exit.movedAt>3200+(p.reactionMs??400);
-  if(!exit || blocked){
+  const reviewing=exit?.kind==="elevator" && !p.seated && p.baggage!=="stroller" &&
+    stationTime>=exit.reviewRouteAt && portals.some(point=>point.kind!=="elevator" && stationPortalFloor(point)===stationPortalFloor(exit));
+  if(!exit || blocked || reviewing){
     const reachable=({x,z})=>stationClearSegment(x,z,x,z,obstacles) &&
       !!stationHallWaypoint({x:p.x,z:p.z},x,z,obstacles);
     const companionExit=(p.familyParent??p.familyChild??p.companion??p.assists)?.hallExit;
     let target=null;
     let best=Infinity;
-    const reachablePortals=portals.filter(reachable);
+    const stepFree=companionExit?.kind==="elevator" && (p.assists || p.familyParent?.baggage==="stroller");
+    const reachablePortals=portals.filter(point=>(!stepFree || point.kind==="elevator") && reachable(point));
     const stairs=item.preferStairs?reachablePortals.filter(point=>point.kind==="stairs"):[];
-    for(const point of stairs.length?stairs:reachablePortals){
+    const destination=exit?.id?exit:companionExit?.id?companionExit:null;
+    const routes=stairs.length?stairs:stationSameFloorRoutes(reachablePortals,
+      point=>Math.hypot(point.x-p.x,point.z-p.z),destination);
+    for(const point of routes){
       const crowd=stationPeopleInBounds(p,point.x,point.z,point.x,point.z,.65*stationMeters).length;
-      const cost=Math.hypot(point.x-p.x,point.z-p.z)+
-        (.28*crowd+(blocked && exit.id===point.id?1.2:0)-(companionExit?.id===point.id?1.4:0))*stationMeters;
+      const walk=Math.hypot(point.x-p.x,point.z-p.z)/Math.max(.2,p.speed);
+      const switchCost=reviewing && exit.id!==point.id?1.3+Math.min(3,walk*.35):0;
+      const cost=stationPortalEffort(p,point,walk,false,stationTime)+switchCost+
+        .28*crowd+(blocked && exit.id===point.id?1.2:0)-(companionExit?.id===point.id?2.2:0);
       if(cost<best){best=cost;target=point;}
     }
     if(!target){
@@ -686,9 +817,10 @@ function walkStationToExit(item,x,z,elapsed){
         if(score<best){target=point;best=score;}
       }
     }
-    if(target)exit={...target,edge:x,origin:z,obstacles,
+    if(target && !(reviewing && exit.id===target.id))exit={...target,edge:x,origin:z,obstacles,
       distance:Math.hypot(target.x-p.x,target.z-p.z),movedAt:stationTime};
     else if(exit)exit.movedAt=stationTime;
+    if(exit?.kind==="elevator")exit.reviewRouteAt=stationTime+1500+(p.reactionMs??400);
     p.hallExit=exit;
   }
   if(!exit)return false;
@@ -763,7 +895,7 @@ function stationQueuePortalMouths(p){
   return stationNavigationCache.get(key);
 }
 
-function stationCounterQueuePoint(item,contact,front,preceding,now){
+function stationCounterQueuePoint(item,contact,front,preceding,now,flow){
   const {p}=item, side=p.side==="tx"?1:-1,head={x:side*front,z:contact.z};
   const key=contact.id+":"+p.side;
   const current=item.queueWait?.key===key?item.queueWait:null;
@@ -773,8 +905,9 @@ function stationCounterQueuePoint(item,contact,front,preceding,now){
   // When the previous person reaches the line, follow their actual position.
   // While the line is forming, allow room for them to walk into it first.
   const followsBody=planned && Math.hypot(leader.x-planned.x,leader.z-planned.z)<.55*gap;
-  const base=followsBody?leader:planned??head;
-  if(current && current.leader===leader && now<current.reviewAt &&
+  const anchor=flow?.clearance?{x:flow.mouth+side*stationWalkingRadius(p),z:head.z}:head;
+  const base=followsBody?leader:planned??anchor;
+  if(current && current.leader===leader && current.clearance===flow?.clearance && now<current.reviewAt &&
     Math.hypot(current.baseX-base.x,current.baseZ-base.z)<.42*gap)return current.point;
   const [left,right]=stationWorldLateralBounds(),edge=stationFloorDepth()-.19;
   const obstacles=stationNavigationObstacles(p);
@@ -788,6 +921,11 @@ function stationCounterQueuePoint(item,contact,front,preceding,now){
   const bearing=Math.hypot(tailX,tailZ)>.12?Math.atan2(tailZ,tailX):side===1?0:Math.PI;
   const options=[];
   const consider=(point,turn=0)=>{
+    const offset=Math.abs(point.z-head.z);
+    const depth=flow?side*(point.x-flow.mouth):0;
+    if(flow && depth<0 && offset>flow.opening/2)return;
+    const conflict=flow?.clearance?Math.max(0,flow.clearance-offset)*
+      Math.max(0,1-Math.max(0,depth-flow.clearance)/flow.clearance):0;
     if(point.z<left+.09 || point.z>right-.09 || Math.abs(point.x)>edge || side*(point.x-head.x)<-.10 ||
       !stationClearSegment(point.x,point.z,point.x,point.z,obstacles) ||
       !stationClearSegment(point.x,point.z,point.x,point.z,mouths))return;
@@ -795,7 +933,7 @@ function stationCounterQueuePoint(item,contact,front,preceding,now){
     if(separation<gap*.83 || separation>gap*1.65 || older.some(other=>Math.hypot(point.x-other.x,point.z-other.z)<gap*.82))return;
     const walk=Math.hypot(point.x-p.x,point.z-p.z);
     const direct=stationClearSegment(p.x,p.z,point.x,point.z,obstacles);
-    const cost=Math.abs(separation-gap)*.91+turn*.11*stationMeters+walk*.16+
+    const cost=Math.abs(separation-gap)*.91+turn*.11*stationMeters+walk*.16+conflict*3+
       (direct?0:.43*stationMeters)+counterQueueTrafficCost(point,traffic,now)+
       (current?.point?Math.hypot(point.x-current.point.x,point.z-current.point.z)*.17:0);
     options.push({point,cost,direct});
@@ -810,7 +948,7 @@ function stationCounterQueuePoint(item,contact,front,preceding,now){
   }
   options.sort((a,b)=>a.cost-b.cost);
   const point=options.find(option=>option.direct || stationHallWaypoint(p,option.point.x,option.point.z,obstacles))?.point??null;
-  item.queueWait={key,leader,point,baseX:base.x,baseZ:base.z,
+  item.queueWait={key,leader,point,clearance:flow?.clearance,baseX:base.x,baseZ:base.z,
     reviewAt:now+Math.max(210,(p.reactionMs??400)*(p.phoneBrowsing?1.4:1))};
   return point;
 }

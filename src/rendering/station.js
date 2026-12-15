@@ -409,10 +409,11 @@ function stationOfficeMesh(item={}){
 }
 
 function stationCounterMesh(style,item={}){
-  const key="counter:"+style+(style==="office"?stationOfficeEntries(item).join():"");
+  const key="counter:"+style+(style==="office"?stationOfficeEntries(item).join():
+    style==="glass"?":"+glassAisleWidth(item.glassWidth)+":"+glassRoomLength(item.glassLength):"");
   if(stationFacilityMeshes.has(key))return stationFacilityMeshes.get(key);
   if(style==="office" || style==="glass"){
-    const parts=style==="glass"?stationGlassBoothMesh():stationOfficeMesh(item);
+    const parts=style==="glass"?stationGlassBoothMesh(item):stationOfficeMesh(item);
     stationFacilityMeshes.set(key,parts);
     return parts;
   }
@@ -1156,14 +1157,16 @@ function drawStationFence(id,fence,pose){
   for(const mesh of parts.rails)draw(mesh,leafPose);
 }
 
-function drawBoothPassageSigns(edge){
-  let parts=stationFacilityMeshes.get("glass-passage-sign");
+function drawBoothPassageSigns(edge,counter){
+  const {half}=glassBoothSize(counter);
+  const key="glass-passage-sign:"+half;
+  let parts=stationFacilityMeshes.get(key);
   if(!parts){
-    const distance=glassBooth.half+.008;
+    const distance=half+.008;
     parts=stationBlockMeshes([[[distance,2.296,-.644],[distance+.035,2.692,.644],[.14,.16,.17,1]]],"自動ドア上部案内");
     const label=stationGateLabel("staffed",distance+.036,2.315,2.675,-.62,.62);
     if(label.artwork)parts.push({...label.mesh,plate:label.artwork});
-    stationFacilityMeshes.set("glass-passage-sign",parts);
+    stationFacilityMeshes.set(key,parts);
   }
   for(const side of [-1,1])for(const part of parts)
     draw(part,[side,0,edge.x,edge.z],!!part.plate,1,part.plate);
@@ -1191,7 +1194,7 @@ function drawStationPassage(time,passages){
   for(const passage of passages){
     const {id,edge}=passage;
     draw(meshes.floor,[1,0,edge.x,edge.z]);
-    if(passage.counter.style==="glass")drawBoothPassageSigns(edge);
+    if(passage.counter.style==="glass")drawBoothPassageSigns(edge,passage.counter);
     else drawStaffedPassageSign(edge);
     if(!stationHasSwingGate(passage))continue;
     const gate=stationGateState(id);

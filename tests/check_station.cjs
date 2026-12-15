@@ -2292,8 +2292,10 @@ module.exports=({context,elements,assert,advance})=>{
     byId("station-wave-count").value="18";
     const start=performance.now(),before=stationArrivalMedia.ic+stationArrivalMedia.ticket;
     enqueueStationWave(start);
+    releaseStationWaves(start+2000);
+    assert.equal(stationLastWave.ready,15,"到着後の最初の2秒に集中する");
     releaseStationWaves(start+6000);
-    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,14);
+    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,18);
     releaseStationWaves(start+12000);
     assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,18);
     assert(stationBacklog.rx.slice(-18).every(traveler=>traveler.side==="rx"));
@@ -2308,12 +2310,34 @@ module.exports=({context,elements,assert,advance})=>{
     releaseStationWaves(automaticStart+15000);
     assert.equal(stationWaves.length,1);
     releaseStationWaves(automaticStart+21000);
-    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,32);
+    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,36);
     stopStationInflux();
     assert.equal(stationWaves.length,0);
     releaseStationWaves(automaticStart+39000);
-    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,32);
+    assert.equal(stationArrivalMedia.ic+stationArrivalMedia.ticket-before,36);
     waveSetting.checked=false;
+    stationAccepting=true;
+    byId("station-wave-count").value="507";
+    byId("station-wave-interval").value="1500";
+    assert.equal(stationWaveInterval(),1500000);
+    enqueueStationWave(start);
+    releaseStationWaves(start+6000);
+    const batch=stationLastWave;
+    assert.equal(batch.count,507);
+    assert.equal(batch.ready,507);
+    assert(batch.released<batch.ready,"入口が塞がっていても需要を切り捨てない");
+    const seen=new Set();
+    for(let i=0;i<20 && stationBacklog.rx.length;i++){
+      for(const q of stationBacklog.rx.splice(0)){
+        assert.equal(q.waveArrival,batch);
+        seen.add(q.number);
+      }
+      releaseStationWaves(start+6100+i*50);
+    }
+    assert.equal(seen.size,507);
+    assert.equal(stationWaves.length,0);
+    byId("station-wave-count").value="28";
+    byId("station-wave-interval").value="120";
     finishStation();
   `);
   run(`

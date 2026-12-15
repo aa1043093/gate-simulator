@@ -1,5 +1,8 @@
 function stationCounterFootprint(counter){
-  if(counter.style==="glass")return [[glassBooth.back,glassBooth.front,-glassBooth.half,glassBooth.half]];
+  if(counter.style==="glass"){
+    const {back,front,half}=glassBoothSize(counter);
+    return [[back,front,-half,half]];
+  }
   const half=stationCounterStyles[counter.style], width=.24;
   const boxes=[[-width,width,-half,half]];
   if(counter.style==="office")boxes.push([-2,-width,-half,half]);
@@ -11,8 +14,9 @@ function stationCounterFootprint(counter){
 function stationCounterEdge(counter,cabinets=physicalCabinets){
   if(!counter)return null;
   if(counter.style==="glass"){
-    const [x,,z]=stationFixturePoint(counter,[glassBooth.aisle*stationMeters,0,0]);
-    const sign=Math.sign(counter.z-z),gap=glassBooth.gap*stationMeters;
+    const dimensions=glassBoothSize(counter);
+    const [x,,z]=stationFixturePoint(counter,[dimensions.aisle*stationMeters,0,0]);
+    const sign=Math.sign(counter.z-z),gap=dimensions.gap*stationMeters;
     return {x,z,gap,rowEdge:z-sign*gap/2,counterEdge:z+sign*gap/2};
   }
   if(!cabinets.length)return null;

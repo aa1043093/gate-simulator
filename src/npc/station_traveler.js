@@ -147,27 +147,32 @@ function stationRouteCost(station,p,worldZ,now,origin=null,cue=observeStationGat
   }
 }
 
-function chooseStationApproach(choices,p,origin,now){
+function chooseStationApproach(choices,p,origin,now,approaching){
   const seen=choices.map(station=>({station,cue:observeStationGate(station,p,now,origin)}));
   const visible=seen.filter(({cue})=>cue);
   const moving=visible.filter(({cue})=>!cue.blocked);
   const unblocked=seen.filter(({cue})=>!cue?.blocked);
-  const options=moving.length?moving:unblocked.length?unblocked:seen;
+  // People heading for a reader can fill the approach well before
+  // the first one actually joins its queue.
+  const projected=({station,cue})=>(approaching?.get(station.lane.id)??0)+(cue?.count??station.queues[p.side].length);
+  const open=moving.length?moving:unblocked.length?unblocked:seen;
+  const options=approaching && unblocked.length && open.every(choice=>projected(choice)>1)?unblocked:open;
   if(!options.length)return null;
   if(p.routeStrategy==="habit"){
     p.habitualGate??=choices.reduce((best,station)=>
       Math.abs(station.lane.offset-p.exitZ)<Math.abs(best.lane.offset-p.exitZ)?station:best).lane.id;
-    const familiar=visible.find(({station,cue})=>station.lane.id===p.habitualGate && !cue.blocked && cue.count<3);
+    const familiar=visible.find(option=>option.station.lane.id===p.habitualGate && !option.cue.blocked && projected(option)<3);
     if(familiar)return familiar.station;
   }
   if(p.routeStrategy==="follow"){
-    const moving=visible.filter(({cue})=>cue.flow && !cue.blocked && cue.count<=2);
+    const moving=visible.filter(option=>option.cue.flow && !option.cue.blocked && projected(option)<=2);
     if(moving.length)return moving.reduce((best,option)=>
       Math.abs(option.station.lane.offset-origin.z)<Math.abs(best.station.lane.offset-origin.z)?option:best).station;
   }
   let best=null,minimum=Infinity;
   for(const {station,cue} of options){
-    const cost=stationRouteCost(station,p,origin.z,now,origin,cue);
+    const demand=approaching?.get(station.lane.id)??0;
+    const cost=stationRouteCost(station,p,origin.z,now,origin,cue)+demand*clamp(cue?.headway??1.3,.92,1.75);
     if(cost<minimum){minimum=cost;best=station;}
   }
   return best;

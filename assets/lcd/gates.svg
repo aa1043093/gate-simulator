@@ -12,10 +12,21 @@
     <g id="display-reflection">
       <path fill="#f4fcff" opacity=".76" d="M.18 0H.34L0 .40V.22Z M.414 0H.742L0 .86V.51Z"/>
     </g>
-    <linearGradient id="pickup-side" x1="0" y1="0" x2="0.96" y2="0.4">
-      <stop stop-color="#deedfa"/>
-      <stop offset=".31" stop-color="#9ac4ee"/>
-      <stop offset="1" stop-color="#81b5e5"/>
+    <!-- The glow belongs to the silhouette. Keep the glass, paper and
+         cabinet seams sharp even on a high resolution passenger display. -->
+    <filter id="gate-halo" filterUnits="userSpaceOnUse" x="0" y="80" width="320" height="344" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3.3"/>
+    </filter>
+    <linearGradient id="pickup-side" gradientUnits="userSpaceOnUse" x1="63" y1="252" x2="117" y2="230">
+      <stop stop-color="#accff1"/>
+      <stop offset=".34" stop-color="#a1c8ed"/>
+      <stop offset=".84" stop-color="#87b9e7"/>
+      <stop offset="1" stop-color="#72aada"/>
+    </linearGradient>
+    <linearGradient id="pickup-edge" x1="0" y1="0" x2=".23" y2="1">
+      <stop stop-color="#709cd3"/>
+      <stop offset=".23" stop-color="#98c5eb"/>
+      <stop offset="1" stop-color="#87b7e3"/>
     </linearGradient>
     <linearGradient id="pickup-track" x1=".15" y1="0" x2=".82" y2="1">
       <stop stop-color="#26344c"/>
@@ -43,17 +54,27 @@
       <stop offset="1" stop-color="#bae1ff"/>
     </linearGradient>
     <g id="pickup-gate-base">
+      <path fill="#184774" opacity=".48" filter="url(#gate-halo)"
+        d="M41.7 150Q42 143 49 142L116.5 128.5Q118 99 126 97L144 92.6Q154.3 90.2 162 100L195 144Q226 169 254.7 223L324 312V430H81.8L61.5 309Q38 176 41.7 150Z"/>
       <!-- The rear rail and the dark passage continue beyond the LCD. -->
       <path fill="url(#pickup-track)" d="M117.7 131.4Q119.2 97.7 129.9 101.6L320 352V424H284.9Z"/>
       <path fill="url(#pickup-hood)" d="M118.1 130.7C119.2 119.5 119.5 104.8 125.5 99.2Q128 97.7 142.8 94.6Q152.3 91.5 160.2 101.4L193.8 146.7C208.2 166.2 237.8 204.5 253.4 224.8L320 313.2V375.4L143.2 123.3Q132.6 108.3 128.7 110.7Q124.8 112.2 123.1 132Z"/>
       <path fill="#a5cdef" opacity=".63" d="M126 99Q133 97 142.8 94.6Q152.3 91.5 160.2 101.4L320 313.2V357.8L145.2 110Q135.1 96 126 99Z"/>
       <path fill="none" stroke="#d4edf9" stroke-width="1.85" d="M126.4 99Q134.5 96.5 145.3 110.2L320 358.8"/>
       <path fill="#366192" opacity=".52" d="M178.3 151.6L193.4 148.8C213.8 161.4 239.9 201.3 251.1 227L250.6 230.1L236.7 234.9Z"/>
-      <path fill="url(#pickup-side)" d="M43.4 149C42.1 168.5 47.4 203.3 49.5 223.5C55.3 280.6 71.4 353 82.7 424H166.4L53 145Z"/>
-      <path fill="none" stroke="#477cb9" stroke-width="1.16" d="M50.6 217.3L134.2 424 M96.3 330L95.7 341.6L105.6 368.8L113.7 424 M53.6 246.8L64.7 319.7L110.5 424"/>
-      <path fill="none" stroke="#effaff" stroke-width="1.55" d="M55.1 258L65.4 319.5L106.4 424"/>
-      <path fill="url(#pickup-blue)" d="M43.4 149.3Q43.8 144.7 49.8 143.7L118.1 130.2Q129.4 127.5 136.7 139.3L288.5 424H162.9L62.1 193.9Q54.3 178 48.2 189.5Q43.4 166 43.4 149.3Z"/>
-      <path fill="#4a98e3" opacity=".77" d="M43.3 150Q44 145.2 47 145.3L66.9 191.2L164.3 424H162.7L62.1 193.9Q54.3 177.9 48.2 190Q43.2 162.3 43.3 150Z"/>
+      <!-- The top rolls directly into the long side panel at the rear
+           corner. Its pale return, cover and bevel share the same vertices. -->
+      <path fill="url(#pickup-blue)" d="M43.1 153.4Q42.8 145 49.8 143.7L118.1 130.2Q129.4 127.5 136.7 139.3L288.5 424H148L48.8 215Z"/>
+      <path fill="#438edf" d="M43.1 153.4Q43.2 147.7 46.8 147.6C51.7 147.6 57 161.6 65.7 183.2L164.2 424H155.6L47.4 178.5Z"/>
+      <path fill="url(#pickup-side)" d="M43.1 153.4C43.3 146 48 150.8 53.8 162.9Q57.1 169.9 62.8 183.8L160.9 424H82.5L62.6 309.7Q54.1 259.6 48.8 215Q43.1 168.7 43.1 153.4Z"/>
+      <!-- The long diagonal starts at the folded lip, branches at the
+           inspection hatch and reaches the bottom edge of the screen. -->
+      <path fill="url(#pickup-edge)" d="M48.8 215L64.2 309.3L106.9 424H82.5L62.6 309.7Q54.1 259.6 48.8 215Z"/>
+      <path fill="#679bce" opacity=".33" d="M48.8 215L95.8 329.2L95.2 340.2L104.6 369.6L113.3 424H106.9L64.2 309.3Z"/>
+      <path fill="#365f99" opacity=".67" d="M48.8 215L53.1 233L64.9 309.1L108.5 424H106.9L63.6 309.5Z"/>
+      <path fill="none" stroke="#426d9e" opacity=".76" stroke-linejoin="round" d="M48.8 215L95.8 329.2L134.8 424 M95.8 329.2L95.2 340.2L104.6 369.6L113.3 424"/>
+      <path fill="none" stroke="#517cac" opacity=".65" stroke-width=".85" d="M95.2 340.2L111 424"/>
+      <path fill="#effaff" d="M48.8 215L64.1 309.4L106.8 424H105.5L63 309.7L50.1 226Z"/>
       <path fill="#3177ca" d="M72.1 172.5L131 157.7Q137.4 156 140 161.7L188 259.5C204.2 293.2 155.7 319.3 122.1 298.7L117 290.5L70.4 178.5Q68.6 173.1 72.1 172.5Z"/>
       <path fill="url(#pickup-recess)" d="M73.1 172.6L131.5 158.1Q136.7 156.7 139.2 162L189.2 263.3C197.1 282.4 183.9 303.8 155.4 305.7C138.5 306.9 120.8 297.6 116.5 286.4L70.7 178.4Q69.3 174.1 73.1 172.6Z"/>
       <g transform="matrix(62.25 -13.95 24.9 58.48 73.35 175.65)">
@@ -124,8 +145,10 @@
       <stop offset=".56" stop-color="#419bf7"/>
       <stop offset="1" stop-color="#3293ed"/>
     </linearGradient>
+    <path id="ic-cabinet" d="M15 92.1H216.1Q249 130.1 257.2 148.2C293.1 214.7 297 282.8 294.9 424H100C78.4 358.4 48 262.6 29.5 208.7Q23.3 156 15 92.1Z"/>
     <g id="ticket-gate-ic-only">
-      <path fill="url(#ic-side)" d="M15 92.1H216.1Q249 130.1 257.2 148.2C293.1 214.7 297 282.8 294.9 424H100C78.4 358.4 48 262.6 29.5 208.7Q23.3 156 15 92.1Z"/>
+      <use xlink:href="#ic-cabinet" fill="#456897" opacity=".44" filter="url(#gate-halo)" transform="translate(1 0)"/>
+      <use xlink:href="#ic-cabinet" fill="url(#ic-side)"/>
       <path fill="#9eb4cf" d="M135.7 284L188.2 386.6L189.5 424H151L135.4 387Z"/>
       <path fill="#637589" d="M135.9 282.9L187.9 385.8L187.1 424H185.7Q185 398 179.4 386L136.7 293Z"/>
       <path fill="none" stroke="#697d95" stroke-width="1.06" d="M29.9 209.7L100.6 424M135.5 387.2L150.4 424"/>

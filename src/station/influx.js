@@ -442,6 +442,7 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
     figure,height,npcMotion:true,baggage,largeCase,caseHand,caseGrip,bagStyle:(behaviorKey>>>17)%6,
     baggageParts:stationBagParts(baggage,height,largeCase,caseHand,caseGrip),reaction,shortTap,kind,commuter,ex,fareFault,
     unfamiliar,fareMisuse,phone,phoneHand,preferredHand,phoneTap:phone && !magnetic,phoneBrowsing:phone && (options.phone ?? rare%3!==0),
+    asksDirections:!commuter && (behaviorKey>>>16)/65536 < (unfamiliar?.055:.019),
     routeStrategy:options.routeStrategy??(purpose==="railfan"?"inspect":purpose==="pupil"?"follow":commuter?"habit":unfamiliar?"inspect":rare%4===0?"follow":"direct"),
     exSlipPending:false,exSlip:null,forgetExSlip,
     withoutFare:forcedPass||!!options.withoutFare,freeChild:!!options.withoutFare && !forcedPass,forcedPass,passagePosture,seated,
@@ -542,9 +543,9 @@ function stationPortalPoints(p,side,arriving){
         const goingUp=arriving===(item.level==="below");
         if(goingUp!==(item.travel!=="down"))continue;
       }
-      // The landing is a cross-section. Leave the far side clear for
-      // counterflow, with two usable paths in the prevailing direction.
-      const offsets=kind==="stairs"?(arriving?(surge?[-.52,0]:[-.52]):[.52,0]):[stationPortalSizes[kind][1]*(arriving?-.42:.42)];
+      // Candidate paths only. Check actual foot traffic when starting
+      // a trip, since a direction can change while a train is unloading.
+      const offsets=kind==="stairs"?(arriving?(surge?[-.52,0,.52]:[-.52]):[.52,0]):[stationPortalSizes[kind][1]*(arriving?-.42:.42)];
       for(const lateral of offsets){
         const reach=arriving?.50:kind==="elevator"?.93:needsStepFree?.43:.26;
         const [x,,z]=stationFixturePoint(item,[reach*stationMeters,0,lateral*stationMeters]);
