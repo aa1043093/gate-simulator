@@ -329,7 +329,10 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       sample([terminal,...(eg7000?["T01","T02"]:["T15","T16"])]);
       step([]);
       assert.equal(fare.credits.length,0);
-      assert.equal(fare.errorKind,null,"The follower's IC error clears in its exit frame");
+      if(errorFollower && !model.extras.breakthrough_alarm){
+        assert.equal(fare.errorKind,errorFollower);
+        assert.equal(fare.errorMinimumUntil,performance.now()+2000);
+      }else assert.equal(fare.errorKind,null);
       globalThis.tailgateAlarm=activeLane().unpaidAlarm;
     }
     runFollowers(2);
@@ -470,9 +473,12 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
         assert.equal(context.verifyTraffic.state().alarm,null);
         assert.equal(context.verifyTraffic.state().noTicket,false);
       }else{
-        assert.equal(context.singleAlarm.silentUntil,context.singleAlarm.breakthroughAt+3000);
+        const duration=fareError?2000:3000;
+        assert.equal(context.singleAlarm.silentUntil,context.singleAlarm.breakthroughAt+duration);
         assert(!Number.isFinite(context.singleAlarm.nextAt),"EG40は次の突破警報を予約しない");
-        advance(3000);
+        advance(duration-1);
+        assert(context.verifyTraffic.state().alarm);
+        advance(1);
         assert.equal(context.verifyTraffic.state().alarm,null);
       }
     }

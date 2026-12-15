@@ -37,7 +37,8 @@ function finishSensorTraveler(event,now){
   }
   if(fare.read?.trackId===traveler.id)fare.read.trackId=null;
   const errorKind=fare.errorKind;
-  if(releaseFareTraveler(fare,traveler.id)){
+  const breachUntil=breakthrough && lane.unpaidAlarm?.kind==="fare-error"?lane.unpaidAlarm.silentUntil:null;
+  if(releaseFareTraveler(fare,traveler.id,{spentAt:spent?now:null,breachUntil})){
     logEvent("IC","退出でエラー解除",{error:errorKind,track:traveler.id});
     passengerMessage("もう一度ICカードをタッチできます。");
   }
@@ -177,12 +178,13 @@ function processSensorFrame(blocked,results,now){
       // Available credits are FIFO. Ownership of the paper being returned
       // cannot suppress a paid detection against an older, unassigned credit.
       const priorCreditAvailable=fareErrorHeld(fare) &&
-        (hasIcFareError(fare) && fare.errorTrack!==traveler.id ||
+        (hasIcFareError(fare) && (fare.surplus || fare.errorTrack!==traveler.id) ||
          hasMagneticFareError(fare) && fare.side===event.side);
       const assignedBeforeError=hasCredit && traveler.credit===credit;
       const canAssign=hasCredit && (!ordinaryFareError() || priorCreditAvailable || assignedBeforeError);
       if(event.paid && canAssign){
         assignFareCredit(traveler,credit,event.side);
+        if(person?.gateTransit?.lane===activeLane() && fare.surplus)person.gateTransit.usingSurplus=true;
         traveler.violation=null;
       }
       if(event.paid && ordinaryFareError() && !canAssign){

@@ -483,7 +483,7 @@ function trackStationGateTransit(p,lane,x,z,tx,tz,now){
     staffUnseen:transit.staffUnseen,fareError:transit.rejected,exitSide:oppositeSide(transit.side),forcedFlap:transit.forced,rainbowObserved:transit.rainbow});
   if(witnessed && !incident.staffUnseen)incident.observer=witnessed.observer;
   maybeRecruitStationWitness(p,incident,now);
-  if(transit.rejected || transit.unpaid || transit.forced){
+  if(!transit.usingSurplus && (transit.rejected || transit.unpaid || transit.forced)){
     if(model.extras.breakthrough_alarm)markBreakthroughTraveler(lane,p,transit.side);
     else recordSilentBreakthrough(lane,transit.side,now,transit.rejected?"fare-error":"no-ticket",lane.unpaidAlarm?.track,p,transit.rejected);
   }

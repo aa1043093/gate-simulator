@@ -50,6 +50,7 @@ function startGateSource(context,source){
 }
 function prepareChime(){
   if(!byId("beep-enabled").checked)return;
+  if(!chimeContext && !model.extras.station_shinkansen)localGateVoice("balance-announcement");
   try{
     const Audio=window.AudioContext||window.webkitAudioContext;
     if(Audio){
@@ -273,8 +274,10 @@ function recordSilentBreakthrough(lane,side,now,kind,track,p,fareError=null){
   if(model.extras.breakthrough_alarm)return false;
   if(lane.unpaidAlarm?.silentUntil==null){
     const alarm=lane.unpaidAlarm && lane.unpaidAlarm.track===track?lane.unpaidAlarm:{};
-    lane.unpaidAlarm={...alarm,side,entrySide:alarm.entrySide??side,track:track??{done:true,credit:null},kind,
-      breached:true,held:false,breakthroughAt:now,silentUntil:now+silentBreakthroughMs,fareError};
+    const duration=kind==="no-ticket"?silentBreakthroughMs:fareErrorMinimumMs;
+    // Keep the alarm identity so a running chime can still start its voice.
+    lane.unpaidAlarm=Object.assign(alarm,{side,entrySide:alarm.entrySide??side,track:track??{done:true,credit:null},kind,
+      breached:true,held:false,breakthroughAt:now,silentUntil:now+duration,fareError});
     logEvent("通路","突破検知",{side,track:track?.id,reason:kind});
   }else if(fareError && !lane.unpaidAlarm.fareError)lane.unpaidAlarm.fareError=fareError;
   if(p)markBreakthroughTraveler(lane,p,side);
@@ -386,7 +389,11 @@ function advancePassageWarning(lane,now){
   if(!alarm || lane.reset)return;
   if(alarm.breached){
     if(alarm.silentUntil!=null){
-      if(now<alarm.silentUntil || alarm.returnTraveler?.track && !alarm.returnTraveler.track.done){schedule();return;}
+      if(now<alarm.silentUntil || alarm.returnTraveler?.track && !alarm.returnTraveler.track.done){
+        advanceUnpaidAnnouncement(lane,alarm,now);
+        schedule();
+        return;
+      }
       lane.unpaidAlarm=null;
       if(lane===activeLane()){
         applyStandby();
@@ -431,7 +438,7 @@ function advancePassageWarning(lane,now){
   if(!alarm.sounded && !alarm.requesting && !audio.rainbow){
     alarm.requesting=true;
     alarm.attemptUntil=now+1100;
-    const current=()=>lane.unpaidAlarm===alarm && !alarm.breached && !lane.reset &&
+    const current=()=>lane.unpaidAlarm===alarm && !breakthroughOwnsSpeaker(lane) && !lane.reset &&
       (model.extras.station_shinkansen || !oppositeCreditEntry(lane));
     if(!passageErrorChime(()=>{
       if(opposing)return;
@@ -450,9 +457,11 @@ function advancePassageWarning(lane,now){
   if(!alarm.sounded)schedule();
 }
 const gateRepeatGapMs=model.extras.station_shinkansen?5000:3000;
+// Unlike the repeating Shinkansen alarm, the EG40 hold uses no speaker.
+const breakthroughOwnsSpeaker=lane=>lane.unpaidAlarm?.breached && lane.unpaidAlarm.silentUntil==null;
 function unpaidAnnouncementAllowed(lane,alarm){
   return lane.unpaidAlarm===alarm && isOperating() && !lane.reset && !oppositeCreditEntry(lane) &&
-    alarm.kind==="no-ticket" && !alarm.afterUnfinished && !alarm.breached && !alarm.track.done &&
+    alarm.kind==="no-ticket" && !alarm.afterUnfinished && (alarm.silentUntil!=null || !alarm.breached && !alarm.track.done) &&
     !alarm.held && !ticketTransportBusy(lane) && !lane.fare.errorKind && !pendingUnfinished(lane.fare) &&
     hasLaneMagneticReader(lane,alarm.side) && byId("beep-enabled").checked;
 }
@@ -482,7 +491,7 @@ function gateSystemBusy(audio,fromQueue=false){
 function passageErrorChime(onEnded=null,force=false,onStarted=null,canStart=null,lane=activeLane(),side=lane.fare?.errorSide??lane.unpaidAlarm?.side,fromQueue=false){
   const audio=gateAudio(lane);
   const now=performance.now();
-  if(lane.reset || (!force && (lane.unpaidAlarm?.breached || gateSystemBusy(audio,fromQueue))))return false;
+  if(lane.reset || (!force && (breakthroughOwnsSpeaker(lane) || gateSystemBusy(audio,fromQueue))))return false;
   const pending={kind:"error",source:null,startedAt:null,endsAt:now+1000,
     unfinishedRetap:fromQueue && lane.fare?.errorKind==="unfinished"};
   audio.system=pending;
@@ -583,10 +592,22 @@ function childChime(lane=activeLane()){
     sound.source=playRecording(context,"child",()=>{if(audio.system===sound)audio.system=null;},lane,side);
   },"alarm",lane);
 }
-function queueGateAnnouncement(lane,{kind,side,follow,at=performance.now(),canStart=()=>true,followCanStart=canStart,continuation=false,repeatMs=null}){
-  if(!recordings[kind] || !byId("beep-enabled").checked || lane.reset)return;
+// EG40 has no recordings for these messages. Keep its audio independent
+// from the Shinkansen library and use only an installed Japanese voice.
+const eg40VoiceText={
+  "balance-announcement":"残額が不足しています。チャージしてください。",
+  "staff-announcement":"係員にお申し出ください。",
+  "multiple-cards-announcement":"ICカードをお確かめください。",
+  "combine-announcement":"きっぷの組み合わせをお確かめください。"
+};
+function localGateVoice(kind){
+  if(model.extras.station_shinkansen || !eg40VoiceText[kind] || !window.SpeechSynthesisUtterance)return null;
+  return window.speechSynthesis?.getVoices().find(v=>v.localService && /^ja(-|$)/i.test(v.lang));
+}
+function queueGateAnnouncement(lane,{kind,side,follow,followGap=500,at=performance.now(),canStart=()=>true,followCanStart=canStart,continuation=false,repeatMs=null}){
+  if(!byId("beep-enabled").checked || lane.reset || (!recordings[kind] && !localGateVoice(kind)))return;
   const waiting=gateAudio(lane).announcements;
-  const item={kind,side,follow,at,canStart,followCanStart,continuation,repeatMs};
+  const item={kind,side,follow,followGap,at,canStart,followCanStart,continuation,repeatMs};
   if(continuation)waiting.unshift(item);
   else waiting.push(item);
   advanceSystemAnnouncement(lane,performance.now());
@@ -598,11 +619,11 @@ function advanceSystemAnnouncement(lane,now){
   while(waiting.length && !waiting[0].canStart())waiting.shift();
   const next=waiting[0];
   if(!next)return;
-  const {kind,side,at,canStart,follow,followCanStart,repeatMs}=next;
-  if(now>=at && chimeContext && !lane.unpaidAlarm?.breached){
+  const {kind,side,at,canStart,follow,followGap,followCanStart,repeatMs}=next;
+  if(now>=at && chimeContext && !breakthroughOwnsSpeaker(lane)){
     const onEnded=follow?()=>{
       if(followCanStart())queueGateAnnouncement(lane,{kind:follow,side,
-        at:performance.now()+500,canStart:followCanStart,continuation:true,repeatMs});
+        at:performance.now()+followGap,canStart:followCanStart,continuation:true,repeatMs});
     }:repeatMs==null?null:()=>{
       if(canStart())queueGateAnnouncement(lane,{kind,side,at:performance.now()+repeatMs,canStart,repeatMs});
     };
@@ -659,8 +680,26 @@ function serviceJamAudio(lane,now){
 function playSystemAnnouncement(kind,canStart=()=>true,onEnded=null,lane=activeLane(),side=null,fromQueue=false){
   const audio=gateAudio(lane);
   const reset=kind==="reset-announcement";
-  if(!recordings[kind] || (!reset && (lane.reset || lane.unpaidAlarm?.breached)) || !chimeContext ||
+  if((!reset && (lane.reset || breakthroughOwnsSpeaker(lane))) || !chimeContext ||
     !byId("beep-enabled").checked || gateSystemBusy(audio,fromQueue))return false;
+  if(!recordings[kind]){
+    const voice=localGateVoice(kind),synth=window.speechSynthesis;
+    if(!voice || !canStart())return false;
+    if(synth.speaking || synth.pending)return false;
+    const speech=new window.SpeechSynthesisUtterance(eg40VoiceText[kind]);
+    speech.voice=voice;
+    speech.lang=voice.lang;
+    speech.volume=clamp(soundVolume(lane),0,1);
+    const sound={kind,speech,announcement:true,endsAt:performance.now()+10000};
+    audio.system=sound;
+    speech.onend=speech.onerror=event=>{
+      if(audio.system!==sound)return;
+      audio.system=null;
+      if(event.type==="end")onEnded?.();
+    };
+    synth.speak(speech);
+    return true;
+  }
   const sound={kind,source:null,announcement:true,endsAt:performance.now()+1000};
   audio.system=sound;
   playChime(context=>{
@@ -764,12 +803,17 @@ function finishPassengerTap(p,now){
   p.cardRead=null;
   schedule();
 }
+function fareSoundAllowed(lane,state){
+  const now=stationTraffic.has(lane.id)?stationTime??performance.now():performance.now();
+  return lane.fare===state && !lane.reset && !fareErrorHeld(state) && !outsideFareExpired(state,now);
+}
 function playUnfinishedResponse(lane,state){
   const unfinished=state.timedUnfinished;
   cardChime("unfinished",lane,unfinished.side);
   if(!recordings["retap-announcement"])return;
-  const canStart=()=>lane.fare===state && state.errorKind==="unfinished" && state.timedUnfinished===unfinished;
-  queueGateAnnouncement(lane,{kind:"error",side:unfinished.side,follow:"retap-announcement",canStart,repeatMs:gateRepeatGapMs});
+  const canStart=()=>fareSoundAllowed(lane,state) && state.errorKind==="unfinished" && state.timedUnfinished===unfinished;
+  queueGateAnnouncement(lane,{kind:"error",side:unfinished.side,follow:"retap-announcement",
+    followGap:state.errorTrack===null?0:500,canStart,repeatMs:gateRepeatGapMs});
 }
 function releaseGateCardRead(now){
   if(!releaseCardRead(fare,now))return false;

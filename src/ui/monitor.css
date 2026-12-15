@@ -9,7 +9,7 @@
 #gate-monitor::backdrop{background:#0c1628ad}
 .gate-monitor-scroll{overflow:auto;background:#272934;padding:5px}
 .gate-monitor-screen{
-  container-type:inline-size;min-width:660px;aspect-ratio:var(--monitor-ratio);
+  container-type:inline-size;min-width:0;aspect-ratio:var(--monitor-ratio);text-size-adjust:none;-webkit-text-size-adjust:none;
   display:grid;grid-template-columns:20.3% 1fr;background:#b9c5e8;
   font-family:"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
 }
@@ -93,11 +93,13 @@
   position:fixed;inset:auto clamp(8px,2vw,24px) 14px auto;margin:0;width:min(560px,calc(100vw - 22px));
   max-height:75dvh;overflow:auto;z-index:25;
 }
-#gate-monitor[data-pip] .gate-monitor-screen{min-width:420px}
 #gate-monitor[data-native-pip]{width:100%;max-height:none;border:0;border-radius:0;box-shadow:none}
-#gate-monitor[data-native-pip] .gate-monitor-screen{min-width:420px}
 .gate-monitor-footer p{margin:0;flex:1}
-@media(max-width:740px){#gate-monitor{width:calc(100% - 24px)}}
+@media(max-width:740px),(max-height:540px){
+  #gate-monitor{width:min(calc(100% - 12px),max(440px,calc((100dvh - 60px)*var(--monitor-ratio))))}
+  .gate-monitor-footer{gap:6px;padding:4px 6px;font-size:11px}
+  .gate-monitor-footer button{padding:3px 7px}
+}
 
 .gate-monitor-screen[data-eg40]{
   grid-template-columns:21% 1fr;color:#29334a;background:#aeb9d1;
@@ -140,10 +142,11 @@
 .gate-monitor-screen[data-eg40] .gate-monitor-row-label{
   box-shadow:inset -1px 0 #53658c38;font-size:1.19cqw;
 }
-.gate-monitor-screen[data-eg40] .gate-monitor-columns{
+.gate-monitor-screen[data-eg40] :is(.gate-monitor-columns,.gate-monitor-route-controls){
   grid-template-columns:repeat(var(--monitor-columns,8),minmax(0,1fr));
-  gap:var(--monitor-column-gap,1.65cqw);padding:.82cqw 2.08cqw .55cqw .72cqw;
+  gap:var(--monitor-column-gap,1.65cqw);padding-inline:.72cqw 2.08cqw;
 }
+.gate-monitor-screen[data-eg40] .gate-monitor-columns{padding-block:.82cqw .55cqw}
 .gate-monitor-screen[data-eg40] .gate-monitor-resets .gate-monitor-columns{padding-top:1.82cqw}
 .gate-monitor-screen[data-eg40] .gate-monitor-cell{font-size:1.42cqw}
 .gate-monitor-screen[data-eg40] .gate-monitor-num{margin-bottom:.44cqw}
@@ -174,24 +177,32 @@
 }
 .gate-monitor-resets .gate-monitor-empty{height:2.97cqw;border-radius:2cqw}
 .gate-monitor-route-content{min-width:0;min-height:0;display:flex;flex-direction:column}
-.gate-monitor-route-controls{margin:auto 2.3cqw 2.05cqw 2cqw;display:flex;align-items:center;justify-content:space-between;gap:1cqw}
-.gate-monitor-reset-switch{display:flex;align-items:center;gap:1.05cqw;color:#283043;text-align:center;font-size:1.17cqw;line-height:1.05}
+.gate-monitor-route-controls{
+  margin-top:auto;display:grid;align-items:center;padding-bottom:1.82cqw;
+}
+.gate-monitor-reset-switch{display:contents}
+.gate-monitor-reset-switch>span{
+  color:#283043;text-align:center;font-size:1.32cqw;line-height:1.12;white-space:nowrap
+}
+.gate-monitor-screen .gate-monitor-reset-switch button,
+.gate-monitor-screen .gate-monitor-route-controls>button{
+  box-sizing:border-box;display:grid;align-items:center;justify-items:center;height:3.1cqw;width:100%;
+  min-width:0;min-height:0;padding:0;margin:0;font-size:1.4cqw;line-height:1;white-space:nowrap;
+  border:1px solid #8794b1;border-radius:.22cqw;color:#25324a;
+  background:linear-gradient(#d3dced,#afbcd8);box-shadow:inset 0 1px #f0f3fa82,0 1px #64759537;
+}
+.gate-monitor-screen .gate-monitor-route-controls>button{grid-column:-2}
 .gate-monitor-screen .gate-monitor-reset-switch button{
-  position:relative;width:7cqw;height:2.2cqw;padding:0 .65cqw 0 3.4cqw;
-  border:1px solid #727c99;border-radius:2cqw;color:#262d3f;background:linear-gradient(#a5b2d1,#bec9e3);
-  box-shadow:inset 0 1px 2px #48537454;font-size:1.17cqw;line-height:1;
+  grid-template-columns:1fr 1fr;border-radius:2cqw;border-color:#727c99;
+  background:linear-gradient(#a5b2d1,#bec9e3);box-shadow:inset 0 1px 2px #48537454;
 }
 .gate-monitor-reset-switch button::before{
-  content:"";position:absolute;inset:-1px auto -1px -1px;width:3.25cqw;border:1px solid #727c99;border-radius:50%;
-  background:linear-gradient(#d5def2,#a8b6d9);box-shadow:inset 0 1px #e6ecf7a0,0 1px #67779940;
+  content:"";align-self:stretch;justify-self:stretch;grid-row:1;grid-column:1;
+  border:1px solid #727c99;border-radius:2cqw;
+  background:linear-gradient(#e1e8fa,#a8b6d9);box-shadow:inset 0 1px #e6ecf7a0,0 1px #67779940;
 }
-.gate-monitor-screen .gate-monitor-reset-switch button[aria-pressed="true"]{padding:0 3.4cqw 0 .65cqw}
-.gate-monitor-reset-switch button[aria-pressed="true"]::before{left:auto;right:-1px}
-.gate-monitor-screen .gate-monitor-route-controls>button{
-  min-width:10cqw;height:2.45cqw;padding:0 1cqw;border:1px solid #8794b1;border-radius:.16cqw;
-  background:linear-gradient(#d3dced,#afbcd8);color:#343d53;box-shadow:inset 0 1px #f0f3fa82,0 1px #64759537;
-  font-size:1.22cqw;line-height:1;
-}
+.gate-monitor-reset-switch button[aria-pressed="true"]::before{grid-column:2}
+.gate-monitor-screen .gate-monitor-reset-switch button[aria-pressed="true"]{background:#447878;color:#fff}
 .gate-monitor-screen .gate-monitor-route-controls>button:disabled{
   border-color:#aab5cc;color:#778199;background:linear-gradient(#bfc9e0,#b4bfd9);cursor:default;
 }
@@ -237,7 +248,7 @@
 }
 .gate-monitor-settings-lanes > div[data-changed]{border-color:#887131;background:#f7efda}
 .gate-monitor-settings-actions{display:flex;align-items:center;gap:.65cqw;padding:.75cqw 1.35cqw 1.15cqw}
-.gate-monitor-settings-actions.end{padding:0;margin-left:auto}
+.gate-monitor-settings-actions.end{padding:0;margin-left:auto;flex:none}
 .gate-monitor-settings button{
   min-width:4.7cqw;padding:.55cqw .9cqw;border:1px solid #8b9cbd;border-radius:.22cqw;
   background:linear-gradient(#f1f5fc,#c1cde4);box-shadow:inset 0 1px #fff,0 1px 2px #63789550;
@@ -259,3 +270,11 @@
 .gate-monitor-settings button:disabled{opacity:.55;box-shadow:none}
 #monitor-settings-apply:not(:disabled){background:linear-gradient(#536b9f,#3a5287);border-color:#314575;color:white;box-shadow:inset 0 1px #9eafd1}
 #monitor-settings-message{margin:0;font-size:1.27cqw}
+@container (max-width:700px){
+  .gate-monitor-screen .gate-monitor-reset-switch button,
+  .gate-monitor-screen .gate-monitor-route-controls>button,
+  .gate-monitor-settings-actions button{height:4.7cqw;font-size:1.9cqw}
+  .gate-monitor-reset-switch>span{font-size:1.7cqw}
+  .gate-monitor-settings button[role="switch"]{height:3.9cqw;font-size:1.7cqw}
+  .gate-monitor-settings button[role="switch"]::before{top:50%;transform:translateY(-50%)}
+}

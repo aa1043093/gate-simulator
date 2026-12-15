@@ -562,7 +562,7 @@ const fareErrorVoices={
 };
 function serviceFareErrorSound(lane){
   const state=lane.fare;
-  if(!state?.errorSoundPending || !state.errorSide || lane.reset || lane.unpaidAlarm?.breached)return false;
+  if(!state?.errorSoundPending || !state.errorSide || lane.reset || breakthroughOwnsSpeaker(lane))return false;
   if(fareErrorHeld(state))return false;
   if(state.errorKind==="unfinished"){
     state.errorSoundPending=false;
@@ -573,13 +573,13 @@ function serviceFareErrorSound(lane){
   const kind=state.errorKind, startedAt=state.errorStartedAt;
   if(state.magneticErrorTicket?.deferredError && ["ticket-female","ticket-male"].includes(gateAudio(lane).system?.kind))
     stopGateSystemAudio(lane,true);
-  const currentError=()=>lane.fare===state && !lane.reset &&
-    state.errorKind===kind && state.errorStartedAt===startedAt;
+  const currentError=()=>fareSoundAllowed(lane,state) && state.errorKind===kind && state.errorStartedAt===startedAt;
   const side=state.errorSide;
   const voice=fareErrorVoices[kind];
   state.errorSoundPending=!passageErrorChime(()=>{
-    if(voice && recordings[voice] && currentError()){
-      queueGateAnnouncement(lane,{kind:voice,side,at:performance.now()+500,canStart:currentError,continuation:true,repeatMs:gateRepeatGapMs});
+    if(voice && currentError()){
+      const gap=tracksIcError(state) && state.errorTrack===null?0:500;
+      queueGateAnnouncement(lane,{kind:voice,side,at:performance.now()+gap,canStart:currentError,continuation:true,repeatMs:gateRepeatGapMs});
     }
   },false,null,currentError,lane);
   if(state.errorSoundPending)schedule();

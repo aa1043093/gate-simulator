@@ -942,6 +942,11 @@ module.exports=({context,assert,assertRecording,advance})=>{
    }else advance(1999);
    assert.equal(e.result().kind,response);
    advance(1);assert.equal(e.result().kind,null);
+   if(delay<2000 && e.result().sound==="error"){
+    context.runTrafficTest("gateAudio().system.source.onended()");
+    advance(500);
+    assert.equal(e.result().sound,undefined,"A chime ending after clearance cannot start an announcement");
+   }
    if(delay>=2000){
     if(delay>2000)advance(delay-2000);
     e.predecessorExits(leader);
@@ -1599,5 +1604,66 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(lane.fare.errorKind,null);
   }
  `);
+ // The holder of a rejected IC can pass on an unreserved surplus. This
+ // starts an outside interval; a different rider spending a credit does not.
+ if(!family)context.runTrafficTest(`
+   window.SpeechSynthesisUtterance=class {constructor(text){this.text=text;}};
+   window.speechSynthesis={getVoices:()=>[{lang:"ja-JP",localService:true}],
+     speak(speech){this.current=speech;},cancel(){this.current=null;}};
+ `);
+ for(const side of ["tx","rx"])for(const response of ["balance","unfinished"]){
+  for(const surplus of [false,true]){
+   e.fixture(side);
+   if(surplus)context.runTrafficTest(`
+     fare.side=${JSON.stringify(side)};
+     addFareRight(fare);markFareSurplus(fare);
+   `);
+   e.read(side,response);advance(response==="balance"?150:500);
+   if(surplus){
+    e.decide(side);
+    advance(2300);
+    assert.equal(e.result().kind,response);
+    assert.equal(e.result().sound,undefined);
+    context.runTrafficTest(`
+      const side=${JSON.stringify(side)},lane=activeLane(),now=performance.now();
+      assert.equal(fare.credits.length,1);
+      assert.equal(gateBlockedSide(),null);
+      errorTest.frame([boundaryBeams[oppositeSide(side)]]);
+      errorTest.frame([]);
+      assert.equal(fare.credits.length,0);
+      assert(!lane.unpaidAlarm);
+      assert.equal(flapPositions[farPair(side)].to,1);
+      assert.equal(fare.errorMinimumUntil,now+2000);
+      const lamps=ms=>["high","center","low"].map(zone=>operatingWindowIndicator(lane,side,"window-led-"+zone,now+ms));
+      if(fare.errorKind==="unfinished" && !stationUseShinkansen){
+        assert.deepEqual(lamps(0),["red","red","off"]);
+        assert.deepEqual(lamps(275),["off","off","off"]);
+        assert.deepEqual(lamps(550),lamps(0));
+      }else if(fare.errorKind==="balance")assert.deepEqual(lamps(0),["red","red","red"]);
+    `);
+   }
+   const quiet=response==="unfinished" && !family;
+   assert.equal(e.result().sound,quiet?undefined:"error");
+   const elapsed=quiet?0:Math.ceil(context.runTrafficTest('recordingDuration("error")'))+45;
+   if(!quiet){
+    advance(elapsed);
+    context.runTrafficTest("gateAudio().system.source.onended()");
+    assert.equal(e.result().sound,response==="unfinished"?"retap-announcement":"balance-announcement");
+    if(!family)context.runTrafficTest('assert.match(window.speechSynthesis.current.text,/残額/)');
+   }
+   advance(1999-elapsed);assert.equal(e.result().kind,response);
+   advance(1);assert.equal(e.result().kind,null);
+   if(!quiet){
+    assert.equal(e.result().sound,response==="unfinished"?"retap-announcement":"balance-announcement");
+    context.runTrafficTest(`
+      const audio=gateAudio();
+      if(audio.system.speech)audio.system.speech.onend({type:"end"});
+      else audio.system.source.onended();
+      assert.equal(audio.announcements.length,0);
+    `);
+   }
+  }
+ }
+ if(!family)context.runTrafficTest('delete window.SpeechSynthesisUtterance;delete window.speechSynthesis;');
  console.log('両方向のICエラー発生から2秒、本人の退出、先行者の通過と券のみの抜き取り、号機切替、閉扉後の再タッチを確認');
 };

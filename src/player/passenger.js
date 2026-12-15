@@ -343,7 +343,9 @@ function stopGateSoundOutput(lane,type,keep=null){
 }
 function stopGateSystemAudio(lane,keepRainbow=false){
   const audio=gateAudio(lane);
+  const speech=audio.system?.speech;
   audio.system=audio.jam=audio.detection=null;
+  if(speech)window.speechSynthesis.cancel();
   if(!keepRainbow){
     audio.rainbow=null;
     audio.rainbowQueue=[];

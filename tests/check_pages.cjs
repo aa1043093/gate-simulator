@@ -36,6 +36,29 @@ const {chromium}=require("playwright"),http=require("node:http"),fs=require("nod
       assert.equal(surfaces.length,2);
       assert(surfaces[0].length>1);
       assert.deepEqual(surfaces[0],surfaces[1]);
+      await f.locator("#monitor-open").evaluate(el=>el.click());
+      if(model==="eg40"){
+        await f.locator("#monitor-route-tab").tap();
+        const reset=f.locator("#monitor-reset-enable"),apply=f.locator("#monitor-apply-route");
+        for(const enabled of [true,false]){
+          await reset.tap();
+          assert.equal(await reset.getAttribute("aria-pressed"),String(enabled));
+          const a=await reset.boundingBox(),b=await apply.boundingBox(),label=await f.locator("#monitor-reset-label").boundingBox();
+          assert(Math.abs(a.y-b.y)<1 && Math.abs(a.height-b.height)<1);
+          assert(Math.abs(label.y+label.height/2-(a.y+a.height/2))<1.5);
+          assert.equal(label.x+label.width/2<a.x+a.width/2,enabled);
+          assert(b.x+b.width<=844 && b.y+b.height<=390);
+        }
+      }
+      await f.locator("#monitor-settings-tab").tap();
+      const switches=f.locator("#monitor-detection-options button");
+      const numbers=await switches.evaluateAll(items=>items.map(b=>parseInt(b.getAttribute("aria-label"))));
+      assert(numbers.length>0 && numbers.every((n,i)=>!i || n>numbers[i-1]));
+      const first=switches.first(),checked=await first.getAttribute("aria-checked");
+      await first.tap();
+      assert.notEqual(await first.getAttribute("aria-checked"),checked);
+      await f.locator("#monitor-settings-cancel").tap();
+      await f.locator("#monitor-close").tap();
       await f.locator("#touch-start").tap();
       await f.locator("#touch-ic").waitFor();
       assert(await f.locator("#scene").isVisible());

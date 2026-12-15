@@ -72,8 +72,8 @@ const hasIcFareError=state=>icFareErrors.has(state.errorKind);
 const hasMagneticFareError=state=>state?.errorKind?.startsWith("magnetic-")===true;
 const fareAllowsNewRead=(state,side)=>!state.errorKind || state.errorKind==="unfinished" && state.errorSide===side;
 const tracksIcError=state=>hasIcFareError(state)||state.errorKind==="unfinished";
-// Prior approvals delay the gate warning, never the lifetime of the error.
-// A credit reserved by a traveler and a surplus credit have the same effect.
+// A preceding traveler can delay the warning but does not restart the timer.
+// Only a passage by the error owner on a spare credit starts a new outside interval.
 function fareErrorHeld(state){
   if(!state?.errorKind || !state.credits.length)return false;
   if(tracksIcError(state) || state.errorKind==="magnetic-detection")return true;
@@ -96,21 +96,35 @@ function startFareError(state,side,kind,now,trackId=null){
   state.errorSide=side;
   state.errorKind=kind;
   state.errorDetail=null;
-  state.errorStartedAt=now;
   state.errorTrack=trackId;
   state.errorTravelerLeft=false;
-  state.errorMinimumUntil=tracksIcError(state)?now+fareErrorMinimumMs:null;
+  if(tracksIcError(state))startOutsideFareInterval(state,now);
+  else{
+    state.errorStartedAt=now;
+    state.errorMinimumUntil=null;
+  }
   state.errorSoundPending=false;
   if(hasMagneticFareError(state))state.surplusAt=null;
 }
 
-function releaseFareTraveler(state,trackId){
+function startOutsideFareInterval(state,now){
+  state.errorStartedAt=now;
+  state.errorMinimumUntil=now+fareErrorMinimumMs;
+}
+const outsideFareExpired=(state,now)=>state.errorMinimumUntil!=null && state.errorTrack===null && now>=state.errorMinimumUntil;
+function releaseFareTraveler(state,trackId,{spentAt=null,breachUntil=null}={}){
   if(trackId==null)return false;
   // Before a short read is confirmed, leaving only detaches the track.
   // The pending read must still produce an error from outside the passage.
   const pending=pendingUnfinished(state);
   if(pending?.trackId===trackId)pending.trackId=null;
   if(state.errorTrack!==trackId)return false;
+  if(breachUntil!==null){
+    state.errorTrack=null;
+    state.errorTravelerLeft=true;
+    state.errorMinimumUntil=breachUntil;
+    return false;
+  }
   if(hasMagneticFareError(state)){
     // The ticket and its owner can leave in either order. Do not attach
     // an outstanding return to the next person who enters the aisle.
@@ -119,6 +133,13 @@ function releaseFareTraveler(state,trackId){
     return false;
   }
   if(!tracksIcError(state))return false;
+  if(spentAt!==null){
+    state.errorTrack=null;
+    state.errorTravelerLeft=true;
+    if(state.credits.length)state.errorMinimumUntil=null;
+    else startOutsideFareInterval(state,spentAt);
+    return false;
+  }
   clearFareError(state,true);
   if(state.repeatCredit===null)clearCardRepeat(state);
   return true;
@@ -211,9 +232,8 @@ function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=
   // outside. Only the error owner's track can postpone the outside timeout.
   const ticket=state.magneticErrorTicket;
   const magneticOutside=state.errorTravelerLeft || (state.errorTrack===null && !magneticOwnerInside);
-  const magneticCleared=magneticOutside && (ticket?.phase==="taken" || ticket?.phase==="retracted");
-  const icExpired=state.errorMinimumUntil!==null && now>=state.errorMinimumUntil && state.errorTrack===null;
-  if(magneticCleared || icExpired){
+  const magneticCleared=state.errorMinimumUntil===null && magneticOutside && (ticket?.phase==="taken" || ticket?.phase==="retracted");
+  if(magneticCleared || outsideFareExpired(state,now)){
     const kind=state.errorKind;
     const resumedSurplus=magneticCleared && state.surplus && state.credits.length;
     // A retry still being read has its own deadline.
@@ -229,6 +249,7 @@ function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=
     state.surplusAt=null;
     state.creditDisplayBlankUntil=state.creditLampBlankUntil=null;
     state.lastPassedCredit=null;
+    if(state.errorTravelerLeft && tracksIcError(state))startOutsideFareInterval(state,now);
     events.push("expired");
   }
   if(state.closeAt!==null && now>=state.closeAt && !occupied && !(model.extras.station_shinkansen && (readingTicket || state.read))){
@@ -297,6 +318,7 @@ function consumeFareCredit(state,credit,now,mode){
   } else {
     state.surplus=false;
     state.closeAt=heldError?null:now+fareFlapCloseMs;
+    if(state.errorTravelerLeft && tracksIcError(state))startOutsideFareInterval(state,now);
   }
   return true;
 }

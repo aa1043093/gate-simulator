@@ -504,7 +504,8 @@ const draftSettingChanged=(lane,key)=>Object.hasOwn(monitorSettingsDraft.get(lan
 
 function renderMonitorSettings(){
   const get=monitorElement,options=get("monitor-detection-options"), select=get("monitor-judgment-lane");
-  const lanes=layoutLanes.filter(lane=>lane.valid);
+  // Lane numbers run in the opposite direction to the physical layout array.
+  const lanes=layoutLanes.filter(lane=>lane.valid).reverse();
   const selected=select.value;
   options.replaceChildren();
   select.replaceChildren();
