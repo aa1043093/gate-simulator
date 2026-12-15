@@ -459,7 +459,7 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
     phase:"approach",cardHeld:false,cardAt:null,cardUpAt:null,magneticReach:null,
     magnetic,transfer:profile.transfer,magneticOwner:Symbol(),magneticTicket:magnetic?{type:paperType,
       count:localTicketOnly || shortfall || wrongRecord || fareFault==="incomplete"?1:count,
-      kind,continuesLocally:profile.transfer && side==="rx" && count>1 && !bad && !localTicketOnly,
+      kind,continuesLocally:stationUseShinkansen && profile.transfer && side==="rx" && !bad && !localTicketOnly,
       entry:paperEntry,exit:null,...(shortfall?{shortfall}:{})}:null,
     stationCard:magnetic?null:{id:"npc-"+number,balance:fareFault==="balance"?20:product==="go" || product==="commuter"?20000:2000,
       inside:(side==="rx")!==wrongRecord,

@@ -80,9 +80,13 @@ function stationFollowingClearance(a,b){
   // Leave room for the preceding passenger to slow down and lift the paper.
   // The follower can still reach the reader while the lead is at the outlet.
   if(a.misuseLeader===b)return Math.max(.15,stationBodyClearance(a,b)*.70);
-  if(b.phase==="cross" && (b.waitedAtExit || b.ex || (b.magnetic && !b.magneticTicket)))return .37;
-  if(b.baggage==="suitcase")return Math.max(.22,.59*stationMeters);
-  return .22;
+  // The wheels trail the person in a narrow passage. Keep that footprint
+  // even while they slow down to take their ticket.
+  const inTransit=b.phase==="reading" || b.phase==="cross";
+  const stride=inTransit?.55*stationMeters:.22;
+  const luggage=b.baggage==="suitcase"?(inTransit?.86:.59)*stationMeters:0;
+  const collecting=b.phase==="cross" && (b.waitedAtExit || b.ex || (b.magnetic && !b.magneticTicket));
+  return Math.max(stride,luggage,collecting?.37:0);
 }
 
 function stationApronDetour(station,p,x,z,offset=0,inHall=false){
@@ -148,6 +152,34 @@ function stationExitAroundPlayer(station,p,x,z){
   return {x:clear?x:p.x,z:route.around,obstacle:other};
 }
 
+function stationFlapStandOff(p){
+  return stationBodyRadius(p,1,0,0)+(p.hurry?.045:.085)*stationMeters;
+}
+
+// React to the visible movement of a leaf. Reduce the desired walking speed
+// and let the gait and the normal contact solver handle the remaining momentum.
+function stationFlapPace(station,p,entry,now){
+  let nearest=Infinity,obstacle=null;
+  for(const pair of flapPairs){
+    const gap=entry*(p.x-barrierX[pair]);
+    const motor=station.flaps[pair];
+    if(gap<0 || gap>=nearest || motor.value<.06 || !hasPhysicalFlap(station.lane,pair))continue;
+    nearest=gap;
+    obstacle=pair;
+  }
+  if(!obstacle){p.flapNotice=null;return 1;}
+  if(p.flapNotice?.pair!==obstacle){
+    const busy=p.phoneLook>.35 || p.magneticReach;
+    const delay=(p.reactionMs??400)*(busy?.64:.42);
+    p.flapNotice={pair:obstacle,reactAt:now+delay};
+  }
+  if(p.flapContact?.pair===obstacle)p.flapNotice.reactAt=now;
+  if(now<p.flapNotice.reactAt)return 1;
+  const room=Math.max(0,nearest-stationFlapStandOff(p));
+  const deceleration=(p.seated?1.4:p.hurry?2.6:2.1)*stationMeters;
+  return Math.sqrt(2*deceleration*room)/Math.max(.01,p.speed);
+}
+
 function walkBetweenTravelers(station,p,x,z,elapsed,pace=1,forwardPath=false){
   const leaving=p.phase==="cross" || p.phase==="push";
   const exitDetour=leaving?stationExitAroundPlayer(station,p,x,z):null;
@@ -197,6 +229,9 @@ function walkBetweenTravelers(station,p,x,z,elapsed,pace=1,forwardPath=false){
         }else if(available<.23)pace=Math.min(pace,.46+available/.23*.54);
       }
     }
+  }
+  if(direction===-entry && (p.phase==="reading" || p.phase==="cross") && !p.stationRecovery){
+    pace=Math.min(pace,stationFlapPace(station,p,entry,stationTime));
   }
   if(forwardPath && !detour && !sidestepping){
     const lateral=Math.abs(x-p.x)*.35;
@@ -354,7 +389,8 @@ function walkDuringStationRead(station,p,now,elapsed){
   if(attempt?.expectPaper){
     const outlet=magneticPoint(lane,p.side,"return");
     const takingInStride=!p.stopAtReader && !p.seated && p.baggage!=="stroller";
-    const waitX=takingInStride?barrierX[farPair(p.side)]-direction*.018:outlet[0]-gateX(lane)+direction*(p.seated?.15:.072);
+    const waitX=takingInStride?barrierX[farPair(p.side)]+direction*stationFlapStandOff(p):
+      outlet[0]-gateX(lane)+direction*(p.seated?.15:.072);
     const x=direction*Math.min(p.x*direction,waitX*direction);
     const reached=walkBetweenTravelers(station,p,x,(outlet[2]-lane.offset)*.24,elapsed,.90);
     if(reached && Math.abs(p.x-waitX)<.015 && !p.loggedTicketWait){
@@ -595,9 +631,11 @@ function stepStationActor(station,now,elapsed){
     const blockedEnd=farPair(p.side);
     const closed=station.flaps[blockedEnd].value>.32 && hasPhysicalFlap(lane,blockedEnd);
     const distanceToFlap=(p.x-barrierX[blockedEnd])*direction;
-    if(!lane.reset && (p.phase==="cross" || p.lateErrorPickup) && closed && distanceToFlap>=0 && distanceToFlap<.12 && !p.passed){
+    if(!lane.reset && (p.phase==="cross" || p.lateErrorPickup) && closed && !p.passed &&
+       distanceToFlap>=0 && distanceToFlap<stationFlapStandOff(p)+.012 && (p.moveSpeed??0)<.04*stationMeters){
       p.stoppedAt??=now;
-      if(now-p.stoppedAt>1700 && !(stationFareCommitted(lane,p) && stationOncomingTraveler(station,p,true))){
+      if(now-p.stoppedAt>1700 && station.flaps[blockedEnd].to>0 && !magneticWaitingForPickup(lane) &&
+         !(stationFareCommitted(lane,p) && stationOncomingTraveler(station,p,true))){
         p.lateErrorPickup=null;
         rejectStationActor(station,p,now);
       }
@@ -833,6 +871,11 @@ function admitStationTraveler(station,now){
   }
   if(now<(next.yieldReady??0))return;
   queues[next.side].shift();
+  // Queueing or walking over from another machine is not time spent
+  // stalled inside this passage. Progress is local to one admission.
+  next.laneProgress=null;
+  next.laneFollowing=null;
+  next.flapNotice=null;
   next.phase="approach";
   next.yielding=false;
   actors.push(next);

@@ -383,8 +383,9 @@ function stationOfficeMesh(item={}){
   box(-2,-1.89,2.12,2.71,-.54,.54,wall);
   box(-2,-1.88,2.08,2.14,-.55,.55,metal);
   box(-.24,.27,.97,1,-1.29,1.29,metal);
-  box(.164,.21,1.39,2.08,-.44,.44,glass);
-  box(.164,.25,1.38,1.417,-.455,.455,metal);
+  // Open service bay between the two glazed side lights, below the transom.
+  box(.185,.203,1.98,2.08,-.44,.44,glass);
+  box(.153,.244,1.954,1.986,-.455,.455,metal);
   box(.237,.34,1.001,1.017,-.44,.44,ink);
   box(.218,.323,1.018,1.027,-.26,.10,[.09,.47,.44,1]);
   box(.215,.26,1.03,1.36,.48,.923,metal);

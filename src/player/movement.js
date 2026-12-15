@@ -240,7 +240,7 @@ function advancePassengerBalance(p,distance,elapsed,now){
   // angular travel at hip width, without adding translational speed.
   const pivot=clamp((Math.abs(turn)-.62)*.50,0,1)*clamp(1-v/.58,0,1);
   p.pivotWeight=follow(p.pivotWeight,pivot);
-  p.strideSide=follow(p.strideSide,clamp(side/Math.max(.22,v),-1,1));
+  p.strideSide=follow(p.strideSide,clamp(side/Math.max(p.sideStep?.08:.22,v),-1,1));
   p.bank=follow(p.bank,clamp(turn*v*.043-side*.045,-.14,.14));
   const attention=clamp((p.headTurn??0)*.25,-.19,.19);
   // Beyond a small glance the rib cage joins the turn. Keep a stable

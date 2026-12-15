@@ -708,35 +708,57 @@ function stationStaffAvailable(staff){
 function patrolClearance(staff,post,now){
   const previous=staff.yieldPost;
   if(previous?.post===post && now<previous.reviewAt)return previous;
-  const traffic=stationPeopleInBounds(staff,post.x,post.z,post.x,post.z,1.65*stationMeters);
-  let nearest=.95,approach=null;
+  const m=stationMeters;
+  const traffic=stationPeopleInBounds(staff,staff.x,staff.z,post.x,post.z,1.52*m);
+  const displaced=Math.hypot(staff.x-post.x,staff.z-post.z)>.02*m;
+  const hold=(x,z,delay)=>staff.yieldPost={post,x,z,reviewAt:now+delay};
+  let collision=null,returnBlocked=false;
   for(const other of traffic){
     const person=other.person??other;
+    if(person===staff)continue;
+    if(displaced && Math.hypot(post.x-other.x,post.z-other.z)<stationBodyClearance(staff,person))returnBlocked=true;
     const motion=stationSeenMotion(person,now);
-    if(person===staff || !motion)continue;
+    if(!motion)continue;
     const {x:vx,z:vz}=gateStationVector(person.station?.lane??person.queuedIn?.lane,motion.x,motion.z);
-    const dx=post.x-other.x,dz=post.z-other.z,speed2=vx*vx+vz*vz;
-    if(speed2<(.32*stationMeters)**2)continue;
-    const t=(dx*vx+dz*vz)/speed2;
-    const miss=(dx*vz-dz*vx)/Math.sqrt(speed2);
-    if(t<0 || t>nearest || Math.abs(miss)>stationBodyClearance(staff,person)+.08*stationMeters)continue;
-    nearest=t;
-    approach={vx,vz,miss,speed:Math.sqrt(speed2)};
+    const speed=Math.hypot(vx,vz);
+    if(speed<.26*m)continue;
+    const nx=vz/speed,nz=-vx/speed;
+    const dx=staff.x-other.x,dz=staff.z-other.z;
+    const t=(dx*vx+dz*vz)/(speed*speed),miss=dx*nx+dz*nz;
+    const radius=stationBodyRadius(staff,nx,nz)+stationBodyRadius(person,nx,nz);
+    if(displaced){
+      const px=post.x-other.x,pz=post.z-other.z;
+      const arrival=(px*vx+pz*vz)/(speed*speed);
+      if(arrival>0 && arrival<.85 && Math.abs(px*nx+pz*nz)<radius)returnBlocked=true;
+    }
+    // Ignore parallel traffic and people who are already turning away.
+    if(t<=0 || t>.64 || Math.abs(miss)>=radius*.87 || t>=(collision?.t??Infinity))continue;
+    collision={nx,nz,t,miss,radius};
   }
-  if(approach){
-    const {vx,vz,miss,speed}=approach,obstacles=stationNavigationObstacles(staff);
-    const side=Math.abs(miss)<.055*stationMeters?-1:Math.sign(miss);
+  if(collision){
+    const {nx,nz,t,miss,radius}=collision;
+    const obstacles=stationNavigationObstacles(staff);
     const {depth,lateral:[left,right]}=liveStationWorldBounds();
+    const side=Math.abs(miss)<.04*m?-1:Math.sign(miss);
     for(const sign of [side,-side]){
-      const shift=(sign*.57*stationMeters-miss)/speed;
-      const x=post.x+vz*shift,z=post.z-vx*shift;
-      if(Math.abs(x)>depth || z<left || z>right || stationZoneAt(x,z)!==stationZoneAt(post.x,post.z) ||
+      const shift=clamp(sign*(radius+.03*m)-miss,-.28*m,.28*m);
+      const x=staff.x+nx*shift,z=staff.z+nz*shift;
+      if(Math.abs(miss+shift)<=Math.abs(miss) || Math.hypot(x-post.x,z-post.z)>.32*m ||
+         Math.abs(x)>depth || z<left || z>right || stationZoneAt(x,z)!==stationZoneAt(post.x,post.z) ||
          !stationClearSegment(staff.x,staff.z,x,z,obstacles) || stationWalkingBlocked(staff,staff.x,staff.z,x,z,traffic))continue;
-      return staff.yieldPost={post,x,z,reviewAt:now+420,until:now+nearest*1000+650};
+      return hold(x,z,t*1000+480);
     }
   }
-  if(previous?.post===post && now<previous.until){previous.reviewAt=now+240;return previous;}
-  return staff.yieldPost={post,x:post.x,z:post.z,reviewAt:now+240,until:now};
+  if(displaced && (returnBlocked || stationWalkingBlocked(staff,staff.x,staff.z,post.x,post.z,traffic)))
+    return hold(staff.x,staff.z,260);
+  return hold(post.x,post.z,145);
+}
+
+function adjustStationPost(staff,post,now,elapsed){
+  const target=patrolClearance(staff,post,now);
+  if(Math.hypot(staff.x-target.x,staff.z-target.z)<.001*stationMeters)return false;
+  walkStationActor(staff,target.x,target.z,elapsed,false,.66,stationNavigationObstacles(staff),0,true,undefined,true);
+  return true;
 }
 
 function stepStationPatrol(staff,now,elapsed){
@@ -773,11 +795,11 @@ function stepStationPatrol(staff,now,elapsed){
     }
   }
   const point=staff.patrolPoint;
-  const target=point && Math.hypot(point.x-staff.x,point.z-staff.z)<.95*stationMeters?
-    patrolClearance(staff,point,now):point;
-  if(target && Math.hypot(target.x-staff.x,target.z-staff.z)>.045){
+  const close=point && Math.hypot(point.x-staff.x,point.z-staff.z)<.34*stationMeters;
+  if(close && adjustStationPost(staff,point,now,elapsed))return;
+  if(point && !close){
     staff.lookTarget=0;
-    walkStationHall(staff,target.x,target.z,elapsed);
+    walkStationHall(staff,point.x,point.z,elapsed);
   }else{
     if(point){
       const watching=gateLocalPoint(point.lane,side*.37,0);

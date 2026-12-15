@@ -753,6 +753,20 @@ module.exports=({context,assert,elements,advance})=>{
       assert.equal(stationGateDecision(first,direct,now+4000,{settled:true}).action,"continue","券を出した旅客は同じ通路で結果を待つ");
       first.lane.fare.read=null;
 
+      // Repeated looks must not be confined to the same pair of broken
+      // machines. Distant signs remain subject to line-of-sight checks.
+      const waiting=person("direct");
+      const further={...second,lane:{...second.lane,id:"open-end",offset:lane.offset+2.5}};
+      stationTraffic.set(further.lane.id,further);
+      for(const at of [now,now+900,now+4200]){
+        observe(waiting,at,{fault:true,blocked:true});
+        waiting.gateObservations.set(second.lane.id,{at,fault:true,blocked:true});
+        const pick=stationGateDecision(first,waiting,at,{settled:true});
+        if(at<now+4200)assert.equal(pick.action,"wait");
+        else assert.equal(pick.station?.lane.id,further.lane.id);
+      }
+      stationTraffic.delete(further.lane.id);
+
       for(const strategy of ["habit","inspect"]){
         const p=person(strategy);
         observe(p,now,{count:2});

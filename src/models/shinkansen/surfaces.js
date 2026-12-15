@@ -162,7 +162,7 @@ function eg7000CreditContent(credit,side){
     if(side==="rx" && !transfer)return lcdScreen("thank-you");
     // Entry media are always returned. A partial entry record without
     // a return count is not evidence that the machine kept the ticket.
-    if(credit.ticketType)return side==="rx"?lcdScreen("ticket-collected"):null;
+    if(credit.ticketType)return null;
     return lcdScreen("ic-result");
   }
   return credit.journeyProduct==="eticket" || credit.journeyProduct==="ex" && debit===0?
@@ -316,6 +316,12 @@ function eg7000MonitorContent(lane,side,position,time){
     ["ready","retracting"].includes(outlet.phase) && (outlet.unclaimed || outlet.pickupInterlock)){
     return {art:"check-ticket",error:true};
   }
+  // The rear panel blanks only on handover to another ticket record.
+  // Its timing is independent of the entrance instruction and flap motor.
+  if(state?.side===side && time<state.creditDisplayBlankUntil){
+    schedule();
+    return null;
+  }
   if(paper && (credits.includes(paper.credit) || paper.silentReturn))
     return eg7000ReturnedTicketContent(paper.media?.count??1,paper.credit);
   if(state?.side!==side)return null;
@@ -326,10 +332,6 @@ function eg7000MonitorContent(lane,side,position,time){
 // Simulated result panels for cases without a matching photographed screen.
 // Reuse the actual LCD pictograms, with no invented amount or return count.
 const eg7000ResultPanels={
-  "ticket-collected":['<rect width="320" height="424" class="lcd"/>'+
-    '<g text-anchor="middle" class="ink" font-family="sans-serif" font-size="32">'+
-    '<text x="160" y="62">きっぷを</text><text x="160" y="104">回収しました</text></g>'+
-    '<use xlink:href="#fare" transform="translate(48 183) scale(1.25)"/>',["fare","fare-fill","fare-label"]],
   "ic-result":['<rect width="320" height="424" class="lcd"/>'+
     '<use xlink:href="#ic-card-metal" transform="translate(30 124) scale(1 1.025)"/>',
     ["ic-card-metal","ic-card-rim","ic-card-face","card-metal","ic-mark"]]
@@ -449,6 +451,6 @@ function drawEg7000PassengerScreens(lane,time){
 }
 
 for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you",
-    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","ticket-collected","other-lane","take-and-check","check-display","check-ticket"]){
+    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","other-lane","take-and-check","check-display","check-ticket"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

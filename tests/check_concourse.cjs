@@ -29,6 +29,35 @@ module.exports=({context,assert})=>{
         assert(separation>minimum*stationMeters,"Use shoulder clearance when the aisle is free ("+mode+")");
         assert(shift>.21*stationMeters,"Even a stationary worker steps out of the way ("+mode+")");
       }
+      {
+        const m=stationMeters;
+        stationStaff.clear();
+        stationFixtures.attendant={x:1.7,z:0,yaw:0,side:"tx",patrol:false};
+        delete stationFixtures.guard;
+        syncStationStaff();
+        const watcher=stationStaff.get("attendant");
+        const walker=makeStationActor("tx",{figure:"man",baggage:"",bad:false});
+        const item={p:walker,state:"walk"};
+        stationDestinations.push(item);
+        const initial=watcher.facing;
+        let shift=0;
+        for(const clearance of [.49,0]){
+          for(let i=0;i<85;i++){
+            stationTime+=40;
+            Object.assign(walker,{x:watcher.home.x+(.83-i*.042)*m,z:clearance*m,facing:Math.PI/2,
+              hallMotion:{x:-1.05*m,z:0,at:stationTime}});
+            refreshStationPeople();
+            adjustStationPost(watcher,watcher.home,stationTime,.04);
+            shift=Math.max(shift,Math.abs(watcher.z-watcher.home.z)/m);
+            assert.equal(watcher.facing,initial,"A lateral step must not spin the attendant");
+          }
+          if(clearance)assert.equal(shift,0,"A passerby clearing the shoulders should not displace the attendant");
+        }
+        assert(shift>.1 && shift<.33);
+        assert(Math.abs(watcher.z-watcher.home.z)<.01*m);
+        stationDestinations.splice(stationDestinations.indexOf(item),1);
+        stationPeopleGrid=null;
+      }
       // There is no room to pass inside this 60 cm opening. The first
       // reachable space is outside one of the two ends.
       const m=stationMeters,center=1.43;
@@ -102,6 +131,33 @@ module.exports=({context,assert})=>{
       assert(!gate.authorized);
       stationGateTime=null;
       stationFenceStates.clear();
+      const oldTime=stationTime;
+      for(const yaw of [0,90])for(const opening of ["forward","backward"])for(const from of [1,-1]){
+        const leaf=stationFixtures.fenceDoor={x:2.2,z:.3,length:1.18,yaw,opening,swingDegrees:90};
+        stationNavigationCache.clear();
+        const id="fenceDoor",state=stationFenceDoorState(id),m=stationMeters;
+        const [c,s]=stationFenceDoorPose(id,leaf),[x,,z]=stationFenceHandle(id,leaf);
+        const operator=createStationClerk("sample","attendant",{
+          x:x+(from*c*.34-s*.30)*m,z:z-(from*s*.34+c*.30)*m,yaw:0,side:"tx"});
+        for(const opening of [true,false]){
+          assert(setStationFenceDoor(id,opening,operator,true));
+          const target=state.target;
+          let reached=false;
+          for(let step=0;state.motion && step<210;step++){
+            stationTime=(stationTime??0)+25;
+            stepStationFenceMotion(id,state,stationTime,.025);
+            if(!reached && state.motion?.reached!=null){
+              if(opening && state.motion.pull)assert((operator.x-x)*s+(operator.z-z)*c>0,"Move to the latch side before pulling");
+              reached=true;
+            }
+          }
+          assert(reached && !state.motion && !operator.fenceMotion);
+          assert.equal(state.angle,target);
+        }
+      }
+      stationTime=oldTime;
+      stationFenceStates.clear();
+      stationNavigationCache.clear();
       delete stationFixtures.fenceDoor;
       stationNavigationCache.clear();
     }

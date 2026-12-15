@@ -593,9 +593,9 @@ if(process.argv.includes("--replay")){
   console.log("60fpsの3D録画、同じ間隔での重複防止、前後シークとセンサ状態の復元、運転画面への復帰を確認");
   process.exit(0);
 }
-const suiteFlag=["--concourse","--traffic","--audit","--control-errors","--reflective","--station","--station-party","--detection-monitor","--gate-regressions"].find(flag=>process.argv.includes(flag));
+const suiteFlag=["--concourse","--traffic","--audit","--control-errors","--reflective","--station","--station-party","--detection-monitor","--gate-regressions","--gate-flow"].find(flag=>process.argv.includes(flag));
 if(suiteFlag){
-  require({"--concourse":"./check_concourse.cjs","--traffic":"./check_traffic.cjs","--audit":"./check_audit.cjs","--control-errors":"./check_control_errors.cjs","--reflective":"./check_reflective.cjs","--station":"./check_station.cjs","--station-party":"./check_station_party.cjs","--detection-monitor":"./check_detection_monitor.cjs","--gate-regressions":"./check_gate_regressions.cjs"}[suiteFlag])({context,vm,elements,assert,assertRecording,
+  require({"--concourse":"./check_concourse.cjs","--traffic":"./check_traffic.cjs","--audit":"./check_audit.cjs","--control-errors":"./check_control_errors.cjs","--reflective":"./check_reflective.cjs","--station":"./check_station.cjs","--station-party":"./check_station_party.cjs","--detection-monitor":"./check_detection_monitor.cjs","--gate-regressions":"./check_gate_regressions.cjs","--gate-flow":"./check_gate_flow.cjs"}[suiteFlag])({context,vm,elements,assert,assertRecording,
     advance:dt=>{time+=dt;context.runTrafficTest("stepPassenger(performance.now());");}});
   process.exit(0);
 }

@@ -26,8 +26,8 @@ const hasMagneticWarning=lane=>[lane.ticketHandler,...outletTickets(lane)].some(
   ticket?.pickupInterlock || (ticket?.unclaimed && !ticket.ex && !ticket.silentReturn));
 const magneticPickupInterlock=lane=>[lane.ticketHandler,...outletTickets(lane)].find(ticket=>ticket?.pickupInterlock);
 const magneticPickupLocked=lane=>!!magneticPickupInterlock(lane);
-const magneticWaitingForPickup=lane=>lane.returnTicketGate && [lane.ticketHandler,...outletTickets(lane)].some(ticket=>
-  ticket?.credit && !ticket.ex && ["waiting-outlet","returning","ready","retracting"].includes(ticket.phase));
+const magneticWaitingForPickup=(lane,credit=null)=>lane.returnTicketGate && [lane.ticketHandler,...outletTickets(lane)].some(ticket=>
+  ticket?.credit && (!credit || ticket.credit===credit) && !ticket.ex && ["waiting-outlet","returning","ready","retracting"].includes(ticket.phase));
 const admissionShutterMode=(lane,side)=>side==="tx"?lane.admissionShutterEntry:lane.admissionShutterExit;
 const admissionShutterHeld=(lane,side)=>!!admissionShutterMode(lane,side) &&
   !!lane.fare?.credits.some(credit=>credit.side===side && credit.ticketType==="admission" && !credit.admissionPassageEnded);
@@ -42,9 +42,23 @@ function pickupReaderHeld(lane,side){
   return !!(leaf && (leaf.value>0 || leaf.to>0));
 }
 const magneticReaderHeld=(lane,side)=>admissionShutterHeld(lane,side) || pickupReaderHeld(lane,side);
-const returnsMagneticTicket=(media,side,transfer=false)=>media.sheets?
-  media.sheets.some(sheet=>returnsMagneticTicket(sheet,side,transfer)):
-  side==="tx" || (transfer && media.type==="admission") || !collectedTicketTypes.has(media.type) || !!media.continuesLocally;
+// A transfer out of the Shinkansen still needs a conventional-line fare.
+// Prefer a separate onward coupon. Otherwise the through fare itself
+// carries the entry record. A used express supplement cannot replace it.
+function magneticReturnSheets(media,side,transfer){
+  const sheets=media.sheets??[media];
+  if(side==="tx")return sheets;
+  const onward=transfer && shinkansenOperator;
+  const separate=onward && sheets.some(sheet=>sheet.type==="connecting-base");
+  return sheets.filter(sheet=>{
+    if(!collectedTicketTypes.has(sheet.type) || sheet.continuesLocally)return true;
+    if(!onward)return false;
+    if(sheet.type==="admission" || sheet.type==="settlement")return true;
+    if(sheet.type==="connecting-base" || sheet.type==="connecting-express")return true;
+    return !separate && (sheet.type==="single" || sheet.type==="combined");
+  });
+}
+const returnsMagneticTicket=(media,side,transfer=false)=>magneticReturnSheets(media,side,transfer).length>0;
 
 function issueMagneticTicket(side){
   const type=byId("magnetic-kind").value;
@@ -251,7 +265,8 @@ function insertMagnetic(now=performance.now()){
   const reverse=(!stationLaneContext || p===stationPlayer) && byId("magnetic-face").value==="back";
   // Timings include transport up to the outlet. Use the last 130 ms for
   // the visible return and budget a flip per sheet on reverse insertion.
-  const totalMs=magneticBatchTimesMs[Math.min(media.count,maxMagneticBatch)-1]+(reverse?magneticFlipMs*media.count:0);
+  const count=media.sheets?.length??media.count??1;
+  const totalMs=magneticBatchTimesMs[Math.min(count,maxMagneticBatch)-1]+(reverse?magneticFlipMs*count:0);
   if(media.sheets)p.magneticInventory=p.magneticInventory.filter(sheet=>!media.sheets.includes(sheet));
   p.magneticTicket=null;
   reachForMagnetic(point,now,"insert");
@@ -394,7 +409,9 @@ function magneticBatchError(media,side,transfer=stationIsTransfer()){
   if(!shinkansen && (types.has("combine") || (model.extras.receipt_combination_error && types.has("receipt")))){
     return "magnetic-combine";
   }
-  if(paid.some(sheet=>side==="tx"?!!sheet.entry && !(transfer && sheet.type==="admission"):!sheet.entry)){
+  if(paid.some(sheet=>side==="tx"?!!sheet.entry && !(transfer && (sheet.type==="admission" ||
+    shinkansenOperator && sheet.entry.network==="conventional")):
+    !sheet.entry || shinkansenOperator && sheet.entry.network==="conventional")){
     return "magnetic-sequence";
   }
   if(types.has("short") && side==="rx")return "magnetic-shortfall";
@@ -406,12 +423,13 @@ function magneticReadResult(lane,ticket,now){
   const live=lane===activeLane();
   const media=ticket.media;
   const transfer=ticket.transfer??stationIsTransfer();
-  const admissionTransfer=transfer && media.type==="admission";
+  const onward=shinkansenOperator && transfer && ticket.side==="rx";
   const errorKind=ticket.verdict?ticket.verdict.error:magneticBatchError(media,ticket.side,transfer);
   const silentReturn=!errorKind && media.type==="receipt";
   if(silentReturn)ticket.silentReturn=true;
   const jam=errorKind==="magnetic-jam";
-  const collect=!errorKind && !returnsMagneticTicket(media,ticket.side,transfer);
+  const returned=magneticReturnSheets(media,ticket.side,transfer);
+  const collect=!errorKind && !returned.length;
   const actor=stationLaneContext?.actors.find(item=>item.magneticOwner===ticket.owner);
   const traveler=actor??(stationLaneContext && stationPlayer?.magneticOwner===ticket.owner?stationPlayer:null);
   if(actor)stationFareFeedback(actor,errorKind?"error":silentReturn?"returned":"accepted",now,errorKind);
@@ -443,9 +461,9 @@ function magneticReadResult(lane,ticket,now){
     const record={lane:laneNumber(lane),at:Date.now(),...(shinkansenOperator?{network:"shinkansen"}:{})};
     const localTransfer=media.type==="local-transfer";
     media.entry=localTransfer?{...record,transferSide:oppositeSide(ticket.side)}:
-      admissionTransfer?{...record,network:ticket.side==="tx"?"shinkansen":"conventional"}:ticket.side==="tx"?record:null;
-    media.exit=!localTransfer && !admissionTransfer && ticket.side==="rx"?record:null;
-    const credit=addFareCredit(state,media.kind,media.type==="single"?"きっぷ":magneticTypeLabels[media.type]);
+      onward && !collect?{...record,network:"conventional"}:ticket.side==="tx"?record:null;
+    media.exit=media.entry?null:record;
+    const credit=addFareCredit(state,media.kind,media.type==="single"?"きっぷ":magneticTypeLabels[media.type],ticket.readyAt??now);
     ticket.credit=credit;
     credit.magneticOwner=ticket.owner;
     credit.side=ticket.side;
@@ -455,13 +473,12 @@ function magneticReadResult(lane,ticket,now){
     if(media.sheets){
       for(const sheet of media.sheets){
         if(sheet.type==="receipt")continue;
-        sheet.entry=media.entry;
-        sheet.exit=media.exit;
+        sheet.entry=returned.includes(sheet)?media.entry:null;
+        sheet.exit=sheet.entry?null:record;
       }
-      media.sheets=media.sheets.filter(sheet=>returnsMagneticTicket(sheet,ticket.side,transfer));
-      media.count=media.sheets.length;
-    }
-    if(ticket.side==="rx" && media.continuesLocally)media.count=1;
+      media.sheets=returned;
+      media.count=returned.length;
+    }else if(onward && !collect)media.count=1;
     if(!collect)credit.returnedTicketCount=media.count??1;
     credit.awaitingPickup=!collect;
     if(actor)credit.stationOwner=actor.number;
@@ -483,7 +500,11 @@ function magneticReadResult(lane,ticket,now){
   }else if(jam)ticket.phase="jammed";
   else if(lane.ticketOutlets?.[ticket.side] || lane.exSlips?.some(slip=>slip.side===ticket.side)){
     Object.assign(ticket,{phase:"waiting-outlet",slot:"return"});
-  }else startMagneticReturn(ticket,now,lane);
+  }else {
+    // The motor runs between frames. Only a genuinely occupied outlet
+    // should push the return deadline back to the time it becomes free.
+    startMagneticReturn(ticket,Math.min(ticket.readyAt??now,now),lane);
+  }
   const message=jam?"搬送詰まり":errorKind?fareErrors[errorKind]+"・返却":
     silentReturn?"マルスの領収書を返却":collect?magneticTypeLabels[media.type]+"を回収":
     ticket.phase==="waiting-outlet"?"取出口のきっぷが取られるのを待っています":"きっぷを取出口へ搬送";
@@ -501,7 +522,7 @@ function magneticErrorTravelerPresent(lane,ticket){
 
 function startMagneticReturn(ticket,now,lane){
   if(ticket.credit && !ticket.ex){
-    presentReturnedTicket(lane.fare,ticket.credit);
+    presentReturnedTicket(lane.fare,ticket.credit,now);
     if(announceChildAtHead(lane.fare))childChime(lane);
   }
   Object.assign(ticket,{phase:"returning",slot:ticket.errorKind==="magnetic-shortfall"?"inlet":"return",
@@ -668,11 +689,12 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
       changed=true;
     }
     if(ticket && (ticket.phase==="reading" || ticket.phase==="returning")){
-      if(now<ticket.readyAt)schedule();
-      else if(ticket.phase==="reading"){
+      if(ticket.phase==="reading" && now>=ticket.readyAt){
         magneticReadResult(lane,ticket,now);
         read=changed=true;
-      }else{
+      }
+      if(now<ticket.readyAt)schedule();
+      else if(ticket.phase==="returning"){
         ticket.phase="ready";
         (lane.ticketOutlets??={})[ticket.side]=ticket;
         schedule();

@@ -80,11 +80,19 @@ function observeStationGate(station,p,now,origin=null){
   const position=origin??stationPassengerScenePoint(p);
   const local=gateRelativePoint(lane,position.x,position.z);
   const lateral=Math.abs(local.z);
-  const scanning=p.routeStrategy==="inspect" || now<(p.routeLookUntil??0);
+  const looking=now<(p.routeLookUntil??0);
+  const scanning=p.routeStrategy==="inspect" || looking;
   const distracted=p.phoneBrowsing && (p.phoneLook??1)>.45 && !p.cardHeld && !p.magneticReach;
   const range=(Math.max(.48,local.x*direction-.48)*.92+(scanning?.68:.29))*(distracted?.71:1);
   const remembered=previous && now-previous.at<2200?previous:null;
-  if(lateral>range)return remembered;
+  // After an unsuccessful glance, look farther along the bank on each
+  // review. A distant lane still needs an unobstructed view of its sign.
+  const wider=lateral>range;
+  if(wider){
+    if(!looking || !memory.get(p.gateIntent?.laneId)?.fault)return remembered;
+    const waited=now-(p.gateIntent?.blockedSince??now);
+    if(lateral>range+Math.min(10,waited*.0014)*stationMeters)return remembered;
+  }
   const notice=(p.reactionMs??400)*(distracted?1.55:1);
   if(previous && now-previous.at<notice)return previous;
 
@@ -94,10 +102,10 @@ function observeStationGate(station,p,now,origin=null){
     height:(other.height??1.65*stationMeters)*.83},null,other);
   const seesSign=[-1,1].some(hand=>stationCueVisible(p,position,
     {...gateLocalPoint(lane,direction*.55,hand*(lane.width/2+.05*stationMeters)),height:.76*stationMeters}));
+  if(wider && !seesSign)return remembered;
   const sign=seesSign?gateIndicatorState(now,lane,side,"led"):now-(previous?.signAt??-Infinity)<2200?previous.sign:null;
   const stopSince=sign==="stop"?(previous?.stopSince??now):null;
   const readerLight=seesSign?gateIndicatorState(now,lane,side,"ic"):null;
-  const fault=sign==="stop" && (readerLight==="red" || now-stopSince>=550);
   const people=[...station.queues[side],...station.actors].filter(other=>other!==p &&
     other.x*direction>-.12 && other.x*direction<1.48 && Math.abs(other.z-local.z)<range && visible(other));
   const atReader=people.find(other=>other.x*direction>.02 && other.x*direction<.69);
@@ -119,7 +127,12 @@ function observeStationGate(station,p,now,origin=null){
   const interval=clamp(.72*stationMeters/Math.max(.24*stationMeters,speed),.62,2.65);
   const memoryWeight=remembered?.headway && people.length?Math.exp(-(now-previous.at)/900):0;
   const headway=interval+memoryWeight*((previous?.headway??interval)-interval);
-  const cue={at:now,sign,stopSince,fault,signAt:seesSign?now:previous?.signAt,count:people.length,
+  // A brief stop sign while a passenger reaches for their ticket is
+  // common. Compare it with observed flow before abandoning the line.
+  const lastFlow=approaching?now:remembered?.lastFlow;
+  const movingLine=lastFlow!=null && now-lastFlow<2200;
+  const fault=sign==="stop" && (readerLight==="red" || now-stopSince>=(movingLine?2100:550));
+  const cue={at:now,sign,stopSince,fault,lastFlow,signAt:seesSign?now:previous?.signAt,count:people.length,
     headway,flow:approaching>0,
     stoppedPerson:stopped?atReader:null,heldSince,playerBlocking:!!playerBlocking,
     returning,
@@ -304,10 +317,16 @@ function stationCrossingForecast(ahead,lateral,closing,cross,clearance,horizon){
   return {time,miss,crossing:Math.abs(cross)>closing*.5};
 }
 
-function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall){
+function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall,adjustingPost=false){
   const motion=p.hallMotion,backing=stationBackingUp(p);
   const target=Math.atan2(dx,dz);
   const moving=!backing && motion && !(p.passContact?.until>stationTime) && stationTime-motion.at<130 && Math.hypot(motion.x,motion.z)>.06;
+  // A short sideways adjustment does not warrant turning the whole body.
+  // Keep the torso facing the task and let the gait use the actual foot path.
+  const lateral=Math.abs(dx*Math.cos(p.facing)-dz*Math.sin(p.facing));
+  const sideStep=adjustingPost || (p.npcMotion && !p.seated && !p.running && !backing && stopAtGoal &&
+    distance<.46*stationMeters && lateral>.74*distance && (p.moveSpeed??0)<.72*stationMeters);
+  p.sideStep=sideStep;
   const turningBack=inHall && !backing && !moving && p.npcMotion && distance>.55*stationMeters &&
     Math.abs(angleDifference(target+Math.PI,p.facing))>1.65;
   const bearing=p.steeringTurn??(moving?Math.atan2(motion.x,motion.z):turningBack?p.facing+Math.PI:target);
@@ -315,13 +334,15 @@ function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall){
   const turnRate=p.seated?3.8:p.stationRole?4.4:p.figure?.turnRate??5.8;
   // Backtracking calls for a planted turn. Small repositioning beside a reader
   // can use a side step, with the body following the original heading.
-  const pivoting=(turningBack || p.steeringTurn!=null || moving && distance>.12 && Math.abs(turn)>1.30) && Math.abs(turn)>.42;
-  const heading=pivoting || distance>.12 && Math.abs(turn)<1.30?
+  const pivoting=!sideStep && (turningBack || p.steeringTurn!=null || moving && distance>.12 && Math.abs(turn)>1.30) && Math.abs(turn)>.42;
+  const heading=sideStep?target:pivoting || distance>.12 && Math.abs(turn)<1.30?
     bearing+clamp(turn,-turnRate*elapsed,turnRate*elapsed):target;
   const acceleration=p.seated?1.12:p.forcedPass && p.phase==="push"?3.5:p.running?1.85:1.55;
   const braking=p.seated?1.46:1.95;
   const approach=stopAtGoal?Math.sqrt(2*braking*distance):Infinity;
-  const desired=pivoting?0:Math.min(p.speed*pace,approach);
+  const precision=adjustingPost && p.fenceMotion?Math.min(.84*stationMeters,.26*stationMeters+distance*4):
+    sideStep?Math.min(.50*stationMeters,.095*stationMeters+distance*2.35):Infinity;
+  const desired=pivoting?0:Math.min(p.speed*pace,approach,precision);
   const previous=p.moveSpeed??0;
   p.moveSpeed=previous+clamp(desired-previous,-braking*elapsed,acceleration*elapsed);
   p.steeringTurn=pivoting?heading:null;
@@ -332,6 +353,6 @@ function stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall){
     return [p.x+Math.sin(bearing)*step,p.z+Math.cos(bearing)*step];
   }
   const step=Math.min(distance,p.moveSpeed*elapsed);
-  p.lookTarget=backing?0:clamp(angleDifference(target+Math.PI,p.facing)*.34,-.46,.46);
+  p.lookTarget=backing || adjustingPost?0:clamp(angleDifference(target+Math.PI,p.facing)*.34,-.46,.46);
   return [p.x+Math.sin(heading)*step,p.z+Math.cos(heading)*step];
 }

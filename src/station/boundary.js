@@ -180,7 +180,8 @@ function setStationFenceDoor(id,opening,actor,authorized=!!actor?.stationRole,st
   const target=opening?stationFenceOpenAngle(id,fixture,from):0;
   if(target===gate.angle)return false;
   gate.target=target;
-  gate.motion={id,actor,fixture,authorized,from,opening,reached:null,moved:false};
+  const pull=from*(target-gate.angle)>0;
+  gate.motion={id,actor,fixture,authorized,from,opening,pull,reached:null,moved:false};
   actor.fenceMotion=gate.motion;
   schedule();
   return true;
@@ -204,23 +205,32 @@ function toggleStationFenceDoor(id,actor=null){
   return setStationFenceDoor(id,!gate.angle,actor);
 }
 
-function stationFencePathObstacles(p){
-  const obstacles=stationNavigationObstacles(p);
+function stationFencePathObstacles(p,atHandle){
+  // Concourse routing adds a virtual boundary across open gate lanes.
+  // Within reach of the handle use only solid equipment and moving leaves.
+  const obstacles=atHandle?stationCabinetObstacles(p):stationNavigationObstacles(p);
   const radius=stationWalkingRadius(p);
   return [...obstacles,...stationDoorEntries().map(([id,door])=>stationFenceLeafObstacle(id,door,radius))];
 }
 
 function stationFenceOperatorStep(actor,x,z,elapsed,obstacles){
   const lane=actor.station?.lane??(actor===passenger?activeLane():null);
-  if(!lane){walkStationHallDirect(actor,x,z,elapsed,true,obstacles);return;}
-  const yaw=(lane.setFrame?.yaw??0)*Math.PI/180;
-  Object.assign(actor,gateLocalPoint(lane,actor.x,actor.z));
-  actor.facing+=yaw;
-  actor.steeringTurn=null;
-  walkStationHallDirect(actor,x,z,elapsed,true,obstacles);
-  Object.assign(actor,gateRelativePoint(lane,actor.x,actor.z));
-  actor.facing-=yaw;
-  actor.steeringTurn=null;
+  const yaw=(lane?.setFrame?.yaw??0)*Math.PI/180;
+  if(lane){
+    Object.assign(actor,gateLocalPoint(lane,actor.x,actor.z));
+    actor.facing+=yaw;
+    actor.steeringTurn=null;
+  }
+  // Near the handle keep facing the leaf. A hall detour or a turn to
+  // face the next footfall can break the grip halfway through a pull.
+  if(stationClearSegment(actor.x,actor.z,x,z,obstacles))
+    walkStationActor(actor,x,z,elapsed,false,.8,obstacles,0,true,undefined,true);
+  else walkStationHallDirect(actor,x,z,elapsed,true,obstacles);
+  if(lane){
+    Object.assign(actor,gateRelativePoint(lane,actor.x,actor.z));
+    actor.facing-=yaw;
+    actor.steeringTurn=null;
+  }
 }
 
 function stationFenceSweepClear(id,fixture,next,actor={}){
@@ -253,7 +263,7 @@ function stepStationFenceMotion(id,gate,now,elapsed){
   const remaining=Math.abs(gate.target-angle)*fixture.length*scale+Math.max(0,distance-.48*scale);
   if(motion.progress==null || remaining<motion.progress.remaining-.025*scale){
     motion.progress={remaining,at:now};
-  }else if(now-motion.progress.at>(actor.manual && !motion.moved?1150:18000)){
+  }else if(now-motion.progress.at>(actor.manual?(motion.moved?4500:1500):18000)){
     releaseStationFenceMotion(gate);
     return;
   }
@@ -262,22 +272,35 @@ function stepStationFenceMotion(id,gate,now,elapsed){
   const next=motion.reached!=null && now-motion.reached>=285?angle+delta:angle;
   const [c,s]=stationFenceDoorPose(id,fixture,next);
   const gripping=stationFenceHandle(id,fixture,next);
-  const obstacles=stationFencePathObstacles(actor);
+  const obstacles=stationFencePathObstacles(actor,motion.reached!=null || distance<=.76*scale);
   const radius=stationWalkingRadius(actor);
-  const offset=from*Math.max(.34*scale,radius+.08*scale);
-  let target;
-  for(const along of [.30,.38,.16,0]){
-    const x=gripping[0]+c*offset-s*along*scale,z=gripping[2]-s*offset-c*along*scale;
-    if(stationClearSegment(x,z,x,z,obstacles)){target={x,z};break;}
+  // Stand beside the latch on the pull side, inside the span on a push.
+  // Check the approach as well as the footprint at the next hinge angle.
+  const offset=from*Math.max((motion.pull?.39:.32)*scale,radius+.07*scale);
+  const nearby=stationPeopleInBounds(actor,point.x,point.z,gripping[0],gripping[2],1.1*scale);
+  let target,approach;
+  const stances=motion.pull && motion.opening?[.23,.11,.33,0,-.16,-.30,-.38]:[-.29,-.17,-.38,0,.15,.26];
+  for(const normal of [offset,from*(radius+.066*scale),from*.47*scale]){
+    for(const along of stances){
+      const x=gripping[0]+c*normal+s*along*scale,z=gripping[2]-s*normal+c*along*scale;
+      if(Math.hypot(normal,along*scale)>.575*scale || !stationClearSegment(x,z,x,z,obstacles))continue;
+      if(stationClearSegment(point.x,point.z,x,z,obstacles) && !stationWalkingBlocked(actor,point.x,point.z,x,z,nearby)){
+        target={x,z};break;
+      }
+      approach??={x,z};
+    }
+    if(target)break;
   }
+  if(motion.reached==null)target??=approach;
   const lane=actor.station?.lane??(actor===passenger?activeLane():null);
   const local=lane?gateRelativePoint(lane,handle[0],handle[2]):{x:handle[0],z:handle[2]};
   if(target && (distance>.60*scale || Math.hypot(target.x-point.x,target.z-point.z)>(motion.reached==null?.12:.025)*scale)){
-    const facing=actor.facing;
     stationFenceOperatorStep(actor,target.x,target.z,elapsed,obstacles);
-    if(motion.reached==null){schedule();return;}
-    // Once gripping the handle, step backwards when pulling it toward us.
-    actor.facing=facing;
+    if(motion.reached==null){
+      stationStaffFace(actor,local.x,local.z,elapsed);
+      schedule();
+      return;
+    }
   }else if(motion.reached==null && distance>.60*scale){
     schedule();
     return;
@@ -288,7 +311,8 @@ function stepStationFenceMotion(id,gate,now,elapsed){
   motion.reached??=now;
   const hand=lane?[local.x,handle[1],local.z]:handle;
   const reach=smoothWalletStep(clamp((now-motion.reached)/330,0,1));
-  stationGesture(actor,hand,reach);
+  motion.hand??=mediaReachHand(actor,hand);
+  stationGesture(actor,hand,reach,false,motion.hand);
   actor.stationGesture.grip=true;
   actor.stationGesture.gripClosed=.72;
   if(motion.settledAt!=null){schedule();return;}
@@ -303,7 +327,7 @@ function stepStationFenceMotion(id,gate,now,elapsed){
           gate.authorized=motion.authorized;
           gate.openedBy=actor.stationRole?actor:null;
         }
-        logEvent("柵の扉",motion.opening?"取っ手を押して開扉":"取っ手を引いて閉扉",
+        logEvent("柵の扉",(motion.pull?"取っ手を引いて":"取っ手を押して")+(motion.opening?"開扉":"閉扉"),
           {fixture:id,source:actor.stationRole?"駅員":motion.authorized?"案内役":"旅客"});
         if(!motion.authorized && motion.opening)reportStationFenceIncident(actor,id,"fence-opening",now);
       }

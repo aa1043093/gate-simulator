@@ -8,7 +8,7 @@ from common import ROOT
 
 MODELS = ("eg40", "eg7000", "eg30")
 SUITES = ("traffic", "control-errors", "log", "replay", "reflective", "spatial-audio",
-          "station-party", "audit", "station", "concourse", "detection-monitor", "gate-regressions")
+          "station-party", "audit", "station", "concourse", "detection-monitor", "gate-regressions", "gate-flow")
 
 
 def test_model(model):

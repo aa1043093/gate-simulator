@@ -1310,14 +1310,9 @@ function stepStationStaff(now,elapsed){
       }
       if(!visitor && !stationConsoleAssigned(staff)){
         if(!watching && staff.stationRole!=="counter" && !staff.returning && !staff.homeObstruction){
-          const point=patrolClearance(staff,staff.home,now);
-          if(point.until>now){
-            if(Math.hypot(staff.x-point.x,staff.z-point.z)>.055*stationMeters)
-              walkStationActor(staff,point.x,point.z,elapsed,false,.75,stationNavigationObstacles(staff));
-            else advancePassengerGait(staff,0,elapsed);
-            continue;
-          }
-          if(Math.hypot(staff.x-staff.home.x,staff.z-staff.home.z)>.075*stationMeters){
+          if(Math.hypot(staff.x-staff.home.x,staff.z-staff.home.z)<.34*stationMeters){
+            if(adjustStationPost(staff,staff.home,now,elapsed))continue;
+          }else{
             staff.returning=true;
             staff.returnSince=now;
           }

@@ -529,11 +529,13 @@ function restingFlapClosed(lane,pair){
   }
   if(lane.returnTicketGate && lane.mode!=="stop"){
     const paper=lane.ticketHandler;
-    const waiting=magneticWaitingForPickup(lane);
-    const processing=paper?.phase==="reading";
+    // The leading paid traveler must be able to leave while a successor
+    // is reading or waiting to pick up their own paper. Otherwise each
+    // blocks the other on opposite sides of the outlet.
+    const head=lane.fare?.credits[0];
     const side=lane.mode==="entry"?"tx":lane.mode==="exit"?"rx":
-      processing?paper.side:lane.fare?.credits.length?lane.fare.side:lane.returnTicketFlapSide;
-    return !!side && pair===farPair(side) && (processing || waiting || !lane.fare?.credits.length);
+      head?lane.fare.side:paper?.side??lane.returnTicketFlapSide;
+    return !!side && pair===farPair(side) && (!head || magneticWaitingForPickup(lane,head));
   }
   return !lane.fare?.credits.length && lane.fare?.closeAt==null &&
     ((lane.mode==="entry"&&pair==="rx-end") || (lane.mode==="exit"&&pair==="tx-end"));

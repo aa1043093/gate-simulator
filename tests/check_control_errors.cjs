@@ -131,7 +131,8 @@ module.exports=({context,assert,assertRecording,advance})=>{
    for(const side of laneSides){
     fixture(side);
     const lane=activeLane(), opposite=oppositeSide(side), now=performance.now();
-    const screen=(position,face=side)=>eg7000MonitorContent(lane,face,position,now)?.art??null;
+    let clock=now;
+    const screen=(position,face=side)=>eg7000MonitorContent(lane,face,position,clock)?.art??null;
     const laneType=byId("station-gate-type");
     const previousLaneType=laneType.value;
     lane.ticketOutlets={};
@@ -185,6 +186,9 @@ module.exports=({context,assert,assertRecording,advance})=>{
     next.ticketType="pass";
     consumeFareCredit(fare,lead,now);
     assert.equal(screen("in"),"take-ticket");
+    assert.equal(screen("out"),null);
+    assert.equal(eg7000MonitorContent(lane,side,"out",now+49),null);
+    clock=now+50;
     assert.equal(screen("out"),side==="rx"?"thank-you":null);
     assert.equal(operatingRoofLamp(side,"top-white",now),true);
     assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"blue");
@@ -213,9 +217,8 @@ module.exports=({context,assert,assertRecording,advance})=>{
     applyShinkansenCredit(previous,{product,debit:0},{balance:1534},null,now);
     assert.equal(screen("out"),"balance-ticketless");
     assert.equal(eg7000MonitorContent(lane,side,"out",now).balance,"1534");
-    assert(eg7000LcdMarkup({art:"ticket-collected"}).includes("回収しました"));
     if(side==="rx"){
-      assert.equal(eg7000CreditContent({ticketType:"single",transfer:false},side).art,"ticket-collected");
+      assert.equal(eg7000CreditContent({ticketType:"single",transfer:true},side),null);
       assert.equal(eg7000CreditContent({transfer:true},side).art,"ic-result");
     }
     lane.mode=side==="tx"?"entry":"exit";
@@ -234,6 +237,8 @@ module.exports=({context,assert,assertRecording,advance})=>{
     const motor=laneFlapMotion(lane)[farPair(side)];
     commandFlap(motor,1,true);
     magneticReadResult(lane,ticket,now+10);
+    assert.equal(eg7000MonitorContent(lane,side,"out",now+59),null);
+    clock=now+60;
     lane.unpaidAlarm=null;
     track.violation=null;
     lane.mode="both";
@@ -263,7 +268,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
     lane.returnTicketGate=false;
     laneType.value="direct";
     assert.equal(screen("out"),"ticket-1","Removing the paper leaves the returned count on the LCD");
-    consumeFareCredit(fare,ticket.credit,now+11);
+    consumeFareCredit(fare,ticket.credit,now+11,lane.mode);
     assert.equal(screen("out"),null);
     if(side==="rx"){
       const collect=lane.ticketHandler={phase:"reading",side,media:{type:"single",count:1,kind:"adult",entry:{}}};
@@ -353,6 +358,109 @@ module.exports=({context,assert,assertRecording,advance})=>{
  for(const side of ["tx","rx"]){
    e.fixture(side);
    context.runTrafficTest(`
+     const side=${JSON.stringify(side)},lane=activeLane(),now=performance.now();
+     const oldType=byId("station-gate-type").value;
+     byId("station-gate-type").value=shinkansenOperator?"transfer":"direct";
+     lane.ticketOutlets={};
+     lane.mode=laneMode=side==="tx"?"entry":"exit";
+     const mode=byId("magnetic-face"),previous=mode.value;
+     mode.value="front";
+     const sheet={type:shinkansenOperator?"single":"pass",count:1,kind:"adult",
+        entry:side==="tx"?null:{network:"shinkansen"},serial:452,selected:true};
+     fare.side=side;
+     const lead=addFareCredit(fare,"adult","ICカード");
+     const last=addFareCredit(fare,"adult","きっぷ");
+     Object.assign(last,{side,returnedTicketCount:2,ticketType:"single"});
+     consumeFareCredit(fare,lead,now);
+     consumeFareCredit(fare,last,now+1);
+     let clock=now;
+     const screen=position=>eg7000MonitorContent(lane,side,position,clock)?.art;
+     if(shinkansenOperator)assert.equal(screen("out"),"ticket-2","The final one-way passenger retains the display after overlapping reads");
+     const point=magneticPoint(lane,side,"inlet");
+     passenger.x=point[0]-gateX(lane);
+     passenger.z=0;
+     passenger.phone=false;
+     passenger.magneticInventory=[sheet];
+     selectMagneticBatch(passenger);
+     const start=fare.closeAt-180;
+     insertMagnetic(start);
+     const ticket=lane.ticketHandler;
+     assert(ticket && ticket.media.sheets[0]===sheet);
+     assert.equal(ticket.readyAt+magneticReturnMs,start+700);
+     for(const dt of [0,136,184,411,568]){
+       const at=clock=start+dt;
+       advanceMagneticHandlers(at,[lane]);
+       handleFareClock(at);
+       if(shinkansenOperator){
+         assert.equal(screen("in"),"processing");
+         assert.equal(screen("out"),"ticket-2","The previous timeout cannot blank an in-progress ticket");
+       }
+     }
+     // No frame fell exactly on the read/return transition.
+     advanceMagneticHandlers(start+701,[lane]);
+     clock=start+701;
+     assert.equal(ticket.phase,"ready");
+     assert.equal(ticket.readyAt,start+700);
+     assert.equal(lane.ticketOutlets[side],ticket);
+     assert.equal(ticket.credit.returnedTicketCount,1);
+     if(shinkansenOperator){
+       assert.equal(screen("out"),"ticket-1");
+       assert.equal(sheet.entry.network,side==="tx"?"shinkansen":"conventional");
+       assert.equal(sheet.exit,null);
+     }
+     lane.ticketPickup={traveler:passenger,ticket};
+     finishMagneticTake(lane,ticket);
+     assert.equal(passenger.magneticInventory[0],sheet);
+     consumeFareCredit(fare,ticket.credit,start+1010,lane.mode);
+     if(shinkansenOperator){
+       assert.equal(screen("out"),"ticket-1");
+       const end=fare.closeAt;
+       advanceFare(fare,end-1,false);
+       assert.equal(screen("out"),"ticket-1");
+       advanceFare(fare,end,false);
+       assert.equal(screen("out"),undefined);
+     }
+     if(hasPhysicalFlap(lane,farPair(side))){
+       const priorMode=lane.returnTicketGate;
+       lane.returnTicketGate=true;
+       const leader=addFareCredit(fare,"adult","きっぷ");
+       leader.awaitingPickup=false;
+       const later=lane.ticketHandler={phase:"reading",side,media:{type:"pass",kind:"adult",count:1,entry:side==="rx"?{}:null}};
+       assert.equal(restingFlapClosed(lane,farPair(side)),false,"A new read must not trap the preceding paid passenger");
+       magneticReadResult(lane,later,start+7300);
+       advanceMagneticHandlers(later.readyAt,[lane]);
+       assert.equal(restingFlapClosed(lane,farPair(side)),false,"The next ticket is waiting behind a paid passenger");
+       consumeFareCredit(fare,leader,start+7650,lane.mode);
+       assert.equal(restingFlapClosed(lane,farPair(side)),true);
+       assert(removeReadyMagneticFromOutlet(lane,later));
+       assert.equal(restingFlapClosed(lane,farPair(side)),false);
+       consumeFareCredit(fare,later.credit,start+7900,lane.mode);
+       lane.returnTicketGate=priorMode;
+     }
+     mode.value=previous;
+     byId("station-gate-type").value=oldType;
+   `);
+ }
+ if(family)context.runTrafficTest(`
+   for(const types of [["single","express"],["combined"],["single","express","connecting-base","connecting-express"]]){
+     const lane=activeLane(),sheets=types.map((type,serial)=>({serial,type,entry:{network:"shinkansen"},kind:"adult",count:1}));
+     const ticket=lane.ticketHandler={side:"rx",phase:"reading",transfer:true,media:{...sheets[0],count:sheets.length,sheets}};
+     magneticReadResult(lane,ticket,performance.now());
+     assert(!ticket.errorKind);
+     assert.deepEqual(ticket.media.sheets,types.length===4?sheets.slice(2):[sheets[0]]);
+     for(const sheet of sheets){
+       if(ticket.media.sheets.includes(sheet))assert.equal(sheet.entry.network,"conventional");
+       else assert.equal(sheet.exit.network,"shinkansen");
+     }
+     assert.equal(ticket.credit.ticketCount,types.length);
+     assert.equal(ticket.credit.returnedTicketCount,ticket.media.sheets.length);
+     consumeFareCredit(fare,ticket.credit,performance.now());
+     lane.ticketHandler=null;
+   }
+ `);
+ for(const side of ["tx","rx"]){
+   e.fixture(side);
+   context.runTrafficTest(`
      const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
      lane.ticketOutlets={};
      const front=()=>stationUseShinkansen?eg7000MonitorContent(lane,side,"in",now)?.art:null;
@@ -379,7 +487,11 @@ module.exports=({context,assert,assertRecording,advance})=>{
      advanceMagneticHandlers(ticket.readyAt,[lane]);
      assert.equal(ticket.phase,"ready");
      assert.equal(fare.credits.length,3);
-     assert.equal(displayedFareCredit(fare,now+100),ticket.credit);
+     if(stationUseShinkansen){
+       assert.equal(eg7000MonitorContent(lane,side,"out",now+149),null);
+       assert.equal(eg7000MonitorContent(lane,side,"out",now+150).art,"ticket-1");
+     }else assert.equal(displayedFareCredit(fare,now+100),ticket.credit);
+     assert.equal(displayedFareCredit(fare,now+150),ticket.credit);
      assert(removeReadyMagneticFromOutlet(lane,ticket));
      for(const credit of [first,second]){
        assert(consumeFareCredit(fare,credit,ticket.readyAt+10));

@@ -21,7 +21,7 @@ function finishSensorTraveler(event,now){
   if(stationLaneContext && event.completed && !crossedViolation && traveler.credit && p &&
     (traveler.credit.stationOwner===p.number || traveler.credit.magneticOwner===p.magneticOwner))
     approveStationGateTransit(p,lane,event.side,traveler.credit);
-  const spent=event.paid && !returningAfterBreach && (event.completed || crossedViolation) && consumeFareCredit(fare,traveler.credit,now);
+  const spent=event.paid && !returningAfterBreach && (event.completed || crossedViolation) && consumeFareCredit(fare,traveler.credit,now,lane.mode);
   if(spent){traveler.credit=null;traveler.session.credit=null;}
   if(event.exitSide===event.side && traveler.credit?.ticketType==="admission" && admissionShutterMode(lane,event.side)){
     traveler.credit.admissionPassageEnded=true;

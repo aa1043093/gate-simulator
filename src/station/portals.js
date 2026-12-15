@@ -394,6 +394,10 @@ function enqueueStationActor(station,p,arriving=false){
   p.queuedAt=stationTime??performance.now();
   p.yieldReady=null;
   p.yielding=false;
+  // Progress is relative to this queue's head. An earlier queue may
+  // already have been abandoned several seconds and a walk ago.
+  p.queueProgress=null;
+  p.queueExit=false;
   p.queueFollow=null;
   p.hallFollow=null;
   p.passContact=null;
@@ -502,7 +506,7 @@ function updateStationCaseReach(p,elapsed){
   p.casePull=Math.max(limit,Math.abs(eased-target)<.001*stationMeters?target:eased);
 }
 
-function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null,worldOffset=throughFlaps?activeLane().offset:0,stopAtGoal=true,people){
+function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null,worldOffset=throughFlaps?activeLane().offset:0,stopAtGoal=true,people,adjustingPost=false){
   const dx=x-p.x,dz=z-p.z,distance=Math.hypot(dx,dz);
   const lane=throughFlaps?activeLane():p.queuedIn?.lane,depth=gateX(lane);
   const toWorld=(x,z)=>gateStationPoint(lane,x+depth,z+worldOffset);
@@ -514,6 +518,7 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   if(distance<1e-6){
     p.lookTarget=0;
     p.steeringTurn=null;
+    p.sideStep=false;
     if(stopAtGoal)p.moveSpeed=Math.max(0,(p.moveSpeed??0)-1.95*elapsed);
     p.hallMotion={x:0,z:0,at:stationTime};
     p.jogging=false;
@@ -521,7 +526,7 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
     return true;
   }
   const inHall=!!obstacles && !throughFlaps;
-  const [nextX,nextZ]=stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall);
+  const [nextX,nextZ]=stationSteeringStep(p,dx,dz,distance,elapsed,pace,stopAtGoal,inHall,adjustingPost);
   const fraction=Math.min(1,p.moveSpeed*elapsed/distance);
   let walkX=nextX,walkZ=nextZ;
   if(throughFlaps && !canWalkAt(walkX,walkZ)){
@@ -563,7 +568,7 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   }
   const next=toWorld(walkX,walkZ);
   let [bodyX,bodyZ]=stationResolveBodyContact(p,worldX,worldZ,next.x,next.z,people,elapsed,
-    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);},inHall);
+    stationTime??performance.now(),(x,z)=>{const point=fromWorld(x,z);return open(point.x,point.z);},inHall && !adjustingPost);
   ({x:walkX,z:walkZ}=fromWorld(bodyX,bodyZ));
   if(throughFlaps){
     const allowed=flapStepFraction(p,walkX,walkZ,elapsed);
@@ -576,14 +581,16 @@ function walkStationActor(p,x,z,elapsed,throughFlaps=false,pace=1,obstacles=null
   const movedX=walkX-p.x,movedZ=walkZ-p.z,moved=Math.hypot(movedX,movedZ);
   if(elapsed && moved+geometryTolerance<Math.hypot(nextX-p.x,nextZ-p.z))p.moveSpeed=Math.min(p.moveSpeed,moved/elapsed);
   p.jogging=!!p.running && moved>elapsed*.57;
-  if(moved>1e-6){
+  if(moved>1e-6 && !p.sideStep){
     const heading=Math.atan2(p.x-walkX,p.z-walkZ);
     // When slipping past someone, retain the intended travel direction.
     // Feet can step laterally while the shoulders turn through the gap.
     const passing=p.passContact?.until>stationTime;
     const target=stationBackingUp(p)?Math.atan2(p.x-p.hallYield.other.x,p.z-p.hallYield.other.z):
       passing?Math.atan2(-dx,-dz):heading;
-    p.facing+=angleDifference(target,p.facing)*(1-Math.exp(-elapsed*(passing?4:9)));
+    const turn=angleDifference(target,p.facing)*(1-Math.exp(-elapsed*(passing?4:9)));
+    const limit=elapsed*(p.stationRole?3.8:p.figure?.turnRate??5.8);
+    p.facing+=clamp(turn,-limit,limit);
   }
   p.x=walkX;
   p.z=walkZ;

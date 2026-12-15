@@ -134,16 +134,20 @@ function addFareRight(state){
   state.credits.push(right);
   return right;
 }
-function addFareCredit(state,kind,display){
+const creditSwitchMs=50;
+function addFareCredit(state,kind,display,now){
+  const replacing=model.extras.station_shinkansen && !state.credits.length && state.lastPassedCredit;
   const credit=Object.assign(addFareRight(state),{kind,display,announced:false});
   state.ticketInfo.push(credit);
+  if(replacing && now!=null)state.creditDisplayBlankUntil=now+creditSwitchMs;
   return credit;
 }
 // Ejection advances the display past older reads without spending their rights.
-function presentReturnedTicket(state,credit){
+function presentReturnedTicket(state,credit,now){
   const index=state.ticketInfo.indexOf(credit);
   if(index>0)state.ticketInfo.splice(0,index);
-  if(index>=0)state.creditDisplayBlankUntil=null;
+  if(index>0 && model.extras.station_shinkansen)state.creditDisplayBlankUntil=now+creditSwitchMs;
+  else if(index>=0 && !model.extras.station_shinkansen)state.creditDisplayBlankUntil=null;
 }
 function beginCardRead(state,side,kind,now,response="sf",cardId=null,debit=0){
   if(state.read || pendingUnfinished(state) || !fareAllowsNewRead(state,side))return false;
@@ -170,7 +174,7 @@ function advanceFare(state,now,occupied,readingTicket=false){
       if(retry)state.failedUnfinishedRetry=side;
       events.push(response);
     } else {
-      const credit=addFareCredit(state,kind,response==="pass"?"定期券":"ICカード");
+      const credit=addFareCredit(state,kind,response==="pass"?"定期券":"ICカード",now);
       credit.side=side;
       credit.cardId=cardId;
       credit.debit=debit;
@@ -191,7 +195,7 @@ function advanceFare(state,now,occupied,readingTicket=false){
     startFareError(state,unfinished.side,"unfinished",now,unfinished.trackId??null);
     events.push("unfinished-started");
   }
-  updateFareOccupancy(state,now,occupied);
+  updateFareOccupancy(state,now,occupied || readingTicket);
   const ordinaryIc=hasIcFareError(state);
   const clearAt=state.errorSoundEndsAt??state.errorMinimumUntil;
   const ticket=state.magneticErrorTicket;
@@ -269,7 +273,7 @@ function activateDeferredMagneticError(state){
   state.closeAt=state.lastPassedCredit=null;
 }
 
-function consumeFareCredit(state,credit,now){
+function consumeFareCredit(state,credit,now,mode){
   const index=credit?state.credits.indexOf(credit):-1;
   if(index<0)return false;
   state.credits.splice(index,1);
@@ -277,12 +281,15 @@ function consumeFareCredit(state,credit,now){
   // Track completion order can differ from the reservation order. Advance
   // the display once per debit, retaining the last record while rights remain.
   if(!state.credits.length){
-    state.lastPassedCredit=!state.surplus && shown && !shown.displayDismissed?shown:null;
+    // Overlapping reads also set surplus. That flag says nothing about
+    // whether the last one-way LCD result has finished its display hold.
+    const retain=model.extras.station_shinkansen?mode!=="both":!state.surplus;
+    state.lastPassedCredit=retain && shown && !shown.displayDismissed?shown:null;
     state.ticketInfo.length=0;
     state.creditDisplayBlankUntil=null;
   }else if(state.ticketInfo.length>1){
     state.ticketInfo.shift();
-    if(!model.extras.station_shinkansen)state.creditDisplayBlankUntil=now+50;
+    state.creditDisplayBlankUntil=now+creditSwitchMs;
   }
   if(credit===state.repeatCredit)clearCardRepeat(state);
   if(state.credits.length){
