@@ -280,6 +280,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       assert.equal(passenger.noTicket,unpaid || shortRead && !eg7000);
       if(eg7000 && (unpaid || shortRead)){
         assert(rear() && !["tickets-missing","touch-again"].includes(rear()));
+        if(shortRead)assert.equal(eg7000MonitorContent(activeLane(),side,"in",performance.now()).art,"touch-again");
         assert.equal(gateAudio().announcements.length,0);
       }
       if(unpaid)assert(activeLane().unpaidAlarm.held);

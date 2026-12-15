@@ -334,7 +334,9 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(screen("in"),"take-and-check");
     assert.equal(screen("out"),"expired-ticket");
     expired.phase="taken";
-    assert.equal(screen("in"),"check-display");
+    assert.equal(screen("in"),"take-and-check","Keep the traced gate illustration after pickup");
+    assert(!eg7000Lcd.screens["check-display"]);
+    assert(eg7000LcdMarkup(eg7000MonitorContent(lane,side,"in",now)).includes("ticket-gate-pickup-alert"));
     assert.equal(screen("out"),"expired-ticket");
     track.session.position.frontX=beam-dir*.02;
     assert.equal(screen("in"),"other-lane");
@@ -999,6 +1001,31 @@ module.exports=({context,assert,assertRecording,advance})=>{
    }else{
     advance(600);assert.equal(e.result().sound,undefined);
    }
+  }
+  if(family)for(const [response,art] of [["balance","ic-insufficient"],["unfinished","touch-again"],
+    ["declined","ic-staff"],["multiple-cards","too-many-ic"],["sequence",side==="rx"?"ic-no-entry":"ic-staff"]]){
+    e.fixture(side);
+    context.runTrafficTest(`
+      const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
+      const screen=(end,s=side)=>eg7000MonitorContent(lane,s,end,now);
+      fare.side=side;
+      const lead=Object.assign(addFareCredit(fare,"adult","きっぷ",now),{side,ticketType:"single",returnedTicketCount:2});
+      const rear=screen("out");
+      assert.equal(rear.art,"ticket-2");
+      errorTest.read(side,${JSON.stringify(response)});
+      const confirmed=now+${response==="unfinished"?500:150};
+      handleFareClock(confirmed-1);
+      assert.equal(screen("in").art,"take-ticket");
+      handleFareClock(confirmed);
+      assert.equal(screen("in").art,${JSON.stringify(art)});
+      assert.equal(screen("in",oppositeSide(side)),null);
+      assert.deepEqual(screen("out"),rear);
+      assert(!gateAudio().system && !restingFlapClosed(lane,farPair(side)));
+      consumeFareCredit(fare,lead,confirmed+1,lane.mode);
+      handleFareClock(confirmed+1);
+      assert.equal(screen("out").art,${JSON.stringify(art)});
+      assert.equal(screen("in").art,${JSON.stringify(art)});
+    `);
   }
   for(const response of ["balance","unfinished"])for(const delay of [400,1900,2000,2300]){
    e.fixture(side);

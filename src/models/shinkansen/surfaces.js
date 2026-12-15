@@ -269,8 +269,10 @@ function eg7000MonitorContent(lane,side,position,time){
     return position==="in"?{art:"other-lane",error:true}:null;
   }
   const showAlarm=alarm?.side===side && (alarm.breached || !oppositeCreditEntry(lane) && !ticketTransportBusy(lane) && !alarmHeld(lane));
+  // The reader reports a rejected touch immediately. The far display
+  // continues to serve the previous passenger until their credit clears.
   const fareError=state?.errorSide===side &&
-    (hasMagneticFareError(state) || !fareErrorHeld(state))?state.errorKind:null;
+    (position==="in" || hasMagneticFareError(state) || !fareErrorHeld(state))?state.errorKind:null;
   const error=fareError??(showAlarm?(alarm.kind==="fare-error"?alarm.fareError:alarm.kind):null);
   const mode=lane.mode;
   if(error){
@@ -281,11 +283,7 @@ function eg7000MonitorContent(lane,side,position,time){
       (showAlarm?alarm.track:null)??tracks.find(item=>item.session.side===side && !item.credit);
     if(!fareErrorHeld(state) && eg7000PassedEntranceNotice(track,side))
       return {art:"other-lane",error:true};
-    if(error.startsWith("magnetic-")){
-      const returning=errorTicket?.deferredError || errorTicket?.slot!=="inlet" &&
-        ["waiting-outlet","returning","ready"].includes(errorTicket?.phase);
-      return {art:returning?"take-and-check":"check-display",error:true};
-    }
+    if(error.startsWith("magnetic-"))return {art:"take-and-check",error:true};
     return eg7000ErrorContent(error,errorTicket,side,state?.errorDetail);
   }
 
@@ -452,6 +450,7 @@ function drawEg7000PassengerScreens(lane,time){
 }
 
 for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you",
-    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","other-lane","take-and-check","check-display","check-ticket","tickets-missing","touch-again"]){
+    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","other-lane","take-and-check","check-ticket","tickets-missing",
+    "touch-again","ic-insufficient","ic-staff","ic-no-entry","too-many-ic","check-reservation"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

@@ -43,7 +43,17 @@ module.exports=({context,elements,assert,advance})=>{
   run(`
     if(layoutLanes.length===1){resetLayoutDraft();addLayoutLane("dual");assert(commitLayoutDraft());}
     assert(layoutLanes.filter(lane=>lane.valid).length>1);
-    assert(layoutLanes.some(lane=>lane.valid && lane!==selectedLane() && !lane.fare));
+    globalThis.verifyIdleReaders=()=>{
+      let ready=0;
+      for(const lane of layoutLanes.filter(l=>l.valid))for(const side of laneSides){
+        const enabled=hasLaneReader(lane,side) && allows(side,lane) && gateHumanDetectionEnabled(lane);
+        assert.equal(operationIndicator(side,"ic",performance.now(),lane),enabled?"blue":"off",
+          "Reader state on lane "+laneNumber(lane)+" "+side);
+        if(enabled && lane!==selectedLane())ready++;
+      }
+      assert(ready>0,"Check readers on unselected lanes too");
+    };
+    verifyIdleReaders();
     render(performance.now());
   `);
   run(`
@@ -303,6 +313,7 @@ module.exports=({context,elements,assert,advance})=>{
   assert.equal(run("stationSerial"),created,"Stopping flow must not create later arrivals");
   assert(run("stationTraffic.size>0 && stationOperating && !stationAccepting"),"Stopping flow keeps station operation running");
   click("station-finish");
+  run("verifyIdleReaders()");
 
   if(run("stationUseShinkansen")){
     run(`

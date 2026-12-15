@@ -266,6 +266,9 @@ function positionLanes(){
       previous.delete(lane.id);
       relocateGateAudio(lane);
     }
+    // Every usable lane has a reader state before the first selection.
+    // Station operation snapshots and restores it for all lanes together.
+    if(lane.valid)lane.fare??=newFareState();
     lane.flapMotion??=newLaneFlaps(lane);
     layoutLanes.push(lane);
     for(const side of laneSides)attached.add(lane.faceData[side].id);
