@@ -267,8 +267,8 @@ module.exports=({context,assert,advance})=>{
       assert(chooseLane(0));
       assert(activeLane()!==alarmLane,"The test must switch to a different lane");
       assert(restingFlapClosed(alarmLane,"rx-end"));
-      assert.equal(idleOperationIndicator(alarmLane,"tx","led",performance.now()),"stop");
-      assert.equal(idleOperationIndicator(alarmLane,"tx","ic",performance.now()),"off");
+      assert.equal(gateIndicatorState(performance.now(),alarmLane,"tx","led"),"stop");
+      assert.equal(gateIndicatorState(performance.now(),alarmLane,"tx","ic"),"off");
     `);
     const background=context.backgroundAlarmLane;
     const first=background.unpaidAlarm.nextAt;

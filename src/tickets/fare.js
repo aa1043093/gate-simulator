@@ -2,7 +2,7 @@ function newFareState(){
   return {creditSerial:0,credits:[],ticketInfo:[], read:null, errorSide:null, errorKind:null, errorDetail:null, lastResponse:null, lastCard:null, lastDebit:0, closeAt:null, surplusAt:null,
           timedUnfinished:null, failedUnfinishedRetry:null, magneticErrorTicket:null, surplus:false, surplusDelayMs:surplusTimeoutMs, side:null,
           repeatCard:null,repeatTrack:null,repeatCredit:null,errorSoundPending:false,errorTrack:null,errorMinimumUntil:null,
-          errorWaitsForCredit:false,errorSoundEndsAt:null,errorStartedAt:null,creditDisplayBlankUntil:null,creditLampBlankUntil:null,
+          errorStartedAt:null,creditDisplayBlankUntil:null,creditLampBlankUntil:null,
           lastPassedCredit:null, errorTravelerLeft:false};
 }
 function clearCardRepeat(state){
@@ -72,6 +72,13 @@ const hasIcFareError=state=>icFareErrors.has(state.errorKind);
 const hasMagneticFareError=state=>state?.errorKind?.startsWith("magnetic-")===true;
 const fareAllowsNewRead=(state,side)=>!state.errorKind || state.errorKind==="unfinished" && state.errorSide===side;
 const tracksIcError=state=>hasIcFareError(state)||state.errorKind==="unfinished";
+// Prior approvals delay the gate warning, never the lifetime of the error.
+// A credit reserved by a traveler and a surplus credit have the same effect.
+function fareErrorHeld(state){
+  if(!state?.errorKind || !state.credits.length)return false;
+  if(tracksIcError(state) || state.errorKind==="magnetic-detection")return true;
+  return hasMagneticFareError(state) && state.errorKind!=="magnetic-jam" && state.side===state.errorSide;
+}
 function clearFareError(state,keepPending=false){
   const pending=keepPending?pendingUnfinished(state):null;
   state.errorSide=state.errorKind=null;
@@ -83,8 +90,6 @@ function clearFareError(state,keepPending=false){
   state.errorTrack=null;
   state.errorTravelerLeft=false;
   state.errorMinimumUntil=null;
-  state.errorWaitsForCredit=false;
-  state.errorSoundEndsAt=null;
   state.errorStartedAt=null;
 }
 function startFareError(state,side,kind,now,trackId=null){
@@ -94,12 +99,9 @@ function startFareError(state,side,kind,now,trackId=null){
   state.errorStartedAt=now;
   state.errorTrack=trackId;
   state.errorTravelerLeft=false;
-  const equipmentFault=kind==="magnetic-jam" || kind==="magnetic-detection";
-  state.errorMinimumUntil=equipmentFault?null:now+fareErrorMinimumMs;
-  state.errorWaitsForCredit=state.credits.length>0 && (kind==="magnetic-detection" || tracksIcError(state) ||
-    (model.extras.station_shinkansen || state.surplus) && hasMagneticFareError(state) && !equipmentFault && state.side===side);
+  state.errorMinimumUntil=tracksIcError(state)?now+fareErrorMinimumMs:null;
+  state.errorSoundPending=false;
   if(hasMagneticFareError(state))state.surplusAt=null;
-  state.errorSoundEndsAt=null;
 }
 
 function releaseFareTraveler(state,trackId){
@@ -167,7 +169,7 @@ function beginCardRead(state,side,kind,now,response="sf",cardId=null,debit=0){
   return true;
 }
 
-function advanceFare(state,now,occupied,readingTicket=false){
+function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=false){
   const events=[];
   if(state.read && now>=state.read.readyAt){
     const {side,kind,response,cardId,debit,retry,trackId,magneticOwner,journey}=state.read;
@@ -205,19 +207,17 @@ function advanceFare(state,now,occupied,readingTicket=false){
     events.push("unfinished-started");
   }
   updateFareOccupancy(state,now,occupied || readingTicket);
-  const ordinaryIc=hasIcFareError(state);
-  const clearAt=state.errorSoundEndsAt??state.errorMinimumUntil;
+  // A leader can still occupy the passage while the next customer stays
+  // outside. Only the error owner's track can postpone the outside timeout.
   const ticket=state.magneticErrorTicket;
-  const magneticOutside=hasMagneticFareError(state) && (state.errorTravelerLeft || state.errorTrack===null && !occupied);
-  const magneticCleared=magneticOutside && ticket && (ticket.phase==="taken" || ticket.phase==="retracted");
-  const mayExpire=ordinaryIc ? state.errorTrack===null &&
-    (!state.errorWaitsForCredit || state.errorSoundEndsAt!==null) :
-    state.errorKind==="unfinished" && !state.errorWaitsForCredit && state.errorTrack===null && !occupied;
-  if(magneticCleared || clearAt!==null && now>=clearAt && mayExpire && !state.read &&
-      !(state.errorKind==="unfinished" && pendingUnfinished(state))){
+  const magneticOutside=state.errorTravelerLeft || (state.errorTrack===null && !magneticOwnerInside);
+  const magneticCleared=magneticOutside && (ticket?.phase==="taken" || ticket?.phase==="retracted");
+  const icExpired=state.errorMinimumUntil!==null && now>=state.errorMinimumUntil && state.errorTrack===null;
+  if(magneticCleared || icExpired){
     const kind=state.errorKind;
     const resumedSurplus=magneticCleared && state.surplus && state.credits.length;
-    clearFareError(state,kind!=="unfinished");
+    // A retry still being read has its own deadline.
+    clearFareError(state,true);
     if(magneticCleared)updateFareOccupancy(state,now,occupied,resumedSurplus?surplusAfterTicketErrorMs:surplusTimeoutMs);
     if(state.repeatCredit===null)clearCardRepeat(state);
     events.push(kind==="unfinished"?"unfinished-cleared":"error-cleared");
@@ -229,7 +229,6 @@ function advanceFare(state,now,occupied,readingTicket=false){
     state.surplusAt=null;
     state.creditDisplayBlankUntil=state.creditLampBlankUntil=null;
     state.lastPassedCredit=null;
-    activateDeferredGateError(state,now);
     events.push("expired");
   }
   if(state.closeAt!==null && now>=state.closeAt && !occupied && !(model.extras.station_shinkansen && (readingTicket || state.read))){
@@ -241,10 +240,6 @@ function advanceFare(state,now,occupied,readingTicket=false){
 }
 
 function updateFareOccupancy(state,now,occupied,delay=surplusTimeoutMs){
-  const unfinished=state.timedUnfinished;
-  if(unfinished?.active){
-    unfinished.endsAt=occupied?null:state.errorMinimumUntil;
-  }
   if(!state.credits.length)state.surplus=false;
   if(occupied || state.read || pendingUnfinished(state) || hasMagneticFareError(state) ||
      !state.credits.length || state.credits.some(credit=>credit.awaitingPickup))state.surplusAt=null;
@@ -262,7 +257,7 @@ function releaseCardRead(state,now){
   // Keep the opposing side interlocked until this read actually succeeds
   // or the unfinished alarm expires.
   const startsAt=Math.max(now,detectedAt+unfinishedDelayMs);
-  state.timedUnfinished={side,cardId,trackId,stationActor,stationPlayer,holdMs:Math.round(now-detectedAt),startsAt,endsAt:null,active:false};
+  state.timedUnfinished={side,cardId,trackId,stationActor,stationPlayer,holdMs:Math.round(now-detectedAt),startsAt,active:false};
   return true;
 }
 
@@ -276,19 +271,10 @@ function markFareSurplus(state){
   state.surplus=true;
 }
 
-function activateDeferredGateError(state,now){
-  if(!state.errorWaitsForCredit)return;
-  // A short read can outlast the outside timeout while earlier riders pass.
-  // Start that timeout only once the lane can actually announce the retry.
-  if(state.errorKind==="unfinished")state.errorMinimumUntil=now+fareErrorMinimumMs;
-  else if(!hasMagneticFareError(state))return;
-  state.errorWaitsForCredit=false;
-  state.closeAt=state.lastPassedCredit=null;
-}
-
 function consumeFareCredit(state,credit,now,mode){
   const index=credit?state.credits.indexOf(credit):-1;
   if(index<0)return false;
+  const heldError=fareErrorHeld(state);
   state.credits.splice(index,1);
   const shown=state.ticketInfo[0];
   // Track completion order can differ from the reservation order. Advance
@@ -296,7 +282,7 @@ function consumeFareCredit(state,credit,now,mode){
   if(!state.credits.length){
     // Overlapping reads also set surplus. In one-way operation the final
     // record still drives the roof lamps (and the Shinkansen rear LCD).
-    state.lastPassedCredit=mode!=="both" && shown && !shown.displayDismissed?shown:null;
+    state.lastPassedCredit=!heldError && mode!=="both" && shown && !shown.displayDismissed?shown:null;
     state.ticketInfo.length=0;
     if(!state.lastPassedCredit)state.creditDisplayBlankUntil=state.creditLampBlankUntil=null;
   }else if(state.ticketInfo.length>1){
@@ -310,8 +296,7 @@ function consumeFareCredit(state,credit,now,mode){
     updateFareOccupancy(state,now,false);
   } else {
     state.surplus=false;
-    state.closeAt=now+fareFlapCloseMs;
-    activateDeferredGateError(state,now);
+    state.closeAt=heldError?null:now+fareFlapCloseMs;
   }
   return true;
 }

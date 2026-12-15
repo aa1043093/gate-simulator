@@ -16,26 +16,36 @@ for(const side of ['tx','rx'])for(const response of ['declined','sequence','bala
  }
  {
   const {s,at}=error();
-  if(response!=='unfinished')s.errorTrack=1;
+  s.errorTrack=1;
   api.advanceFare(s,at+1000,true);api.advanceFare(s,at+2500,true);
   assert.equal(s.errorKind,response);
-  if(response==='unfinished')api.advanceFare(s,at+2501,false);
-  else{
-   assert.equal(api.releaseFareTraveler(s,2),false);
-   assert.equal(api.releaseFareTraveler(s,1),true);
-  }
+  assert.equal(api.releaseFareTraveler(s,2),false);
+  assert.equal(api.releaseFareTraveler(s,1),true);
   assert.equal(s.errorKind,null);
  }
  {
   const {s,at}=error();
-  if(response==='unfinished'){
-   api.advanceFare(s,at+500,true);api.advanceFare(s,at+1200,false);
-   assert.equal(s.errorKind,response);api.advanceFare(s,at+2000,false);
-  }else{
-   s.errorTrack=1;
-   assert.equal(api.releaseFareTraveler(s,1),true);
-  }
+  s.errorTrack=1;
+  assert.equal(api.releaseFareTraveler(s,1),true);
   assert.equal(s.errorKind,null);
+ }
+ {
+  const {s,at}=error();
+  api.advanceFare(s,at+1999,true);
+  assert.equal(s.errorKind,response);
+  api.advanceFare(s,at+2000,true);
+  assert.equal(s.errorKind,null,"Another person still occupying the passage cannot extend an outside error");
+ }
+ if(response==="unfinished")for(const short of [false,true]){
+  const {s,at}=error();
+  assert(api.beginCardRead(s,side,"adult",at+1900,"balance","B"));
+  if(short)api.releaseCardRead(s,at+1950);
+  api.advanceFare(s,at+2000,false);
+  assert.equal(s.errorKind,null,"Starting a retry does not extend the first timeout");
+  const next=at+(short?2400:2050);
+  api.advanceFare(s,next,false);
+  assert.equal(s.errorKind,short?"unfinished":"balance");
+  assert.equal(s.errorMinimumUntil,next+2000);
  }
 }
 {

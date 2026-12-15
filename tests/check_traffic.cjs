@@ -91,7 +91,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
     assert(beginCardRead(fare,"tx","adult",performance.now(),"sf","A"));
     releaseCardRead(fare,performance.now()+50);
     handleFareClock(performance.now()+500);
-    assert(fare.timedUnfinished.endsAt!==null);
+    assert.equal(fare.errorMinimumUntil,fare.errorStartedAt+2000);
     assert(beginCardRead(fare,"tx","adult",performance.now()+600,"sf","A"),
       "The two-second outside timeout must not block an unfinished retry");
 

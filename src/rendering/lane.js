@@ -176,7 +176,7 @@ function processSensorFrame(blocked,results,now){
       const hasCredit=!!credit;
       // Available credits are FIFO. Ownership of the paper being returned
       // cannot suppress a paid detection against an older, unassigned credit.
-      const priorCreditAvailable=fare.errorWaitsForCredit &&
+      const priorCreditAvailable=fareErrorHeld(fare) &&
         (hasIcFareError(fare) && fare.errorTrack!==traveler.id ||
          hasMagneticFareError(fare) && fare.side===event.side);
       const assignedBeforeError=hasCredit && traveler.credit===credit;
@@ -256,36 +256,22 @@ function checkAdmissionRetreat(blocked,now){
   }
 }
 
-function operationIndicator(side,part,time){
-  const reset=activeLane().reset;
+function operationIndicator(side,part,time,lane=activeLane()){
+  const {reset,fare:state}=lane;
   if(reset)return part==="led"?resetLedState:reset.lamps[side][part]??"off";
-  const p=passenger;
-  const available=canRead(side);
-  const sensorError=activeSensorSide();
   if(part==="led"){
-    if(!hasCabinetSignals(activeLane().faceData[side]))return "off";
-    const creditAllows=!fare.credits.length || side===fare.side;
-    return gateHumanDetectionEnabled(activeLane())&&allows(side)&&creditAllows&&!magneticPickupLocked(activeLane())&&!sensorError&&!oppositeIcError(fare,side)&&!ordinaryFareError()&&
-      p?.blockSide!==side?"arrow":"stop";
+    if(!hasCabinetSignals(lane.faceData[side]))return "off";
+    const creditAllows=!state?.credits.length || side===state.side;
+    return gateHumanDetectionEnabled(lane) && allows(side,lane) && creditAllows && !magneticPickupLocked(lane) &&
+      !activeSensorSide(lane) && !oppositeIcError(state,side) &&
+      (!state?.errorKind || state.errorKind==="unfinished" && fareErrorHeld(state))?"arrow":"stop";
   }
   if(part==="ic"){
-    if(fare.errorSide===side && hasLaneReader(activeLane(),side))return hasMagneticFareError(fare)?"off":fareErrorColor(fare,time);
-    if(!available || (fare.read??pendingUnfinished(fare))?.side===side)return "off";
-    return "blue";
+    if(state?.errorSide===side && hasLaneReader(lane,side))return hasMagneticFareError(state)?"off":fareErrorColor(state,time);
+    return canRead(side,lane) && (state.read??pendingUnfinished(state))?.side!==side?"blue":"off";
   }
-  if(part.startsWith("window-led-"))return operatingWindowIndicator(activeLane(),side,part,time);
+  if(part.startsWith("window-led-"))return operatingWindowIndicator(lane,side,part,time);
   return "off";
-}
-function idleOperationIndicator(lane,side,part,time){
-  const state=lane.fare;
-  if(part==="ic" && state?.errorSide===side && hasLaneReader(lane,side))return hasMagneticFareError(state)?"off":fareErrorColor(state,time);
-  const allowed=gateHumanDetectionEnabled(lane) && (lane.mode==="both" || lane.mode===(side==="tx"?"entry":"exit")) &&
-    !magneticPickupLocked(lane) && (!state?.errorKind || state.errorKind==="unfinished" && state.errorSide===side) &&
-    !lane.unpaidAlarm && (!state?.credits.length || state.side===side);
-  if(part==="led")return allowed?"arrow":"stop";
-  if(!allowed || ticketTransportBusy(lane) || magneticReaderHeld(lane,side) ||
-    (state?.read??pendingUnfinished(state))?.side===side)return "off";
-  return "blue";
 }
 function fareErrorColor(state,time){
   const start=state.errorStartedAt??time;
@@ -301,7 +287,7 @@ function operatingWindowIndicator(lane,side,part,time){
 }
 function operatingWindowColor(lane,side,part,time,sensorError,unpaidEntering=null){
   const color=windowIndicator(lane.fare,side,part,time,sensorError,unpaidEntering);
-  if(color==="blue" && model.extras.station_shinkansen && !lane.fare?.errorWaitsForCredit &&
+  if(color==="blue" && model.extras.station_shinkansen && !fareErrorHeld(lane.fare) &&
     !shinkansenDisplayedCredit(lane))return "off";
   return color;
 }
@@ -338,7 +324,7 @@ function operatingRoofLamp(side,part,time,lane=activeLane()){
   if(lane.reset)return resetRoofLamp(lane,side,part);
   const state=lane.fare,alarm=lane.unpaidAlarm;
   if(state?.errorKind==="magnetic-jam" || state?.errorKind==="magnetic-detection")return state.errorSide===side && part==="top-red" && jamBlinkOn(state,time);
-  if(state?.errorSide && !(state.errorWaitsForCredit && state.credits.length))return state.errorSide===side && part==="top-red";
+  if(state?.errorSide && !fareErrorHeld(state))return state.errorSide===side && part==="top-red";
   if(alarm && !(lane===activeLane()?sensorAlarmHidden():alarm.held))return side===alarm.side && part==="top-red";
   const lampStart=lane.rainbowLamps?.[side];
   if(lampStart!=null && time-lampStart<rainbowDurationMs)

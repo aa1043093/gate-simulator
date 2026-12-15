@@ -116,7 +116,7 @@ function eg40MonitorContent(lane,side,time){
   const state=lane.fare,alarm=lane.unpaidAlarm;
   const showSensorError=alarm?.side===side && !oppositeCreditEntry(lane) &&
     !ticketTransportBusy(lane) && (lane===activeLane()?!alarmHeld():!alarm.held);
-  const currentError=state?.errorSide===side && !(state.errorWaitsForCredit && state.credits.length)?state.errorKind:null;
+  const currentError=state?.errorSide===side && !fareErrorHeld(state)?state.errorKind:null;
   const fareError=currentError??(alarm?.side===side?alarm.fareError:null);
   const error=showSensorError && alarm.kind!=="fare-error"?alarm.kind:fareError;
   const diagnostic=gateDiagnosticDisplay(lane,side,"out",time);

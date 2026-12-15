@@ -419,7 +419,7 @@ function advancePassageWarning(lane,now){
     schedule();
     return;
   }
-  if(lane.fare?.errorWaitsForCredit && lane.fare.credits.length)return;
+  if(fareErrorHeld(lane.fare))return;
   const opposing=oppositeCreditEntry(lane);
   if(opposing && !model.extras.station_shinkansen)return;
   const audio=gateAudio(lane);

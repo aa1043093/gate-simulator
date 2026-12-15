@@ -14,8 +14,7 @@ function stepPassenger(time){
     advanceIdleLanes(time);
     handleFareClock(time);
     if(pendingLaneMode!==null && !activeLane().reset && !passage.side && !fare.read && !pendingUnfinished(fare))applyLaneMode(pendingLaneMode);
-    const timedError=fare.errorMinimumUntil!==null && (!hasIcFareError(fare) ||
-      (fare.errorTrack===null && (!fare.errorWaitsForCredit || fare.errorSoundEndsAt!==null)));
+    const timedError=fare.errorMinimumUntil!==null && fare.errorTrack===null;
     if(fare.read || fare.timedUnfinished || timedError || fare.closeAt!==null || fare.surplusAt!==null)schedule();
   }
   if(!passenger)return;

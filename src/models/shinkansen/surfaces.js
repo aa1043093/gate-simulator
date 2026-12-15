@@ -270,7 +270,7 @@ function eg7000MonitorContent(lane,side,position,time){
   }
   const showAlarm=alarm?.side===side && (alarm.breached || !oppositeCreditEntry(lane) && !ticketTransportBusy(lane) && !alarmHeld(lane));
   const fareError=state?.errorSide===side &&
-    (hasMagneticFareError(state) || !(state.errorWaitsForCredit && state.credits.length))?state.errorKind:null;
+    (hasMagneticFareError(state) || !fareErrorHeld(state))?state.errorKind:null;
   const error=fareError??(showAlarm?(alarm.kind==="fare-error"?alarm.fareError:alarm.kind):null);
   const mode=lane.mode;
   if(error){
@@ -279,7 +279,7 @@ function eg7000MonitorContent(lane,side,position,time){
     const errorTrackId=state?.errorTrack??errorTicket?.trackId;
     const track=errorTrackId!=null?tracks.find(item=>item.id===errorTrackId):
       (showAlarm?alarm.track:null)??tracks.find(item=>item.session.side===side && !item.credit);
-    if(!(state.errorWaitsForCredit && state.credits.length) && eg7000PassedEntranceNotice(track,side))
+    if(!fareErrorHeld(state) && eg7000PassedEntranceNotice(track,side))
       return {art:"other-lane",error:true};
     if(error.startsWith("magnetic-")){
       const returning=errorTicket?.deferredError || errorTicket?.slot!=="inlet" &&

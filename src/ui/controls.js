@@ -462,8 +462,8 @@ function handleFareClock(now){
   const unfinished=fare.timedUnfinished;
   if(unfinished && unfinished.trackId==null)unfinished.trackId=readerTrackedTraveler(unfinished.side)?.id??null;
   const previousError=fare.errorKind;
-  const events=advanceFare(fare,now,fareOccupied() || magneticErrorTravelerPresent(activeLane(),fare.magneticErrorTicket),
-    activeLane().ticketHandler?.phase==="reading");
+  const events=advanceFare(fare,now,fareOccupied(),activeLane().ticketHandler?.phase==="reading",
+    magneticErrorTravelerPresent(activeLane(),fare.magneticErrorTicket));
   if(request && events.some(event=>["read","declined","sequence","balance"].includes(event))){
     for(const lane of layoutLanes){
       if(lane!==activeLane() && lane.fare?.repeatCard===request.cardId)clearCardRepeat(lane.fare);
@@ -563,29 +563,25 @@ const fareErrorVoices={
 function serviceFareErrorSound(lane){
   const state=lane.fare;
   if(!state?.errorSoundPending || !state.errorSide || lane.reset || lane.unpaidAlarm?.breached)return false;
-  if(state.errorWaitsForCredit && state.credits.length)return false;
+  if(fareErrorHeld(state))return false;
   if(state.errorKind==="unfinished"){
     state.errorSoundPending=false;
     if(!state.timedUnfinished?.active)return false;
     playUnfinishedResponse(lane,state);
     return true;
   }
-  const kind=state.errorKind, deadline=state.errorMinimumUntil;
+  const kind=state.errorKind, startedAt=state.errorStartedAt;
   if(state.magneticErrorTicket?.deferredError && ["ticket-female","ticket-male"].includes(gateAudio(lane).system?.kind))
     stopGateSystemAudio(lane,true);
   const currentError=()=>lane.fare===state && !lane.reset &&
-    state.errorKind===kind && state.errorMinimumUntil===deadline;
+    state.errorKind===kind && state.errorStartedAt===startedAt;
   const side=state.errorSide;
   const voice=fareErrorVoices[kind];
   state.errorSoundPending=!passageErrorChime(()=>{
     if(voice && recordings[voice] && currentError()){
       queueGateAnnouncement(lane,{kind:voice,side,at:performance.now()+500,canStart:currentError,continuation:true,repeatMs:gateRepeatGapMs});
     }
-  },false,startedAt=>{
-    if(!currentError() || !state.errorWaitsForCredit || state.errorTrack!==null)return;
-    state.errorSoundEndsAt=startedAt+recordingDuration("error");
-    schedule();
-  },currentError,lane);
+  },false,null,currentError,lane);
   if(state.errorSoundPending)schedule();
   return true;
 }

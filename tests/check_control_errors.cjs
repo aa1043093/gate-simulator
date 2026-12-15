@@ -52,14 +52,12 @@ module.exports=({context,assert,assertRecording,advance})=>{
     pending:fare.errorSoundPending,track:fare.errorTrack,sound:gateAudio().system?.kind,
     electronic:[...gateSoundOutput(activeLane(),"ic").sources].filter(source=>source.buffer.sampleRate===touchSampleRate &&
       source.buffer.samples.length===282*touchSamplesPerMs).length,
-    soundEndsAt:fare.errorSoundEndsAt,
     monitor:byId("gate-error").textContent,ic:operationIndicator(byId("passenger-entry").value,"ic",performance.now())});
   globalThis.errorTest={fixture,frame,read,result,
    predecessor(){return addFareCredit(fare,"adult","ICカード");},
    predecessorExits(credit){
     consumeFareCredit(fare,credit,performance.now());
     handleFareClock(performance.now());
-    return fare.errorSoundEndsAt===null?null:fare.errorSoundEndsAt-performance.now();
    },
    enter(side){frame([boundaryBeams[side],lowerPassageBeams[side]]);},
    retreat(side){frame([boundaryBeams[side]]);frame([]);},
@@ -747,7 +745,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
        if(${retreat}){
          advanceMagneticHandlers(bad.readyAt,[lane]);
          assert(removeReadyMagneticFromOutlet(lane,bad));
-         advanceFare(fare,bad.readyAt+1,true);
+         advanceFare(fare,bad.readyAt+1,true,false,true);
          assert.equal(eg7000MonitorContent(lane,"tx","in",bad.readyAt+1).art,"take-and-check");
          advanceFare(fare,bad.readyAt+2,false);
          assert.equal(fare.errorKind,null);
@@ -930,13 +928,28 @@ module.exports=({context,assert,assertRecording,advance})=>{
     advance(600);assert.equal(e.result().sound,undefined);
    }
   }
-  e.fixture(side);let leader=e.predecessor();e.read(side,'balance');advance(150);
-  assert.equal(e.result().pending,true);assert.equal(e.result().sound,undefined);
-  advance(2300);assert.equal(e.result().kind,'balance');
-  const chime=e.predecessorExits(leader);assert(chime>0);
-  assert.equal(e.result().sound,'error');
-  advance(chime-1);assert.equal(e.result().kind,'balance');advance(2);assert.equal(e.result().kind,null);
-
+  for(const response of ["balance","unfinished"])for(const delay of [400,1900,2000,2300]){
+   e.fixture(side);
+   const leader=e.predecessor();
+   e.read(side,response);advance(response==="unfinished"?500:150);
+   assert.equal(e.result().pending,true);assert.equal(e.result().sound,undefined);
+   const deadline=e.result().until;
+   if(delay<2000){
+    advance(delay);e.predecessorExits(leader);
+    assert.equal(e.result().sound,response==="balance" || family?"error":undefined);
+    assert.equal(e.result().until,deadline);
+    advance(1999-delay);
+   }else advance(1999);
+   assert.equal(e.result().kind,response);
+   advance(1);assert.equal(e.result().kind,null);
+   if(delay>=2000){
+    if(delay>2000)advance(delay-2000);
+    e.predecessorExits(leader);
+    assert.equal(e.result().sound,undefined);
+    assert(!e.result().pending);
+   }
+  }
+  let leader;
   e.fixture(side);leader=e.predecessor();e.enter(side);e.read(side,'balance');advance(150);
   e.retreat(side);assert.equal(e.result().kind,null);e.predecessorExits(leader);
   assert.equal(e.result().sound,undefined,"Leaving before the leader must cancel the deferred chime");
@@ -951,7 +964,6 @@ module.exports=({context,assert,assertRecording,advance})=>{
    const start=fare.errorStartedAt;
    for(const [elapsed,color] of [[0,"red"],[275,"off"],[550,"red"]]){
      assert.equal(gateIndicatorState(start+elapsed,lane,side,"ic"),color);
-     assert.equal(idleOperationIndicator(lane,side,"ic",start+elapsed),color);
    }
    assert.equal(monitorLaneState(lane,activeLaneIndex).status,"","The board stays clear before an unfinished traveler triggers the flap");
    assert.equal(flapPositions[farPair(side)].to,1);
@@ -1524,5 +1536,68 @@ module.exports=({context,assert,assertRecording,advance})=>{
    }
   }
  `);
- console.log('両方向のICエラーについて、通路外2秒・本人の退出即解除・先行者がいる3ケース・処理未了の赤点滅と閉扉後の再タッチを確認');
+ context.runTrafficTest(`
+  resetLayoutDraft();
+  for(let i=0;i<3;i++)addLayoutLane("dual");
+  commitLayoutDraft();
+  for(const side of ["tx","rx"])for(const takeFirst of [true,false]){
+   errorTest.fixture(side);
+   const lane=activeLane(),now=performance.now();
+   fare.side=side;
+   const lead=Object.assign(addFareCredit(fare,"adult","ICカード",now),{side});
+   const t=newSensorTraveler(newPassage());
+   Object.assign(t.session,{side,lowerSeen:true,credit:lead});
+   t.credit=lead;
+   passage.traffic={tracks:[t]};
+   const ticket=lane.ticketHandler={phase:"reading",side,owner:passenger.magneticOwner,media:{type:"expired",kind:"adult",count:1}};
+   magneticReadResult(lane,ticket,now);
+   assert.equal(fare.errorKind,"magnetic-expired");
+   assert.equal(fare.errorTrack,null);
+   assert(fare.errorSoundPending);
+   assert.equal(gateBlockedSide(lane),null);
+   assert(!gateAudio(lane).system);
+   advanceMagneticHandlers(ticket.readyAt,[lane]);
+   assert.equal(ticket.phase,"ready");
+   const lamps=()=>["window-led-high","window-led-low"].map(part=>operatingWindowIndicator(lane,side,part,ticket.readyAt));
+   assert.deepEqual(lamps(),["red","blue"]);
+   if(takeFirst){
+     // Only the ticket disappears. No new person enters or clears the lane.
+     assert(fareOccupied());
+     assert(removeReadyMagneticFromOutlet(lane,ticket));
+     handleFareClock(ticket.readyAt);
+     assert.equal(fare.errorKind,null);
+     assert(fare.credits.includes(lead));
+     assert.equal(fare.errorSoundPending,false);
+   }
+   t.done=true;
+   consumeFareCredit(fare,lead,ticket.readyAt+100,lane.mode);
+   handleFareClock(ticket.readyAt+100);
+   assert.equal(gateAudio(lane).system?.kind,takeFirst?undefined:"error");
+   if(!takeFirst){
+     assert.deepEqual(lamps(),["red","red"]);
+     assert.equal(ticket.phase,"ready");
+     assert(removeReadyMagneticFromOutlet(lane,ticket));
+     handleFareClock(ticket.readyAt+101);
+     assert.equal(fare.errorKind,null);
+   }
+  }
+  for(const side of ["tx","rx"]){
+    errorTest.fixture(side);
+    const lane=activeLane(), now=performance.now();
+    errorTest.read(side,"unfinished");
+    handleFareClock(now+500);
+    const indicators=()=>[side,oppositeSide(side)].flatMap(s=>
+      ["led","ic"].map(part=>gateIndicatorState(now+500,lane,s,part)));
+    const before=indicators();
+    assert.deepEqual(before,["stop","red","stop","off"]);
+    assert(chooseLane(0));
+    assert.notEqual(activeLane(),lane);
+    assert.deepEqual(indicators(),before);
+    advanceIdleLanes(now+2499);
+    assert.equal(lane.fare.errorKind,"unfinished");
+    advanceIdleLanes(now+2500);
+    assert.equal(lane.fare.errorKind,null);
+  }
+ `);
+ console.log('両方向のICエラー発生から2秒、本人の退出、先行者の通過と券のみの抜き取り、号機切替、閉扉後の再タッチを確認');
 };

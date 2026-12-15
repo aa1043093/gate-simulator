@@ -343,7 +343,7 @@ function dismissUnclaimedTicketDisplay(lane,ticket){
   if(fare.lastPassedCredit===credit)fare.lastPassedCredit=null;
 }
 
-function finishMagneticTake(lane,ticket){
+function finishMagneticTake(lane,ticket,now=stationTime??performance.now()){
   const {traveler}=lane.ticketPickup;
   lane.ticketPickup=null;
   if(lane!==activeLane() || (!stationLaneContext && traveler!==passenger) || !["ready","floor"].includes(ticket.phase))return;
@@ -367,7 +367,7 @@ function finishMagneticTake(lane,ticket){
   if(ticket.ex)logEvent("EX","EXご利用票を受け取り",{traveler:traveler.number,...ticket.ex});
   else logEvent("磁気券","受け取り",{lane:laneNumber(lane),side:ticket.side,slot:ticket.slot,
     otherTraveler:ticket.owner!==traveler.magneticOwner});
-  if(ticket===lane.fare.magneticErrorTicket)handleFareClock(performance.now());
+  if(ticket===lane.fare.magneticErrorTicket)handleFareClock(now);
   syncMagneticShutters([lane]);
   applyStandby();
   syncControlAvailability();
@@ -445,7 +445,7 @@ function magneticReadResult(lane,ticket,now){
     state.errorTravelerLeft=live && ticket.trackId!=null && !track;
     // Passage on an older credit is not departure of this ticket's owner.
     // Keep the origin on the physical ticket even after that credit is spent.
-    ticket.deferredError=state.errorWaitsForCredit;
+    ticket.deferredError=fareErrorHeld(state);
     ticket.errorKind=state.errorKind;
     state.magneticErrorTicket=ticket;
     if(traveler)noteStationGateFareError(traveler,lane,ticket.side,now,ticket.errorKind);
@@ -639,7 +639,7 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
     let changed=false,read=false;
     const pickup=lane.ticketPickup;
     if(pickup){
-      if(now>=pickup.at)finishMagneticTake(lane,pickup.ticket);
+      if(now>=pickup.at)finishMagneticTake(lane,pickup.ticket,now);
       else schedule();
     }
     for(const ticket of outletTickets(lane)){

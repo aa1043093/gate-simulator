@@ -425,7 +425,10 @@ const isOperating=()=>byId("operation-mode").value==="operate";
 const cabinetLabel=side=>side==="tx"?"右側筐体":"左側筐体";
 const endLabel=side=>stationIsTransfer()?stationSideLabel(side):
   side==="tx"?"入場側・改札外":"出場側・改札内";
-const allows=side=>activeLane().valid && (laneMode==="both" || (side==="tx"?laneMode==="entry":laneMode==="exit"));
+function allows(side,lane=activeLane()){
+  const mode=lane===activeLane()?laneMode:lane.mode;
+  return lane.valid && (mode==="both" || mode===(side==="tx"?"entry":"exit"));
+}
 const laneResetDurationMs=2000;
 // Provisional EG-7000 timing from the station observation.
 const breakthroughDurationMs=35000,breakthroughPeriodMs=1900;
@@ -437,10 +440,13 @@ function unfinishedRetryAlarm(lane,side){
     alarm.entrySide===side && alarm.side===side && state.errorKind==="unfinished" && state.errorSide===side &&
     (state.errorTrack==null || state.errorTrack===alarm.track.id)?alarm:null;
 }
-const canRead=side=>gateHumanDetectionEnabled(activeLane())&&!activeLane().reset&&(!activeLane().unpaidAlarm||!!unfinishedRetryAlarm(activeLane(),side))&&
-  !magneticPickupLocked(activeLane())&&!magneticReaderHeld(activeLane(),side)&&
-  !ticketTransportBusy(activeLane())&&hasLaneReader(activeLane(),side)&&allows(side)&&fareAllowsNewRead(fare,side)&&
-  (!fare.credits.length || side===fare.side);
+function canRead(side,lane=activeLane()){
+  const state=lane.fare;
+  return !!state && gateHumanDetectionEnabled(lane) && !lane.reset && (!lane.unpaidAlarm || !!unfinishedRetryAlarm(lane,side)) &&
+    !magneticPickupLocked(lane) && !magneticReaderHeld(lane,side) && !ticketTransportBusy(lane) &&
+    hasLaneReader(lane,side) && allows(side,lane) && fareAllowsNewRead(state,side) &&
+    (!state.credits.length || side===state.side);
+}
 const insideGateHousing=(person,lane)=>Math.abs(person.x)<=.5 && inLane(person.z,lane);
 const fareOccupied=()=>liveSensorTravelers().some(traveler=>traveler.session.lowerSeen) ||
   [...blockedThrough].some(id=>lowerTrackingBeams.has(id));
@@ -467,7 +473,7 @@ function gateBlockedSide(lane=activeLane()){
   const alarm=lane.unpaidAlarm,state=lane.fare;
   if(alarm && !alarmHeld(lane))return alarm.side;
   if(state?.errorKind && state.errorKind!=="unfinished"){
-    if(state.errorWaitsForCredit && state.credits.length)return null;
+    if(fareErrorHeld(state))return null;
     const session=lane===activeLane()?passage:stationTraffic.get(lane.id)?.passage;
     if(session && activeSensorTravelers(session).some(traveler=>traveler.credit && state.credits.includes(traveler.credit)))return null;
     return state.errorSide;

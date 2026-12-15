@@ -50,8 +50,7 @@ const resetLedState=model.extras.reset_led??"stop";
 function gateIndicatorState(time,lane,side,kind){
   if(lane.reset)return kind==="ic"?lane.reset.lamps[side].ic:resetLedState;
   if(!lane.valid)return kind==="ic"?"off":"stop";
-  if(lane!==activeLane())return idleOperationIndicator(lane,side,kind,time);
-  return isOperating()?operationIndicator(side,kind,time):byId(side+"-"+kind).value;
+  return lane!==activeLane() || isOperating()?operationIndicator(side,kind,time,lane):byId(side+"-"+kind).value;
 }
 function mountedRouteDisplay(lane,face){
   const shape=faceUsesWideHousing(lane,face)?"wide":"standard";
