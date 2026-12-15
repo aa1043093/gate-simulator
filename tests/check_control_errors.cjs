@@ -1062,12 +1062,39 @@ module.exports=({context,assert,assertRecording,advance})=>{
   e.predecessorExits(leader);assert.equal(e.result().sound,'error');
   e.retreat(side);assert.equal(e.result().kind,null);
   assert.equal(e.result().sound,'error',"A started chime finishes despite a subsequent exit");
+  if(!family){
+    e.fixture(side);
+    context.runTrafficTest(`
+      const lane=activeLane(),side=${JSON.stringify(side)};
+      fare.side=side;
+      const prior=addFareCredit(fare,"child","ICカード");
+      errorTest.read(side,"unfinished");
+      const now=performance.now()+500;
+      handleFareClock(now);
+      const check=(at,count)=>{
+        const windows=laneSides.flatMap(s=>["low","center","high"].map(zone=>
+          operatingWindowIndicator(lane,s,"window-led-"+zone,at)));
+        assert.equal(windows.filter(color=>color==="red").length,count);
+        for(const s of laneSides)assert(!operatingRoofLamp(s,"top-red",at,lane),
+          "EG40 retry blink alone cannot light the roof, including on the dark half-cycle");
+      };
+      check(now,2);check(now+275,0);
+      assert(operatingRoofLamp(side,"top-white",now,lane),"Keep the prior child's independent indicator");
+      consumeFareCredit(fare,prior,now+400,lane.mode);
+      handleFareClock(now+550);
+      check(now+550,4);check(now+825,0);
+      beginLaneReset(lane,now+900,"試験");
+      assert(!operatingRoofLamp(side,"top-red",now+900,lane),"Reset must not capture a phantom red alarm");
+    `);
+  }
   e.fixture(side);e.read(side,'unfinished');advance(500);
   context.runTrafficTest(`
    const side=${JSON.stringify(side)}, lane=activeLane();
    const start=fare.errorStartedAt;
    for(const [elapsed,color] of [[0,"red"],[275,"off"],[550,"red"]]){
      assert.equal(gateIndicatorState(start+elapsed,lane,side,"ic"),color);
+     assert.equal(operatingRoofLamp(side,"top-red",start+elapsed,lane),!!stationUseShinkansen,
+       "Only Shinkansen gates signal the short read itself as a roof alarm");
    }
    assert.equal(monitorLaneState(lane,activeLaneIndex).status,"","The board stays clear before an unfinished traveler triggers the flap");
    assert.equal(flapPositions[farPair(side)].to,1);
@@ -1086,6 +1113,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
     const side=${JSON.stringify(side)}, lane=activeLane(), now=performance.now();
     const alarm=lane.unpaidAlarm, flap=flapPositions[farPair(side)];
     assert(alarm?.afterUnfinished);
+    assert(operatingRoofLamp(side,"top-red",now,lane),"A visible passage alarm turns the roof red");
     assert.equal(flap.to,1,"The unpaid decision commands the far flap to close");
     const monitorClips=monitorEg40Clips.size;
     if(observedEg40Monitor && flap.value<1)assert.equal(monitorLaneState(lane,activeLaneIndex).status,"");

@@ -331,6 +331,12 @@ function windowIndicator(state,side,part,time,sensorError=null,unpaidEntering=nu
   const near=(errorSide||state.side)==="tx"?worldHigh:!worldHigh;
   return near?(errorSide?red:"off"):"blue";
 }
+// EG40 blinks its reader and windows while awaiting a retry. Only an
+// independent passage alarm can turn that indication into a red roof alert.
+function fareRoofAlarmSide(state){
+  if(!model.extras.station_shinkansen && state?.errorKind==="unfinished")return null;
+  return state?.errorSide;
+}
 function resetRoofLamp(lane,side,part){
   return !!(model.extras.reset_roof_lamps || lane.reset.lamps[side][part]);
 }
@@ -339,7 +345,8 @@ function operatingRoofLamp(side,part,time,lane=activeLane()){
   if(lane.reset)return resetRoofLamp(lane,side,part);
   const state=lane.fare,alarm=lane.unpaidAlarm;
   if(state?.errorKind==="magnetic-jam" || state?.errorKind==="magnetic-detection")return state.errorSide===side && part==="top-red" && jamBlinkOn(state,time);
-  if(state?.errorSide && !fareErrorHeld(state))return state.errorSide===side && part==="top-red";
+  const fareAlarm=fareRoofAlarmSide(state);
+  if(fareAlarm && !fareErrorHeld(state))return fareAlarm===side && part==="top-red";
   if(alarm && !(lane===activeLane()?sensorAlarmHidden():alarm.held))return side===alarm.side && part==="top-red";
   const lampStart=lane.rainbowLamps?.[side];
   if(lampStart!=null && time-lampStart<rainbowDurationMs)
@@ -350,7 +357,7 @@ function operatingRoofLamp(side,part,time,lane=activeLane()){
     if(side===lampSide)return Math.max(0,time-playing.startedAt)%rainbowCycleMs<rainbowOnMs;
   }
   if(lane===activeLane() && rainbow?.side===side)return (time-rainbow.start)%rainbowCycleMs<rainbowOnMs;
-  if(part==="top-red")return state?.errorSide===side;
+  if(part==="top-red")return fareAlarm===side;
   const credit=state?.side===side && roofLampCredit(lane);
   if(!credit)return false;
   if(time<state.creditLampBlankUntil){schedule();return false;}

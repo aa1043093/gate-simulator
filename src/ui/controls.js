@@ -175,7 +175,7 @@ function beginLaneReset(lane,now,source){
   const state=lane.fare??=newFareState();
   const live=lane===activeLane();
   const stableTime=state.timedUnfinished?.startsAt??now;
-  const redRoofSide=live&&passenger?.noTicket?passenger.blockSide:state.errorSide;
+  const redRoofSide=activeSensorSide(lane)??fareRoofAlarmSide(state);
   const lamps={};
   for(const side of laneSides){
     const window=Object.fromEntries(["low","center","high"].map(zone=>{
