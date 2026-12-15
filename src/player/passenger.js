@@ -325,7 +325,7 @@ function recordingDuration(kind){
   return bytes*500/sampleRate;
 }
 function gateAudio(lane=activeLane()){
-  return lane.audio??={outputs:{},system:null,rainbow:null,announcements:[],unfinishedTones:[]};
+  return lane.audio??={outputs:{},system:null,rainbow:null,announcements:[]};
 }
 function gateSoundOutput(lane,type){
   return gateAudio(lane).outputs[type]??={requests:{},sources:new Set(),generation:0};
@@ -353,8 +353,6 @@ function stopGateSystemAudio(lane,keepRainbow=false){
   stopGateSoundOutput(lane,"system",audio.rainbow?.source);
 }
 function stopGateReaderAudio(lane){
-  const audio=gateAudio(lane);
-  audio.unfinishedTones.length=0;
   stopGateSoundOutput(lane,"ic");
 }
 function stopGateAudio(lane){

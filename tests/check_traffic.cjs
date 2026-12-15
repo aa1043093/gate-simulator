@@ -237,12 +237,15 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       assert.equal(groupCount(["T6","T7","T8","T9"]),1);
       assert.equal(groupCount(["T6","T7","T9","T10"]),2);
     }
-    function runFollowers(creditCount,errorFollower=false,side="tx"){
+    function runFollowers(creditCount,errorFollower=null,side="tx",oneWay=false){
       fixture();
       if(side==="rx"){
         byId("passenger-entry").value="rx";
         startPassenger();
       }
+      if(oneWay)laneMode=activeLane().mode=side==="tx"?"entry":"exit";
+      const shortRead=errorFollower==="unfinished";
+      const rear=()=>eg7000MonitorContent(activeLane(),side,"out",performance.now())?.art;
       const reflect=id=>id.replace(/^T([0-9]+)$/u,(_,n)=>"T"+(17-Number(n)))
         .replace(/^T-L([0-9]+)$/u,(_,n)=>"T-L"+(7-Number(n)))
         .replace(/^F([0-9]+)([RL])$/u,(_,n,end)=>"F"+n+(end==="R"?"L":"R"))
@@ -263,10 +266,22 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
     ];
       for(const [index,[beams,height]] of trace.entries()){
         sample(beams,height);
-        if(errorFollower && index===0)read("B","sequence");
+        if(shortRead && index===0){
+          const now=performance.now();
+          assert(beginCardRead(fare,side,"adult",now,"sf","B"));
+          associateGateCardRead(fare.read);
+          releaseGateCardRead(now+50);
+          handleFareClock(now+500);
+          assert.equal(fare.errorKind,"unfinished");
+          assert.equal(gateAudio().system,null);
+        }else if(errorFollower && index===0)read("B",errorFollower);
       }
       const unpaid=creditCount===1 && !errorFollower;
-      assert.equal(passenger.noTicket,unpaid);
+      assert.equal(passenger.noTicket,unpaid || shortRead && !eg7000);
+      if(eg7000 && (unpaid || shortRead)){
+        assert(rear() && !["tickets-missing","touch-again"].includes(rear()));
+        assert.equal(gateAudio().announcements.length,0);
+      }
       if(unpaid)assert(activeLane().unpaidAlarm.held);
       assert.equal(gateAudio().system,null);
       if(!errorFollower){
@@ -284,6 +299,11 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       sample(eg7000?["T09","T10"]:["T11","T12"]);
       assert.equal(fare.credits.length,creditCount-1,"The leading credit must be consumed while the follower is still inside");
       if(unpaid)assert.equal(activeLane().unpaidAlarm.held,false);
+      if(eg7000 && (unpaid || shortRead)){
+        assert.equal(rear(),shortRead?"touch-again":"tickets-missing");
+        assert.equal(gateAudio().system?.kind,"error");
+        assert.equal(gateAudio().announcements.length,0,"Only one warning for the following traveler");
+      }
       if(unpaid || errorFollower){
         assert(gateAudio().system);
         assert(verifyTraffic.state().windows.every(color=>color==="red"));
@@ -295,7 +315,9 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
         assert.match(byId("gate-error").textContent,/無札検知/);
         assert(monitorSensorError(activeLane()));
       }
-      if(errorFollower){
+      if(shortRead){
+        assert.equal(fare.errorKind,"unfinished");
+      }else if(errorFollower){
         assert.equal(fare.errorKind,"sequence","The leading traveler must not clear the follower's IC error");
         assert.equal(passenger.noTicket,false);
         assert.equal(beginCardRead(fare,"tx","adult",performance.now(),"sequence","B"),false,
@@ -311,8 +333,10 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       globalThis.tailgateAlarm=activeLane().unpaidAlarm;
     }
     runFollowers(2);
-    runFollowers(1,true);
-    if(observedEg40Monitor)runFollowers(1,false,"rx");
+    runFollowers(1,"sequence");
+    runFollowers(1,"unfinished","tx",true);
+    runFollowers(1,null,"tx",true);
+    if(observedEg40Monitor)runFollowers(1,null,"rx");
     runFollowers(1);
   `);
   const breakthroughAlarm=context.runTrafficTest("model.extras.breakthrough_alarm");

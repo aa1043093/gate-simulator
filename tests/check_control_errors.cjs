@@ -190,14 +190,14 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(eg7000MonitorContent(lane,side,"out",now+49),null);
     clock=now+50;
     assert.equal(screen("out"),side==="rx"?"thank-you":null);
-    assert.equal(operatingRoofLamp(side,"top-white",now),true);
+    assert(!operatingRoofLamp(side,"top-white",now+399));
     assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"blue");
 
     lane.mode=side==="tx"?"entry":"exit";
     assert.equal(fare.credits.length,1);
     assert.equal(screen("in"),"take-ticket");
     assert.equal(screen("out"),side==="rx"?"thank-you":null,"A debit advances ticket information in both modes");
-    assert.equal(operatingRoofLamp(side,"top-white",now),true);
+    assert(operatingRoofLamp(side,"top-white",now+400));
     assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"blue");
     const fresh=addFareCredit(fare,"adult","ICカード");
     assert.equal(screen("in"),"take-ticket","A later IC does not replace the current ticket information");
@@ -356,6 +356,85 @@ module.exports=({context,assert,assertRecording,advance})=>{
  `);
  const e=context.errorTest;
  for(const side of ["tx","rx"]){
+  if(family)for(const overlapping of [false,true]){
+   e.fixture(side);
+   context.runTrafficTest(`
+     const side=${JSON.stringify(side)},lane=activeLane(),now=performance.now();
+     lane.mode=laneMode=side==="tx"?"entry":"exit";
+     const screen=end=>eg7000MonitorContent(lane,side,end,now);
+     const prior=screen("in");
+     fare.side=side;
+     const leader=addFareCredit(fare,"adult","きっぷ");
+     Object.assign(leader,{side,returnedTicketCount:1,ticketType:"single"});
+     const traveler={id:490,session:{paid:true,decisionSeen:true,side}};
+     if(${overlapping})requestUnpaidAlarm({side,traveler},now,"no-ticket",leader);
+     assert.equal(screen("out").art,"ticket-1");
+     consumeFareCredit(fare,leader,now,lane.mode);
+     if(!${overlapping}){
+       assert.equal(screen("out").art,"ticket-1");
+       requestUnpaidAlarm({side,traveler},now);
+     }
+     advanceUnpaidAlarm(now);
+     assert.equal(screen("out")?.art,"tickets-missing","A confirmed no-ticket alarm must replace the held result");
+     assert.equal(screen("in").art,"other-lane");
+     assert(pressGateDiagnosticSwitch(lane,side,"in"));
+     assert.equal(screen("in").art,"tickets-missing");
+     lane.unpaidAlarm=null;
+     assert.deepEqual(screen("in"),prior,"No custom diagnostic panel when clear");
+     assert.equal(screen("out"),null,"An old result must not reappear after the alarm");
+     gateDiagnosticDisplays.delete(lane);
+   `);
+  }
+  e.fixture(side);
+  context.runTrafficTest(`
+    const side=${JSON.stringify(side)},lane=activeLane(),now=performance.now();
+    lane.mode=laneMode=side==="tx"?"entry":"exit";
+    const green=(time,face=side)=>operatingRoofLamp(face,"top-green",time);
+    const east=shinkansenOperator==="east";
+    const tap=(kind,id,time)=>{
+      assert(beginCardRead(fare,side,kind,time,"sf",id));
+      assert(advanceFare(fare,time+150,true).includes("read"));
+      return fare.repeatCredit;
+    };
+    const first=tap("adult","A",now);
+    assert.equal(green(now+150),east);
+    assert(!green(now+150,oppositeSide(side)));
+    const child=tap("child","B",now+200);
+    assert.equal(green(now+350),east);
+    consumeFareCredit(fare,first,now+400,lane.mode);
+    const white=time=>operatingRoofLamp(side,"top-white",time);
+    assert.equal(displayedFareCredit(fare,now+449),null);
+    assert.equal(displayedFareCredit(fare,now+450),child);
+    for(const elapsed of [0,49,50,399]){
+      assert(!green(now+400+elapsed));
+      assert(!white(now+400+elapsed));
+    }
+    assert.equal(green(now+800),east);
+    assert(white(now+800));
+    const paper=addFareCredit(fare,"child","きっぷ",now+900);
+    paper.ticketType="single";
+    assert(white(now+900));
+    presentReturnedTicket(fare,paper,now+950);
+    assert(!green(now+950));
+    assert(!white(now+1349));
+    assert(white(now+1350));
+    assert(!green(now+1350));
+    consumeFareCredit(fare,child,now+1400,lane.mode);
+    assert(white(now+1400),"Spending a right without changing the ticket must not restart the lamp gap");
+    consumeFareCredit(fare,paper,now+1500,lane.mode);
+    const last=tap("child","C",now+1600);
+    assert(!white(now+2149));
+    assert.equal(green(now+2150),east);
+    assert(white(now+2150));
+    lane.mode="both";
+    consumeFareCredit(fare,last,now+2200,lane.mode);
+    assert(!green(now+2200) && !white(now+2200));
+    addFareRight(fare);
+    assert(!green(now+2700) && !white(now+2700));
+  `);
+ }
+
+ for(const side of ["tx","rx"]){
    e.fixture(side);
    context.runTrafficTest(`
      const side=${JSON.stringify(side)},lane=activeLane(),now=performance.now();
@@ -373,9 +452,13 @@ module.exports=({context,assert,assertRecording,advance})=>{
      Object.assign(last,{side,returnedTicketCount:2,ticketType:"single"});
      consumeFareCredit(fare,lead,now);
      consumeFareCredit(fare,last,now+1);
-     let clock=now;
+     let clock=now+49;
      const screen=position=>eg7000MonitorContent(lane,side,position,clock)?.art;
-     if(shinkansenOperator)assert.equal(screen("out"),"ticket-2","The final one-way passenger retains the display after overlapping reads");
+     if(shinkansenOperator){
+       assert.equal(screen("out"),undefined,"The last debit does not shorten the 50 ms changeover");
+       clock=now+50;
+       assert.equal(screen("out"),"ticket-2","The final one-way passenger retains the display after overlapping reads");
+     }
      const point=magneticPoint(lane,side,"inlet");
      passenger.x=point[0]-gateX(lane);
      passenger.z=0;
@@ -618,7 +701,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
          const traveler=newSensorTraveler(newPassage());
          traveler.session.side="tx";
          requestUnpaidAlarm({side:"tx",traveler},slip.readyAt+10);
-         assert.equal(screen(),null);
+         assert.equal(screen(),"tickets-missing");
          assert.equal(restingFlapClosed(lane,farPair("tx")),true);
          lane.unpaidAlarm=null;
          assert.equal(screen(),null);
@@ -822,6 +905,30 @@ module.exports=({context,assert,assertRecording,advance})=>{
    e.fixture(side);e.enter(side);e.read(side,response);advance(response==="unfinished"?500:150);
    assert.notEqual(e.result().track,null);e.retreat(side);
    assert.equal(e.result().kind,null,"An IC fare error originating inside clears on exit");
+  }
+  for(const outcome of ["exit","retreat","retry"]){
+   e.fixture(side);
+   const first=e.predecessor(),second=e.predecessor();
+   e.enter(side);e.read(side,"unfinished");advance(500);
+   assert.equal(e.result().kind,"unfinished");
+   assert.equal(e.result().sound,undefined);
+   assert.equal(e.result().electronic,0);
+   e.predecessorExits(first);
+   advance(2600);
+   assert.equal(e.result().sound,undefined);
+   assert.equal(e.result().electronic,0);
+   if(outcome==="retreat")e.retreat(side);
+   if(outcome==="retry"){e.read(side,"sf");advance(150);}
+   e.predecessorExits(second);
+   assert.equal(e.result().electronic,outcome==="exit"?1:0);
+   assert.equal(e.result().sound,outcome==="exit" && family?"error":undefined);
+   if(outcome==="exit" && family){
+    context.runTrafficTest("gateAudio().system.source.onended()");
+    advance(499);assert.equal(e.result().sound,undefined);
+    advance(1);assert.equal(e.result().sound,"retap-announcement");
+   }else{
+    advance(600);assert.equal(e.result().sound,undefined);
+   }
   }
   e.fixture(side);let leader=e.predecessor();e.read(side,'balance');advance(150);
   assert.equal(e.result().pending,true);assert.equal(e.result().sound,undefined);
@@ -1380,7 +1487,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
    laneMode=lane.mode="entry";
    fare.side="tx";
    const credit=addFareCredit(fare,"adult","ICカード");
-   assert(!operatingRoofLamp("tx","top-green",now),"An adult approval must not assign a new meaning to the green lamp");
+   assert(!operatingRoofLamp("tx","top-green",now),"A credit without an IC read does not light the green lamp");
    consumeFareCredit(fare,credit,now);
    const grace=stationUseShinkansen?5000:3000;
    assert.equal(fare.closeAt,now+grace);

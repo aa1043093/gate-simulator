@@ -477,11 +477,8 @@ function handleFareClock(now){
     rainbow=null;
     logEvent("IC","処理未了",{card:unfinished.cardId,side:unfinished.side,holdMs:unfinished.holdMs,
       outside:!fareOccupied(),creditsBefore:before,creditsAfter:fare.credits.length});
-    const lane=activeLane(),state=fare;
     if(stationLaneContext)noteStationGateFareError(unfinished.stationActor??(unfinished.stationPlayer?stationPlayer:null),
-      lane,unfinished.side,now,"unfinished");
-    queueRetapAnnouncement(lane,unfinished.side,
-      ()=>lane.fare===state && state.errorKind==="unfinished" && state.timedUnfinished===unfinished);
+      activeLane(),unfinished.side,now,"unfinished");
     if(!passenger?.noTicket)passengerMessage("処理未了。もう一度カードをかざしてください。");
   }else if(events.includes("unfinished-cleared") || events.includes("error-cleared")){
     logEvent(previousError?.startsWith("magnetic-")?"磁気券":"IC","エラー自動解除",{error:previousError});
@@ -567,6 +564,12 @@ function serviceFareErrorSound(lane){
   const state=lane.fare;
   if(!state?.errorSoundPending || !state.errorSide || lane.reset || lane.unpaidAlarm?.breached)return false;
   if(state.errorWaitsForCredit && state.credits.length)return false;
+  if(state.errorKind==="unfinished"){
+    state.errorSoundPending=false;
+    if(!state.timedUnfinished?.active)return false;
+    playUnfinishedResponse(lane,state);
+    return true;
+  }
   const kind=state.errorKind, deadline=state.errorMinimumUntil;
   if(state.magneticErrorTicket?.deferredError && ["ticket-female","ticket-male"].includes(gateAudio(lane).system?.kind))
     stopGateSystemAudio(lane,true);

@@ -54,4 +54,4 @@ for(const side of ['tx','rx'])for(const response of ['declined','sequence','bala
  assert.equal(state.credits.length,0);
  assert.equal(api.displayedFareCredit(state,4500),null);
 }
-console.log('両方向のICエラー寿命、正券モニタの100ms消灯、複数の余りを1回の猶予で消去することを確認');
+console.log('両方向のICエラー寿命、正券モニタの50ms消灯、複数の余りを1回の猶予で消去することを確認');

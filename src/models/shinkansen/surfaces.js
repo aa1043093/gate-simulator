@@ -258,8 +258,10 @@ function eg7000MonitorContent(lane,side,position,time){
   }
   const errorTicket=state?.magneticErrorTicket??alarm?.errorTicket;
   const diagnostic=gateDiagnosticDisplay(lane,side,position,time);
-  if(diagnostic)return diagnostic.error?eg7000ErrorContent(diagnostic.error,errorTicket,side):
-    {title:"異常なし",caption:"異常内容表示",icon:"wait",tone:"ready"};
+  if(diagnostic?.error){
+    const kind=diagnostic.error==="fare-error"?state.errorKind??alarm?.fareError:diagnostic.error;
+    if(kind)return eg7000ErrorContent(kind,errorTicket,side,state.errorDetail??alarm?.errorDetail);
+  }
   if(position==="in" && alarm?.side===side && alarm.breached)return {art:"other-lane",error:true};
 
   const opposing=oppositeCreditEntry(lane);
@@ -272,7 +274,6 @@ function eg7000MonitorContent(lane,side,position,time){
   const error=fareError??(showAlarm?(alarm.kind==="fare-error"?alarm.fareError:alarm.kind):null);
   const mode=lane.mode;
   if(error){
-    if(position==="out" && !fareError && showAlarm && alarm.extinguishedResult)return null;
     if(position==="out")return eg7000ErrorContent(error,errorTicket,side,state?.errorDetail??alarm?.errorDetail);
     const tracks=eg7000MonitorTracks(lane);
     const errorTrackId=state?.errorTrack??errorTicket?.trackId;
@@ -451,6 +452,6 @@ function drawEg7000PassengerScreens(lane,time){
 }
 
 for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you",
-    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","other-lane","take-and-check","check-display","check-ticket"]){
+    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","other-lane","take-and-check","check-display","check-ticket","tickets-missing","touch-again"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

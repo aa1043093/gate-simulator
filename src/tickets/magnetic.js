@@ -623,7 +623,7 @@ function checkOutletDetection(lane,ticket,now){
   if(ticket.phase!=="ready" || ticket.unclaimed || ticket.retractForSuccessor ||
      lane.reset || lane.ticketPickup?.ticket===ticket || ticket.detectionFault)return false;
   schedule();
-  if(!Number.isFinite(ticket.readyAt) || now-ticket.readyAt<outletDetectionMs)return false;
+  if(!Number.isFinite(ticket.readyAt) || now<ticket.readyAt+outletDetectionMs)return false;
   const state=lane.fare;
   ticket.detectionFault=true;
   startFareError(state,ticket.side,"magnetic-detection",now);

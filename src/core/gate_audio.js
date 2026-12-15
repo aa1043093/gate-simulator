@@ -377,7 +377,6 @@ function advanceUnpaidAlarm(now){
   // no-ticket alarm. Clear a held one-way result only after reconciliation.
   if(model.extras.station_shinkansen && lane.mode!=="both" && alarm.kind==="no-ticket" &&
      !fare.read && !fare.credits.length && shinkansenDisplayedCredit(lane) && fare.side===alarm.side){
-    alarm.extinguishedResult=true;
     fare.lastPassedCredit=fare.closeAt=null;
   }
   advancePassageWarning(lane,now);
@@ -425,7 +424,7 @@ function advancePassageWarning(lane,now){
   if(opposing && !model.extras.station_shinkansen)return;
   const audio=gateAudio(lane);
   if(alarm.requesting && now>=alarm.attemptUntil)alarm.requesting=false;
-  if(alarm.afterUnfinished && (lane.fare.timedUnfinished?.retapQueued || audio.system?.unfinishedRetap)){
+  if(alarm.afterUnfinished && (recordings["retap-announcement"] && lane.fare.timedUnfinished || audio.system?.unfinishedRetap)){
     alarm.sounded=true;
     return;
   }
@@ -765,29 +764,15 @@ function finishPassengerTap(p,now){
   p.cardRead=null;
   schedule();
 }
-function queueRetapAnnouncement(lane,side,canStart){
+function playUnfinishedResponse(lane,state){
+  const unfinished=state.timedUnfinished;
+  cardChime("unfinished",lane,unfinished.side);
   if(!recordings["retap-announcement"])return;
-  const unfinished=lane.fare.timedUnfinished;
-  if(unfinished)unfinished.retapQueued=true;
-  queueGateAnnouncement(lane,{kind:"error",side,follow:"retap-announcement",canStart,repeatMs:gateRepeatGapMs});
-}
-function advanceUnfinishedTones(lane,now){
-  // The reader reports a short touch even if its traveler already left.
-  // Its electronic response never takes the gate's warning or voice slot.
-  const tones=lane.audio?.unfinishedTones;
-  if(!tones?.length)return;
-  while(tones.length){
-    const next=tones[0];
-    if(lane.fare!==next.state){tones.shift();continue;}
-    if(now<next.at){schedule();return;}
-    tones.shift();
-    cardChime("unfinished",lane,next.side);
-  }
+  const canStart=()=>lane.fare===state && state.errorKind==="unfinished" && state.timedUnfinished===unfinished;
+  queueGateAnnouncement(lane,{kind:"error",side:unfinished.side,follow:"retap-announcement",canStart,repeatMs:gateRepeatGapMs});
 }
 function releaseGateCardRead(now){
   if(!releaseCardRead(fare,now))return false;
-  const unfinished=fare.timedUnfinished;
-  gateAudio(activeLane()).unfinishedTones.push({at:unfinished.startsAt,side:unfinished.side,state:fare});
   syncMagneticShutters([activeLane()]);
   schedule();
   return true;

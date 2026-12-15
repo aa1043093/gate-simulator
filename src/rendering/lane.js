@@ -351,7 +351,10 @@ function operatingRoofLamp(side,part,time,lane=activeLane()){
   if(lane===activeLane() && rainbow?.side===side)return (time-rainbow.start)%rainbowCycleMs<rainbowOnMs;
   if(part==="top-red")return state?.errorSide===side;
   const credit=state?.side===side && roofLampCredit(lane);
-  return !!credit && credit.kind==="child" && part==="top-white";
+  if(!credit)return false;
+  if(time<state.creditLampBlankUntil){schedule();return false;}
+  if(part==="top-green")return shinkansenOperator==="east" && Object.hasOwn(credit,"cardId");
+  return part==="top-white" && credit.kind==="child";
 }
 function displayLampColor(lane,side,time){
   if(lane.reset)return lane.reset.lamps[side]["display-warning"];
@@ -496,7 +499,6 @@ function angleDifference(target,angle){
 
 function stepGateAudioClock(time){
   for(const lane of layoutLanes){
-    advanceUnfinishedTones(lane,time);
     advanceSystemAnnouncement(lane,time);
     const rainbowAudio=lane.audio?.rainbow;
     if(rainbowAudio?.startedAt!=null && time<rainbowAudio.endsAt)schedule();
