@@ -1669,19 +1669,27 @@ module.exports=({context,assert,assertRecording,advance})=>{
      assert(fareOccupied());
      assert(removeReadyMagneticFromOutlet(lane,ticket));
      handleFareClock(ticket.readyAt);
+     assert.equal(fare.errorKind,"magnetic-expired");
+     handleFareClock(now+1999);
+     assert.equal(fare.errorKind,"magnetic-expired");
+     handleFareClock(now+2000);
      assert.equal(fare.errorKind,null);
      assert(fare.credits.includes(lead));
      assert.equal(fare.errorSoundPending,false);
    }
    t.done=true;
-   consumeFareCredit(fare,lead,ticket.readyAt+100,lane.mode);
-   handleFareClock(ticket.readyAt+100);
+   const spentAt=now+2200;
+   consumeFareCredit(fare,lead,spentAt,lane.mode);
+   handleFareClock(spentAt);
    assert.equal(gateAudio(lane).system?.kind,takeFirst?undefined:"error");
    if(!takeFirst){
      assert.deepEqual(lamps(),["red","red"]);
      assert.equal(ticket.phase,"ready");
      assert(removeReadyMagneticFromOutlet(lane,ticket));
-     handleFareClock(ticket.readyAt+101);
+     handleFareClock(spentAt+1999);
+     assert.equal(fare.errorKind,"magnetic-expired");
+     assert(restingFlapClosed(lane,farPair(side)));
+     handleFareClock(spentAt+2000);
      assert.equal(fare.errorKind,null);
    }
   }
@@ -1703,6 +1711,63 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(lane.fare.errorKind,null);
   }
  `);
+ // A second batch may be read before the first ticket is removed.
+ // Exercise the same pickup and transport clock as player and station mode.
+ for(const side of ["tx","rx"])for(const rejected of [false,true])for(const missed of [false,true]){
+   e.fixture(side);
+   context.runTrafficTest(`
+     const lane=activeLane(),now=performance.now(),side=${JSON.stringify(side)};
+     const rejected=${rejected},missed=${missed};
+     lane.ticketOutlets={};
+     function feed(owner,kind,type,at){
+       const media={type,kind,count:1,entry:side==="rx"?{network:"shinkansen"}:null};
+       const ticket=lane.ticketHandler={owner,phase:"reading",side,transfer:false,media,readyAt:at};
+       advanceMagneticHandlers(at,[lane]);
+       return ticket;
+     }
+     const first=feed(passenger.magneticOwner,"adult","pass",now);
+     advanceMagneticHandlers(first.readyAt,[lane]);
+     const next=feed(Symbol(),"child",rejected?"expired":"pass",now+800);
+     assert.equal(next.phase,"waiting-outlet");
+     assert.equal(fare.credits.length,rejected?1:2);
+     assert.equal(fare.ticketInfo.length,1);
+     assert.equal(displayedFareCredit(fare,now+810),first.credit);
+     assert.equal(fare.errorKind,null);
+     assert(!fare.errorSoundPending);
+     assert.equal(lane.ticketOutlets[side],first);
+     const takeAt=now+1100;
+     if(missed){
+       consumeFareCredit(fare,first.credit,takeAt,lane.mode);
+       flagDepartedMagnetic(lane,passenger,side,takeAt);
+       assert.equal(first.phase,"retracting");
+       assert(!first.unclaimed && first.retractForSuccessor);
+     }else lane.ticketPickup={traveler:passenger,ticket:first,at:takeAt};
+     const free=missed?first.readyAt:takeAt;
+     advanceMagneticHandlers(free-1,[lane]);
+     assert.equal(fare.errorKind,null);
+     assert.equal(next.phase,"waiting-outlet");
+     advanceMagneticHandlers(free,[lane]);
+     assert.equal(first.phase,missed?"retracted":"taken");
+     assert.equal(next.phase,"returning");
+     assert.equal(next.startedAt,free);
+     if(rejected){
+       assert.equal(fare.errorKind,"magnetic-expired");
+       assert.equal(fare.errorStartedAt,free);
+       assert.equal(fare.magneticErrorTicket,next);
+       assert.equal(fareErrorHeld(fare),!missed);
+     }else{
+       assert.equal(fare.errorKind,null);
+       assert.equal(fare.ticketInfo.length,1);
+       assert.equal(displayedFareCredit(fare,free+50),next.credit);
+       assert.equal(roofLampCredit(lane),next.credit);
+     }
+     advanceMagneticHandlers(free+magneticReturnMs,[lane]);
+     assert.equal(lane.ticketOutlets[side],next);
+     assert.equal(next.phase,"ready");
+     assert.equal(lane.ticketHandler,null);
+     assert.equal(fare.credits.length,2-Number(missed)-Number(rejected));
+   `);
+ }
  // The holder of a rejected IC can pass on an unreserved surplus. This
  // starts an outside interval; a different rider spending a credit does not.
  if(!family)context.runTrafficTest(`

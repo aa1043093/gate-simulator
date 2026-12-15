@@ -162,8 +162,11 @@ module.exports=({context,assert,advance})=>{
       advanceMagneticHandlers(returned.readyAt,[exterior]);
       assert(fare.errorKind);
       exterior.ticketPickup={traveler:passenger};
-      finishMagneticTake(exterior,returned);
-      assert.equal(fare.errorKind,null,"Taking the ticket outside releases the error immediately");
+      finishMagneticTake(exterior,returned,returned.readyAt);
+      handleFareClock(now()+1999);
+      assert.equal(fare.errorKind,"magnetic-expired","Early pickup does not shorten an outside rejection");
+      handleFareClock(now()+2000);
+      assert.equal(fare.errorKind,null,"Two seconds have elapsed and the rejected ticket has been taken");
 
       for(const takeFirst of [true,false])for(const enteredFirst of [true,false]){
         fixture(side);

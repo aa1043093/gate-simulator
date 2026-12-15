@@ -418,6 +418,7 @@ function magneticBatchError(media,side,transfer=stationIsTransfer()){
   return null;
 }
 
+const outletOccupied=(lane,side)=>!!lane.ticketOutlets?.[side] || lane.exSlips?.some(slip=>slip.side===side);
 function magneticReadResult(lane,ticket,now){
   const state=lane.fare??=newFareState();
   const live=lane===activeLane();
@@ -430,6 +431,19 @@ function magneticReadResult(lane,ticket,now){
   const jam=errorKind==="magnetic-jam";
   const returned=magneticReturnSheets(media,ticket.side,transfer);
   const collect=!errorKind && !returned.length;
+  const waiting=!collect && !jam && outletOccupied(lane,ticket.side);
+  if(waiting){
+    ticket.verdict??={error:errorKind};
+    Object.assign(ticket,{phase:"waiting-outlet",slot:"return"});
+    const prior=lane.ticketOutlets?.[ticket.side];
+    if(prior?.silentReturn && prior.phase==="ready" && !prior.detectionFault && lane.ticketPickup?.ticket!==prior){
+      prior.retractForSuccessor=true;
+      retractMagneticTicket(lane,prior,now);
+    }
+    // The verdict is internal until the preceding paper leaves the slot.
+    // No alarm, change of lamps, or rejection of the waiting NPC yet.
+    if(errorKind)return;
+  }
   const actor=stationLaneContext?.actors.find(item=>item.magneticOwner===ticket.owner);
   const traveler=actor??(stationLaneContext && stationPlayer?.magneticOwner===ticket.owner?stationPlayer:null);
   if(actor)stationFareFeedback(actor,errorKind?"error":silentReturn?"returned":"accepted",now,errorKind);
@@ -441,7 +455,7 @@ function magneticReadResult(lane,ticket,now){
     }
     const track=live?(ticket.trackId==null?readerTrackedTraveler(ticket.side,ticket.owner):
       liveSensorTravelers().find(t=>t.id===ticket.trackId)):null;
-    startFareError(state,ticket.side,errorKind,now,track?.id??null);
+    startFareError(state,ticket.side,errorKind,now,track?.id??null,ticket.owner);
     state.errorTravelerLeft=live && ticket.trackId!=null && !track;
     // Passage on an older credit is not departure of this ticket's owner.
     // Keep the origin on the physical ticket even after that credit is spent.
@@ -463,7 +477,7 @@ function magneticReadResult(lane,ticket,now){
     media.entry=localTransfer?{...record,transferSide:oppositeSide(ticket.side)}:
       onward && !collect?{...record,network:"conventional"}:ticket.side==="tx"?record:null;
     media.exit=media.entry?null:record;
-    const credit=addFareCredit(state,media.kind,media.type==="single"?"きっぷ":magneticTypeLabels[media.type],ticket.readyAt??now);
+    const credit=addFareCredit(state,media.kind,media.type==="single"?"きっぷ":magneticTypeLabels[media.type],ticket.readyAt??now,waiting);
     ticket.credit=credit;
     credit.magneticOwner=ticket.owner;
     credit.side=ticket.side;
@@ -498,16 +512,7 @@ function magneticReadResult(lane,ticket,now){
   if(collect){
     lane.ticketHandler=null;
   }else if(jam)ticket.phase="jammed";
-  else if(lane.ticketOutlets?.[ticket.side] || lane.exSlips?.some(slip=>slip.side===ticket.side)){
-    Object.assign(ticket,{phase:"waiting-outlet",slot:"return"});
-    // An EG40 receipt carries no fare credit, so a passage may never be
-    // assigned to its owner. Clear it only when another return needs its slot.
-    const prior=lane.ticketOutlets?.[ticket.side];
-    if(prior?.silentReturn && prior.phase==="ready" && !prior.detectionFault && lane.ticketPickup?.ticket!==prior){
-      prior.retractForSuccessor=true;
-      retractMagneticTicket(lane,prior,now);
-    }
-  }else {
+  else if(!waiting){
     // The motor runs between frames. Only a genuinely occupied outlet
     // should push the return deadline back to the time it becomes free.
     startMagneticReturn(ticket,Math.min(ticket.readyAt??now,now),lane);
@@ -610,7 +615,7 @@ function flagDepartedMagnetic(lane,traveler,side,now){
     const nextTicket=lane.ticketHandler;
     const state=lane.fare;
     const nextRead=state?.read;
-    const hasSuccessor=(nextTicket && nextTicket!==ticket && nextTicket.owner!==ticket.owner) ||
+    const hasSuccessor=(nextTicket && nextTicket!==ticket && nextTicket.side===side) ||
       (nextRead && nextRead.side===ticket.side && nextRead.magneticOwner!==ticket.owner) ||
       state?.credits.some(credit=>credit.serial>(ticket.credit?.serial??0) && credit.side===ticket.side && credit.magneticOwner!==ticket.owner);
     if(hasSuccessor){
@@ -686,12 +691,15 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
       ticket.verdict={error};
       if(error!=="magnetic-jam" && error!=="magnetic-shortfall" &&
         (error || returnsMagneticTicket(ticket.media,ticket.side,ticket.transfer)) &&
-        !lane.ticketOutlets?.[ticket.side] && !lane.exSlips?.some(slip=>slip.side===ticket.side))
+        !outletOccupied(lane,ticket.side))
         ticket.outletLampAt=ticket.classifyAt??now;
     }
-    if(ticket?.phase==="waiting-outlet" && !lane.ticketOutlets?.[ticket.side] &&
-       !lane.exSlips?.some(slip=>slip.side===ticket.side)){
-      startMagneticReturn(ticket,now,lane);
+    if(ticket?.phase==="waiting-outlet" && !outletOccupied(lane,ticket.side)){
+      if(ticket.verdict?.error){
+        ticket.readyAt=now;
+        magneticReadResult(lane,ticket,now);
+        read=true;
+      }else startMagneticReturn(ticket,now,lane);
       changed=true;
     }
     if(ticket && (ticket.phase==="reading" || ticket.phase==="returning")){

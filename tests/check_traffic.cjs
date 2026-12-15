@@ -237,6 +237,76 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       assert.equal(groupCount(["T6","T7","T8","T9"]),1);
       assert.equal(groupCount(["T6","T7","T9","T10"]),2);
     }
+    // Two initially distinct silhouettes merge before the exit and never
+    // expose a clear terminal beam between them. Use only optical inputs.
+    for(const side of laneSides)for(const wide of [false,true])for(const [stride,rate] of [[.02,.45],[.06,.52]]){
+      fixture();
+      read("A","sf",side);read("B","sf",side);
+      const [firstCredit,secondCredit]=fare.credits;
+      const sign=side==="tx"?1:-1;
+      const sensors=orderedPassageSensors.filter(b=>wide || !widePassageSensors.includes(b));
+      let firstId,secondId,observedHandover=false;
+      for(let frame=0;frame*stride<=1.55;frame++){
+        const travel=frame*stride,front=sign*(.54-travel);
+        const rear=front+sign*Math.max(.18,.62-travel*rate);
+        const hit=(x,radius)=>Math.min(Math.abs(front-x),Math.abs(rear-x))<radius;
+        const blocked=sensors.filter(b=>hit(b.start[0],.095)).map(b=>b.id);
+        const heights=[...heightBeamStations].filter(([,x])=>hit(x,.12)).map(([id])=>id);
+        step(blocked,heights);
+        const travelers=liveSensorTravelers();
+        assert(travelers.length<=2);
+        if(travelers.length===1 && !firstId)firstId=travelers[0].id;
+        if(travelers.length===2){
+          assert(travelers.some(t=>t.id===firstId));
+          secondId??=travelers.find(t=>t.id!==firstId).id;
+        }
+        if(fare.credits.length===1){
+          assert.equal(fare.credits[0],secondCredit);
+          assert.equal(travelers.length,1);
+          assert.equal(travelers[0].id,secondId);
+          assert.equal(travelers[0].credit,secondCredit);
+          observedHandover=true;
+        }else if(fare.credits.length===2)assert.equal(fare.credits[0],firstCredit);
+        if(frame===Math.round(.94/stride)){
+          for(let j=0;j<12;j++)step(blocked,heights);
+          assert.equal(fare.credits.length,2,"Stopped overlapping travelers are not departures");
+        }
+      }
+      assert(observedHandover);
+      assert.equal(liveSensorTravelers().length,0);
+      assert.equal(fare.credits.length,0);
+      assert(!activeLane().unpaidAlarm);
+    }
+    // Also sample the actual animated limbs, including the follower's
+    // longer stride as they close the gap. No explicit beam masks here.
+    for(const side of laneSides){
+      fixture();
+      byId("passenger-entry").value=side;
+      startPassenger();
+      const sign=side==="tx"?1:-1,start=performance.now();
+      fare.side=side;
+      addFareCredit(fare,"adult","1");
+      const second=addFareCredit(fare,"adult","2");
+      passenger.x=sign*.65;
+      addFollowingPassenger();
+      const tail=followingPassengers[0];
+      assert.notEqual(tail.magneticOwner,passenger.magneticOwner);
+      let sawSecond=false;
+      for(let i=0;i<82;i++){
+        const x=.65-i*.02,y=x+Math.max(.18,.62-i*.009);
+        for(const [p,pos] of [[passenger,x],[tail,y]]){
+          const distance=Math.abs(sign*pos-p.x);
+          p.x=sign*pos;
+          advancePassengerGait(p,distance,.025);
+        }
+        updateSimulation(false,start+25*i);
+        if(fare.credits.length===1){
+          sawSecond=true;
+          assert.equal(fare.credits[0],second);
+        }
+      }
+      assert(sawSecond && !fare.credits.length && !liveSensorTravelers().length);
+    }
     function runFollowers(creditCount,errorFollower=null,side="tx",oneWay=false,busySpeaker=false){
       fixture();
       if(side==="rx"){
@@ -429,6 +499,11 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
     assert(!gateAudio(lane).system);
     advanceSystemAnnouncement(lane,now+500);
     assert.equal(gateAudio(lane).system?.kind,voice);
+    handleFareClock(now+1999);
+    assert.equal(fare.errorKind,bad.errorKind);
+    assert(restingFlapClosed(lane,farPair("tx")));
+    handleFareClock(now+2000);
+    assert.equal(fare.errorKind,null);
     fixture();
   `);
   context.runTrafficTest(`

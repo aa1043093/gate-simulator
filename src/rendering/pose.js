@@ -463,7 +463,7 @@ function addFollowingPassenger(){
   const ahead=followingPassengers.at(-1)??passenger;
   const spacing=(Math.max(0,Number(byId("follower-gap").value)||0)+24)/cabinetLengthCm;
   const sign=passenger.side==="tx"?1:-1;
-  followingPassengers.push({...ahead,x:ahead.x+sign*spacing,
+  followingPassengers.push({...ahead,x:ahead.x+sign*spacing,magneticOwner:Symbol(),
     cardHeld:false,cardAt:null,cardUpAt:null,magneticReach:null,magneticPaper:false,walletSide:null,walk:0,gaitStep:0,
     completed:false,flapContact:null});
   logEvent("旅客","後続旅客を追加",{gapCm:Math.max(0,Number(byId("follower-gap").value)||0)});

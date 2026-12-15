@@ -70,14 +70,16 @@ const pendingUnfinished=state=>{
 const icFareErrors=new Set(["declined","sequence","balance","multiple-cards","missing-shinkansen"]);
 const hasIcFareError=state=>icFareErrors.has(state.errorKind);
 const hasMagneticFareError=state=>state?.errorKind?.startsWith("magnetic-")===true;
+const isRejectedPaper=state=>hasMagneticFareError(state) &&
+  state.errorKind!=="magnetic-jam" && state.errorKind!=="magnetic-detection";
 const fareAllowsNewRead=(state,side)=>!state.errorKind || state.errorKind==="unfinished" && state.errorSide===side;
 const tracksIcError=state=>hasIcFareError(state)||state.errorKind==="unfinished";
-// A preceding traveler can delay the warning but does not restart the timer.
-// Only a passage by the error owner on a spare credit starts a new outside interval.
+// Warnings wait for the last right. The IC and rejected-paper timers
+// have different start conditions when the lane becomes uncredited.
 function fareErrorHeld(state){
   if(!state?.errorKind || !state.credits.length)return false;
   if(tracksIcError(state) || state.errorKind==="magnetic-detection")return true;
-  return hasMagneticFareError(state) && state.errorKind!=="magnetic-jam" && state.side===state.errorSide;
+  return isRejectedPaper(state) && state.side===state.errorSide;
 }
 function clearFareError(state,keepPending=false){
   const pending=keepPending?pendingUnfinished(state):null;
@@ -101,7 +103,7 @@ function startFareError(state,side,kind,now,trackId=null,owner=null){
   state.errorOwner=owner;
   state.errorOwnerInside=false;
   state.errorTravelerLeft=false;
-  if(tracksIcError(state))startOutsideFareInterval(state,now);
+  if(tracksIcError(state) || (isRejectedPaper(state) && trackId===null))startOutsideFareInterval(state,now);
   else{
     state.errorStartedAt=now;
     state.errorMinimumUntil=null;
@@ -168,16 +170,20 @@ function beginTicketHandover(state,now,blankDisplay){
   state.creditDisplayBlankUntil=blankDisplay?now+creditDisplaySwitchMs:null;
   state.creditLampBlankUntil=now+creditLampSwitchMs;
 }
-function addFareCredit(state,kind,display,now){
+function addFareCredit(state,kind,display,now,waitingForOutlet=false){
   const replacing=!state.credits.length && state.lastPassedCredit;
   const credit=Object.assign(addFareRight(state),{kind,display,announced:false});
+  // A valid read can grant passage while another ticket is still in the
+  // outlet. Publish its ticket information only as the return motor starts.
+  if(waitingForOutlet)return credit;
   state.ticketInfo.push(credit);
   if(replacing && now!=null)beginTicketHandover(state,now,model.extras.station_shinkansen);
   return credit;
 }
 // Ejection advances the display past older reads without spending their rights.
 function presentReturnedTicket(state,credit,now){
-  const index=state.ticketInfo.indexOf(credit);
+  let index=state.ticketInfo.indexOf(credit);
+  if(index<0 && state.credits.includes(credit))index=state.ticketInfo.push(credit)-1;
   if(index>0){
     state.ticketInfo.splice(0,index);
     beginTicketHandover(state,now,model.extras.station_shinkansen);
@@ -236,8 +242,15 @@ function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=
   // outside. Only the error owner's track can postpone the outside timeout.
   const ticket=state.magneticErrorTicket;
   const magneticOutside=state.errorTravelerLeft || (state.errorTrack===null && !magneticOwnerInside);
+  // An outside rejection has a minimum indication time, not a pickup
+  // deadline. Entering and retreating still uses the two physical events.
+  // A rejection released by the last credit has its own full interval.
+  if(isRejectedPaper(state) && state.errorMinimumUntil!=null){
+    const afterLastCredit=ticket?.deferredError && !state.credits.length;
+    if(now>=state.errorMinimumUntil || (!magneticOutside && !afterLastCredit))state.errorMinimumUntil=null;
+  }
   const magneticCleared=state.errorMinimumUntil===null && magneticOutside && (ticket?.phase==="taken" || ticket?.phase==="retracted");
-  if(magneticCleared || outsideFareExpired(state,now)){
+  if(magneticCleared || (!hasMagneticFareError(state) && outsideFareExpired(state,now))){
     const kind=state.errorKind;
     const resumedSurplus=magneticCleared && state.surplus && state.credits.length;
     // A retry still being read has its own deadline.
@@ -322,6 +335,7 @@ function consumeFareCredit(state,credit,now,mode){
   } else {
     state.surplus=false;
     state.closeAt=heldError?null:now+fareFlapCloseMs;
+    if(heldError && isRejectedPaper(state))state.errorMinimumUntil=now+fareErrorMinimumMs;
     if(state.errorTravelerLeft && tracksIcError(state))startOutsideFareInterval(state,now);
   }
   return true;

@@ -314,6 +314,10 @@ const trackingWindows=model.extras.beams.filter(beam=>beam.row==="window" && bea
   .sort((a,b)=>a.start[0]-b.start[0]).map(beam=>beam.id);
 const allowedTrackingGap=model.extras.tailgate_allowed_gap??0;
 
+// Attach the outer wide-lane beam after the adjoining flap beams, regardless
+// of the sampling order or travel direction.
+const auxiliaryTrackingBeams=orderedPassageSensors.filter(beam=>beam.row!=="window")
+  .sort((a,b)=>Math.abs(a.start[0])-Math.abs(b.start[0])).map(beam=>beam.id);
 function shadedTravelerGroups(blocked){
   const groups=[];
   let current=null,last=-Infinity;
@@ -328,8 +332,8 @@ function shadedTravelerGroups(blocked){
     current.windows++;
     last=index;
   }
-  for(const id of blocked){
-    if(trackingWindows.includes(id))continue;
+  for(const id of auxiliaryTrackingBeams){
+    if(!blocked.has(id))continue;
     const x=passageStations.get(id);
     if(x===undefined)continue;
     const distance=item=>Math.max(item.low-x,x-item.high,0);
@@ -366,6 +370,34 @@ function sharedTrackingSignals(session,group){
   let overlap=0;
   for(const id of before)if(group.ids.has(id))overlap++;
   return overlap;
+}
+
+// Once two shadows join, the old midpoint is no longer stationary.
+// Fit the measured spans to the moving shadow. At the exit only the
+// trailing edge is observable, so preserve the following bodies' widths
+// and let the leading span shrink to zero as it leaves the lane.
+function assignJoinedShadow(group,matches,assignments){
+  const side=matches[0].session.side;
+  if(!side || !matches.every(t=>t.session.side===side))return false;
+  const direction=side==="tx"?-1:1;
+  const order=direction===1?matches:[...matches].reverse();
+  const pitch=(positionStations.at(-1)-positionStations[0])/(positionStations.length-1);
+  const rear=direction===1?group.low:group.high;
+  const exit=oppositeSide(side);
+  const clipped=lastTerminalBeam(order.at(-1).session,exit) &&
+    terminalBeams[exit].some(id=>group.ids.has(id));
+  let total=0;
+  const cuts=order.map(track=>{
+    track.contactWidth??=Math.max(2*pitch,track.high-track.low+pitch);
+    return total+=track.contactWidth;
+  });
+  const scale=clipped?1:(group.high-group.low+pitch)/total;
+  for(const id of group.ids){
+    const offset=direction*(passageStations.get(id)-rear)+pitch/2;
+    const index=cuts.findIndex(cut=>offset<cut*scale);
+    assignments.get(order[index<0?order.length-1:index]).add(id);
+  }
+  return true;
 }
 
 function samplePassage(state,blocked,heightSensors,rule,now=performance.now()){
@@ -454,9 +486,29 @@ function samplePassage(state,blocked,heightSensors,rule,now=performance.now()){
       (track.session.position?.low??positionStations.length-1))/2;
   });
   const overlaps=groups.map(group=>tracks.filter(track=>sharedTrackingSignals(track.session,group)>0));
+  // If an exit clears on the very frame the follower reaches the inner
+  // flap, the follower is the sole match. Do not give their new signals
+  // to the departing track just because there is one fewer group.
+  const distinct=groups.length>=tracks.length || groups.length>=tracks.filter(track=>{
+    const exit=oppositeSide(track.session.side);
+    return !lastTerminalBeam(track.session,exit) || terminalBeams[exit].some(id=>blocked.has(id));
+  }).length;
+  // A fast follower can cover the leader's previous position in a single
+  // frame. Preserve the order of separate, still-supported shadows.
+  const orderedPairs=groups.length===tracks.length && tracks.length>1 &&
+    tracks.every((track,i)=>track.session.side===tracks[0].session.side && overlaps[i].includes(track));
   for(const [groupIndex,group] of groups.entries()){
     const matches=overlaps[groupIndex];
-    const match=groups.length>=tracks.length && matches.length===1 &&
+    if(orderedPairs){
+      const track=tracks[groupIndex];
+      delete track.contactWidth;
+      assignments.set(track,group.ids);
+      continue;
+    }
+    if(matches.length>1 && matches.every(track=>overlaps.every(other=>other===matches || !other.includes(track))) &&
+       assignJoinedShadow(group,matches,assignments))continue;
+    for(const track of matches)delete track.contactWidth;
+    const match=distinct && matches.length===1 &&
       overlaps.filter(candidates=>candidates.includes(matches[0])).length===1?matches[0]:null;
     for(const id of group.ids){
       const index=boundaries.findIndex(boundary=>sensorStatus.get(id)<=boundary);
