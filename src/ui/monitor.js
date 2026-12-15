@@ -222,7 +222,7 @@ function syncMonitorAlarm(){
 }
 
 const eg40BoardErrorLabels={
-  balance:"残額不足",unfinished:"処理未了",declined:"IC無効",sequence:"IC無効",
+  balance:"残額不足",unfinished:"処理未了",declined:"IC無効",sequence:"IC無効","magnetic-forgotten":"取り忘れ",
   "magnetic-blank":"白紙券","magnetic-jam":"券づまり","magnetic-detection":"券検知異常",
 };
 function currentMonitorMode(lane,index){
@@ -242,6 +242,7 @@ function monitorLaneState(lane,index){
     if(pair && restingFlapClosed(lane,pair) && motion?.[pair]?.value>=.98)monitorShownUnfinished.add(alarm);
     if(!alarm || !monitorShownUnfinished.has(alarm))errorKind=null;
   }else if(unfinishedIncident && !errorKind && monitorShownUnfinished.has(alarm))errorKind="unfinished";
+  if(available && observedEg40Monitor && !errorKind && !sensorError && magneticPickupLocked(lane))errorKind="magnetic-forgotten";
   const error=!lane.valid || sensorError || observedEg40Monitor && !!errorKind;
   const unpaid=observedEg40Monitor && !errorKind && sensorError &&
     alarm.kind==="no-ticket" && !unfinishedIncident;

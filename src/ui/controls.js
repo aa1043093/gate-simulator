@@ -455,15 +455,35 @@ function passengerHeight(){
   const value=numeric("passenger-height");
   return (Number.isFinite(value)?Math.round(value):148)/cabinetLengthCm;
 }
+function fareOwnerInLane(lane,owner){
+  if(!owner)return false;
+  const inside=p=>p?.magneticOwner===owner && insideGateHousing(p,lane);
+  const runtime=stationTraffic.get(lane.id);
+  if(runtime)return runtime.actors.some(inside) || (stationPlayer?.station===runtime && inside(stationPlayer));
+  return lane===activeLane() && (inside(passenger) || followingPassengers.some(inside));
+}
+function advanceLaneFare(lane,state,now,occupied){
+  // Bridge gaps in tracking only for the actual cardholder. A preceding
+  // passenger in the same lane must not extend an outside error.
+  const owner=state.errorOwner??state.magneticErrorTicket?.owner;
+  const inside=!state.errorTravelerLeft && fareOwnerInLane(lane,owner);
+  if(tracksIcError(state) && state.errorTrack===null){
+    if(state.errorOwnerInside && !inside)state.errorMinimumUntil=now;
+    state.errorOwnerInside=inside;
+  }
+  const events=advanceFare(state,now,occupied,lane.ticketHandler?.phase==="reading",inside);
+  // Reader feedback is emitted once at confirmation. Only the speaker waits.
+  if(events.includes("unfinished-started"))cardChime("unfinished",lane,state.errorSide);
+  return events;
+}
 function handleFareClock(now){
   if(activeLane().reset)return;
   const before=fare.credits.length;
   const request=fare.read;
   const unfinished=fare.timedUnfinished;
-  if(unfinished && unfinished.trackId==null)unfinished.trackId=readerTrackedTraveler(unfinished.side)?.id??null;
+  if(unfinished && unfinished.trackId==null)unfinished.trackId=readerTrackedTraveler(unfinished.side,unfinished.magneticOwner)?.id??null;
   const previousError=fare.errorKind;
-  const events=advanceFare(fare,now,fareOccupied(),activeLane().ticketHandler?.phase==="reading",
-    magneticErrorTravelerPresent(activeLane(),fare.magneticErrorTicket));
+  const events=advanceLaneFare(activeLane(),fare,now,fareOccupied());
   if(request && events.some(event=>["read","declined","sequence","balance"].includes(event))){
     for(const lane of layoutLanes){
       if(lane!==activeLane() && lane.fare?.repeatCard===request.cardId)clearCardRepeat(lane.fare);

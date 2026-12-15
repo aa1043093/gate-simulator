@@ -273,7 +273,7 @@ function insertMagnetic(now=performance.now()){
   if(stationLaneContext && p!==stationPlayer)
     stationBeginFareAttempt(p,now,returnsMagneticTicket(media,side,stationIsTransfer()),media.count);
   lane.ticketHandler={phase:"reading",side,slot:"inlet",startedAt:p.cardAt+85,readyAt:p.cardAt+totalMs-magneticReturnMs,transfer:stationIsTransfer(),
-    media,owner:p.magneticOwner,trackId:readerTrackedTraveler(side)?.id??null};
+    media,owner:p.magneticOwner,trackId:readerTrackedTraveler(side,p.magneticOwner)?.id??null};
   lane.ticketHandler.classifyAt=Math.max(lane.ticketHandler.startedAt,lane.ticketHandler.readyAt-180);
   if(lane.returnTicketGate){
     lane.returnTicketFlapSide=side;
@@ -439,7 +439,7 @@ function magneticReadResult(lane,ticket,now){
       rainbow=null;
       if(passenger){passenger.noTicket=false;passenger.directionError=null;}
     }
-    const track=live?(ticket.trackId==null?readerTrackedTraveler(ticket.side):
+    const track=live?(ticket.trackId==null?readerTrackedTraveler(ticket.side,ticket.owner):
       liveSensorTravelers().find(t=>t.id===ticket.trackId)):null;
     startFareError(state,ticket.side,errorKind,now,track?.id??null);
     state.errorTravelerLeft=live && ticket.trackId!=null && !track;
@@ -489,7 +489,7 @@ function magneticReadResult(lane,ticket,now){
     if(traveler)approveStationGateTransit(traveler,lane,ticket.side,credit);
     state.side=ticket.side;
     if(live && model.extras.admission_return_sensor && media.type==="admission" && ticket.side==="tx"){
-      const track=liveSensorTravelers().find(traveler=>traveler.id===ticket.trackId)??readerTrackedTraveler(ticket.side);
+      const track=liveSensorTravelers().find(traveler=>traveler.id===ticket.trackId)??readerTrackedTraveler(ticket.side,ticket.owner);
       if(track && !track.credit && availableFareCredit(track,ticket.side)===credit)assignFareCredit(track,credit,ticket.side);
     }
     clearFareError(state);
@@ -500,6 +500,13 @@ function magneticReadResult(lane,ticket,now){
   }else if(jam)ticket.phase="jammed";
   else if(lane.ticketOutlets?.[ticket.side] || lane.exSlips?.some(slip=>slip.side===ticket.side)){
     Object.assign(ticket,{phase:"waiting-outlet",slot:"return"});
+    // An EG40 receipt carries no fare credit, so a passage may never be
+    // assigned to its owner. Clear it only when another return needs its slot.
+    const prior=lane.ticketOutlets?.[ticket.side];
+    if(prior?.silentReturn && prior.phase==="ready" && !prior.detectionFault && lane.ticketPickup?.ticket!==prior){
+      prior.retractForSuccessor=true;
+      retractMagneticTicket(lane,prior,now);
+    }
   }else {
     // The motor runs between frames. Only a genuinely occupied outlet
     // should push the return deadline back to the time it becomes free.
@@ -510,14 +517,6 @@ function magneticReadResult(lane,ticket,now){
     ticket.phase==="waiting-outlet"?"取出口のきっぷが取られるのを待っています":"きっぷを取出口へ搬送";
   logEvent("磁気券",message,{lane:laneNumber(lane),side:ticket.side,error:errorKind,credits:state.credits.length});
   if(live && !silentReturn)passengerMessage(message+"。");
-}
-
-function magneticErrorTravelerPresent(lane,ticket){
-  if(!ticket?.owner || lane.fare.errorTravelerLeft)return false;
-  const runtime=stationTraffic.get(lane.id);
-  const people=runtime?[...runtime.actors,stationPlayer?.station===runtime?stationPlayer:null]:[passenger];
-  const owner=people.find(person=>person?.magneticOwner===ticket.owner);
-  return !!owner && insideGateHousing(owner,lane);
 }
 
 function startMagneticReturn(ticket,now,lane){
@@ -566,7 +565,7 @@ function flagUnclaimedExSlip(lane,traveler,now){
 
 function startUnclaimedTicketWindow(lane,ticket,now){
   ticket.unclaimedUntil=now+magneticUnclaimedMs;
-  if(ticket.errorKind || ticket.silentReturn || !recordings["ticket-check-announcement"])return;
+  if(ticket.errorKind || ticket.silentReturn)return;
   // The warning describes an already observed missed pickup. Automatic
   // retraction has its own timer and must not interrupt the audio sequence.
   queueGateAnnouncement(lane,{kind:"error",follow:"ticket-check-announcement",side:ticket.side,
@@ -596,8 +595,15 @@ function flagUnclaimedMagnetic(lane,traveler,event,now){
 function flagDepartedMagnetic(lane,traveler,side,now){
   flagUnclaimedExSlip(lane,traveler,now);
   const ticket=[lane.ticketOutlets?.[side],lane.ticketHandler].find(item=>item && !item.ex && item.owner===traveler.magneticOwner &&
-    item.side===side && item.slot==="return");
-  if(!ticket || ticket.deferredError || ticket.detectionFault || ticket.phase==="retracting" || lane.ticketPickup?.ticket===ticket || ticket.retractForSuccessor)return false;
+    item.side===side && (item.slot==="return" || item.phase==="reading"));
+  if(!ticket || ticket.deferredError || ticket.detectionFault || ticket.unclaimed || ticket.phase==="retracting" ||
+     lane.ticketPickup?.ticket===ticket || ticket.retractForSuccessor)return false;
+  // An item still inside the transport cannot be collected or lock the
+  // outlet. Remember the departure until this specific item reaches it.
+  if(ticket.phase==="waiting-outlet" || ticket.phase==="reading"){
+    ticket.departedBeforeReturn=true;
+    return false;
+  }
   // An outstanding credit can predate this return. Only a later transaction
   // can request the slot. A rejected batch has no successor until collected.
   if(!ticket.errorKind && !ticket.silentReturn && !ticket.pickupInterlock){
@@ -699,7 +705,9 @@ function advanceMagneticHandlers(now,lanes=layoutLanes){
         (lane.ticketOutlets??={})[ticket.side]=ticket;
         schedule();
         lane.ticketHandler=null;
-        if(ticket.retractForSuccessor)retractMagneticTicket(lane,ticket,now);
+        if(ticket.departedBeforeReturn && ticket.slot==="return"){
+          flagDepartedMagnetic(lane,{magneticOwner:ticket.owner},ticket.side,now);
+        }else if(ticket.retractForSuccessor)retractMagneticTicket(lane,ticket,now);
         else if(ticket.unclaimed)startUnclaimedTicketWindow(lane,ticket,now);
         else if(!ticket.errorKind && !ticket.silentReturn)playTicketPickupVoice(lane,ticket);
         if(lane===activeLane()&&!ticket.retractForSuccessor&&!ticket.silentReturn&&!hasMagneticWarning(lane))passengerMessage("取出口からきっぷをお取りください。");

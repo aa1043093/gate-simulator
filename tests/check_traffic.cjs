@@ -237,7 +237,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
       assert.equal(groupCount(["T6","T7","T8","T9"]),1);
       assert.equal(groupCount(["T6","T7","T9","T10"]),2);
     }
-    function runFollowers(creditCount,errorFollower=null,side="tx",oneWay=false){
+    function runFollowers(creditCount,errorFollower=null,side="tx",oneWay=false,busySpeaker=false){
       fixture();
       if(side==="rx"){
         byId("passenger-entry").value="rx";
@@ -294,6 +294,7 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
           assert.equal(monitorSensorError(activeLane()),null);
         }else assert(colors.every(color=>color!=="red"));
       }
+      if(busySpeaker)playRainbowSound(side);
       const terminal=boundaryBeams.rx;
       sample(eg7000?["T01","T02",terminal,"T11","T12"]:["T15","T16",terminal,"T9","T10"]);
       sample(eg7000?["T09","T10"]:["T11","T12"]);
@@ -305,7 +306,8 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
         assert.equal(gateAudio().announcements.length,0,"Only one warning for the following traveler");
       }
       if(unpaid || errorFollower){
-        assert(gateAudio().system);
+        if(busySpeaker)assert(!gateAudio().system && gateAudio().rainbow);
+        else assert(gateAudio().system);
         assert(verifyTraffic.state().windows.every(color=>color==="red"));
       }else assert.equal(gateAudio().system,null);
       if(unpaid && observedEg40Monitor){
@@ -333,13 +335,27 @@ module.exports=({context,vm,elements,assert,assertRecording,advance})=>{
         assert.equal(fare.errorKind,errorFollower);
         assert.equal(fare.errorMinimumUntil,performance.now()+2000);
       }else assert.equal(fare.errorKind,null);
+      if(busySpeaker){
+        const lane=activeLane(),audio=gateAudio();
+        assert(lane.unpaidAlarm.breached && !lane.unpaidAlarm.sounded);
+        audio.rainbow.source.onended();
+        assert.equal(audio.system?.kind,"error","The pending chime survives a quick exit");
+        assert(lane.unpaidAlarm.sounded);
+        audio.system.source.onended();
+        advanceUnpaidAlarm(performance.now()+100);
+        assert.equal(audio.system,null,"Do not start a second chime on breakthrough");
+        if(shortRead)assert(!lane.unpaidAlarm.announcement);
+      }
       globalThis.tailgateAlarm=activeLane().unpaidAlarm;
     }
     runFollowers(2);
     runFollowers(1,"sequence");
     runFollowers(1,"unfinished","tx",true);
     runFollowers(1,null,"tx",true);
-    if(observedEg40Monitor)runFollowers(1,null,"rx");
+    if(observedEg40Monitor){
+      runFollowers(1,null,"rx");
+      for(const side of ["tx","rx"])for(const error of [null,"unfinished"])runFollowers(1,error,side,false,true);
+    }
     runFollowers(1);
   `);
   const breakthroughAlarm=context.runTrafficTest("model.extras.breakthrough_alarm");

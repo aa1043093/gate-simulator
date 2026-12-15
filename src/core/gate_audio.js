@@ -390,7 +390,12 @@ function advancePassageWarning(lane,now){
   if(alarm.breached){
     if(alarm.silentUntil!=null){
       if(now<alarm.silentUntil || alarm.returnTraveler?.track && !alarm.returnTraveler.track.done){
-        advanceUnpaidAnnouncement(lane,alarm,now);
+        // EG40 has no repeating breakthrough tone. A confirmed unpaid
+        // decision may still be waiting for the speaker when the rider exits.
+        if(now<alarm.silentUntil && (alarm.kind==="no-ticket" ||
+           alarm.afterUnfinished && alarm.fareError==="unfinished")){
+          servicePassageChime(lane,alarm,now);
+        }
         schedule();
         return;
       }
@@ -426,7 +431,10 @@ function advancePassageWarning(lane,now){
     schedule();
     return;
   }
-  if(fareErrorHeld(lane.fare))return;
+  servicePassageChime(lane,alarm,now);
+}
+function servicePassageChime(lane,alarm,now){
+  if(fareErrorHeld(lane.fare) || ticketTransportBusy(lane) || lane.fare.credits.includes(alarm.departingCredit))return;
   const opposing=oppositeCreditEntry(lane);
   if(opposing && !model.extras.station_shinkansen)return;
   const audio=gateAudio(lane);
@@ -457,7 +465,7 @@ function advancePassageWarning(lane,now){
   if(!alarm.sounded)schedule();
 }
 const gateRepeatGapMs=model.extras.station_shinkansen?5000:3000;
-// Unlike the repeating Shinkansen alarm, the EG40 hold uses no speaker.
+// Only the repeating Shinkansen alarm takes exclusive control of the speaker.
 const breakthroughOwnsSpeaker=lane=>lane.unpaidAlarm?.breached && lane.unpaidAlarm.silentUntil==null;
 function unpaidAnnouncementAllowed(lane,alarm){
   return lane.unpaidAlarm===alarm && isOperating() && !lane.reset && !oppositeCreditEntry(lane) &&
@@ -598,6 +606,7 @@ const eg40VoiceText={
   "balance-announcement":"残額が不足しています。チャージしてください。",
   "staff-announcement":"係員にお申し出ください。",
   "multiple-cards-announcement":"ICカードをお確かめください。",
+  "ticket-check-announcement":"乗車券をお確かめください。",
   "combine-announcement":"きっぷの組み合わせをお確かめください。"
 };
 function localGateVoice(kind){
@@ -809,7 +818,6 @@ function fareSoundAllowed(lane,state){
 }
 function playUnfinishedResponse(lane,state){
   const unfinished=state.timedUnfinished;
-  cardChime("unfinished",lane,unfinished.side);
   if(!recordings["retap-announcement"])return;
   const canStart=()=>fareSoundAllowed(lane,state) && state.errorKind==="unfinished" && state.timedUnfinished===unfinished;
   queueGateAnnouncement(lane,{kind:"error",side:unfinished.side,follow:"retap-announcement",

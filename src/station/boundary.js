@@ -474,6 +474,9 @@ function trackStationGateTransit(p,lane,x,z,tx,tz,now){
     completeBreakthroughReturn(transit.breakthroughReturn,oppositeSide(transit.side));
     return;
   }
+  // A credit can be spent on someone else's track in a crowd. A physical
+  // exit is independent evidence for the player's own paper, never payment.
+  if(p===stationPlayer)flagDepartedMagnetic(lane,p,transit.side,now);
   const accompanied=p.freeChild && stationGuardianCanCross(stationLaneContext,p);
   const witnessed=transit.witness?.resolvedAt==null?transit.witness:null;
   const suspicious=transit.rejected || transit.reset || !accompanied && (transit.rainbow || transit.unpaid || transit.forced || witnessed);

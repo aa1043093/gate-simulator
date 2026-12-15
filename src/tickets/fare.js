@@ -1,7 +1,7 @@
 function newFareState(){
   return {creditSerial:0,credits:[],ticketInfo:[], read:null, errorSide:null, errorKind:null, errorDetail:null, lastResponse:null, lastCard:null, lastDebit:0, closeAt:null, surplusAt:null,
           timedUnfinished:null, failedUnfinishedRetry:null, magneticErrorTicket:null, surplus:false, surplusDelayMs:surplusTimeoutMs, side:null,
-          repeatCard:null,repeatTrack:null,repeatCredit:null,errorSoundPending:false,errorTrack:null,errorMinimumUntil:null,
+          repeatCard:null,repeatTrack:null,repeatCredit:null,errorSoundPending:false,errorTrack:null,errorOwner:null,errorOwnerInside:false,errorMinimumUntil:null,
           errorStartedAt:null,creditDisplayBlankUntil:null,creditLampBlankUntil:null,
           lastPassedCredit:null, errorTravelerLeft:false};
 }
@@ -87,16 +87,19 @@ function clearFareError(state,keepPending=false){
   state.failedUnfinishedRetry=null;
   state.magneticErrorTicket=null;
   state.errorSoundPending=false;
-  state.errorTrack=null;
+  state.errorTrack=state.errorOwner=null;
+  state.errorOwnerInside=false;
   state.errorTravelerLeft=false;
   state.errorMinimumUntil=null;
   state.errorStartedAt=null;
 }
-function startFareError(state,side,kind,now,trackId=null){
+function startFareError(state,side,kind,now,trackId=null,owner=null){
   state.errorSide=side;
   state.errorKind=kind;
   state.errorDetail=null;
   state.errorTrack=trackId;
+  state.errorOwner=owner;
+  state.errorOwnerInside=false;
   state.errorTravelerLeft=false;
   if(tracksIcError(state))startOutsideFareInterval(state,now);
   else{
@@ -111,7 +114,7 @@ function startOutsideFareInterval(state,now){
   state.errorStartedAt=now;
   state.errorMinimumUntil=now+fareErrorMinimumMs;
 }
-const outsideFareExpired=(state,now)=>state.errorMinimumUntil!=null && state.errorTrack===null && now>=state.errorMinimumUntil;
+const outsideFareExpired=(state,now)=>state.errorMinimumUntil!=null && state.errorTrack===null && !state.errorOwnerInside && now>=state.errorMinimumUntil;
 function releaseFareTraveler(state,trackId,{spentAt=null,breachUntil=null}={}){
   if(trackId==null)return false;
   // Before a short read is confirmed, leaving only detaches the track.
@@ -119,6 +122,7 @@ function releaseFareTraveler(state,trackId,{spentAt=null,breachUntil=null}={}){
   const pending=pendingUnfinished(state);
   if(pending?.trackId===trackId)pending.trackId=null;
   if(state.errorTrack!==trackId)return false;
+  state.errorOwnerInside=false;
   if(breachUntil!==null){
     state.errorTrack=null;
     state.errorTravelerLeft=true;
@@ -200,7 +204,7 @@ function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=
     state.repeatCredit=null;
     state.lastResponse=response;
     if(icFareErrors.has(response)){
-      startFareError(state,side,response,now,trackId??null);
+      startFareError(state,side,response,now,trackId??null,magneticOwner);
       state.errorDetail=journey?.errorDetail??null;
       if(retry)state.failedUnfinishedRetry=side;
       events.push(response);
@@ -223,11 +227,11 @@ function advanceFare(state,now,occupied,readingTicket=false,magneticOwnerInside=
   if(unfinished && !unfinished.active && now>=unfinished.startsAt &&
     (!state.errorKind || state.errorKind==="unfinished")){
     unfinished.active=true;
-    startFareError(state,unfinished.side,"unfinished",now,unfinished.trackId??null);
+    startFareError(state,unfinished.side,"unfinished",now,unfinished.trackId??null,unfinished.magneticOwner);
     state.errorSoundPending=true;
     events.push("unfinished-started");
   }
-  updateFareOccupancy(state,now,occupied || readingTicket);
+  updateFareOccupancy(state,now,occupied || readingTicket || state.errorOwnerInside);
   // A leader can still occupy the passage while the next customer stays
   // outside. Only the error owner's track can postpone the outside timeout.
   const ticket=state.magneticErrorTicket;
@@ -272,13 +276,13 @@ function updateFareOccupancy(state,now,occupied,delay=surplusTimeoutMs){
 
 function releaseCardRead(state,now){
   if(!state.read)return false;
-  const {side,cardId,detectedAt,trackId,stationActor,stationPlayer}=state.read;
+  const {side,cardId,detectedAt,trackId,stationActor,stationPlayer,magneticOwner}=state.read;
   state.read=null;
   // A short retry does not acknowledge the existing unfinished error.
   // Keep the opposing side interlocked until this read actually succeeds
   // or the unfinished alarm expires.
   const startsAt=Math.max(now,detectedAt+unfinishedDelayMs);
-  state.timedUnfinished={side,cardId,trackId,stationActor,stationPlayer,holdMs:Math.round(now-detectedAt),startsAt,active:false};
+  state.timedUnfinished={side,cardId,trackId,stationActor,stationPlayer,magneticOwner,holdMs:Math.round(now-detectedAt),startsAt,active:false};
   return true;
 }
 

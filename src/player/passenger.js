@@ -474,13 +474,10 @@ const activeSensorSide=(lane=activeLane())=>sensorAlarmHidden(lane)?null:lane.un
 function gateBlockedSide(lane=activeLane()){
   const alarm=lane.unpaidAlarm,state=lane.fare;
   if(alarm && !alarmHeld(lane))return alarm.side;
-  if(state?.errorKind && state.errorKind!=="unfinished"){
-    if(fareErrorHeld(state))return null;
-    const session=lane===activeLane()?passage:stationTraffic.get(lane.id)?.passage;
-    if(session && activeSensorTravelers(session).some(traveler=>traveler.credit && state.credits.includes(traveler.credit)))return null;
-    return state.errorSide;
-  }
-  return !state?.credits.length?state?.errorSide:null;
+  if(!state?.errorKind || fareErrorHeld(state))return null;
+  const session=lane===activeLane()?passage:stationTraffic.get(lane.id)?.passage;
+  if(state.credits.length && session && activeSensorTravelers(session).some(traveler=>state.credits.includes(traveler.credit)))return null;
+  return state.errorSide;
 }
 function syncTravelerAlarm(){
   if(!passenger)return;
@@ -501,15 +498,20 @@ function assignFareCredit(traveler,credit,side){
   traveler.session.credit=credit;
   if(traveler===passage.traveler)passage.credit=credit;
 }
-function readerTrackedTraveler(side){
+function readerTrackedTraveler(side,owner){
   const entrance=side==="tx"?positionStations.length-1:0;
-  return liveSensorTravelers().filter(traveler=>traveler.session.side===side && !traveler.credit && traveler.session.lowerSeen)
+  const tracks=liveSensorTravelers().filter(t=>t.session.side===side && t.session.lowerSeen);
+  // A paid decision may have reserved a surplus credit before the touch.
+  // Only reuse that reservation for the person actually at the reader.
+  const own=owner && tracks.find(t=>t.readerOwner===owner);
+  if(own)return own;
+  return tracks.filter(t=>!t.credit && (!owner || !t.readerOwner || t.readerOwner===owner))
     .sort((a,b)=>Math.abs((a.session.position?.rear??entrance)-entrance)-
       Math.abs((b.session.position?.rear??entrance)-entrance))[0]??null;
 }
 function associateGateCardRead(read){
   read.retryAlarm=unfinishedRetryAlarm(activeLane(),read.side);
-  read.trackId=(read.retryAlarm?.track??readerTrackedTraveler(read.side))?.id??null;
+  read.trackId=(read.retryAlarm?.track??readerTrackedTraveler(read.side,read.magneticOwner))?.id??null;
   syncMagneticShutters([activeLane()]);
 }
 const gateHumanDetectionEnabled=lane=>lane.humanDetectionEnabled!==false && !lane.stationGroupOpening;

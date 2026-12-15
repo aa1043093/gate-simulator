@@ -9,6 +9,18 @@ function drawFollowingPassengers(time){
   if(followingPassengers.length)lastPassengerMesh=null;
 }
 
+function releaseLaneTraveler(trackId,options){
+  // A gap between observations can end a track without the cardholder
+  // leaving. Detach that track so a later sample can reacquire the rider.
+  if(trackId!=null && fare.errorTrack===trackId && tracksIcError(fare) &&
+     options?.spentAt==null && options?.breachUntil==null && fareOwnerInLane(activeLane(),fare.errorOwner)){
+    fare.errorTrack=null;
+    fare.errorOwnerInside=true;
+    return false;
+  }
+  return releaseFareTraveler(fare,trackId,options);
+}
+
 function finishSensorTraveler(event,now){
   const lane=activeLane(), traveler=event.traveler;
   const p=stationLaneContext?stationActorForExit(event,traveler.credit):passenger;
@@ -38,7 +50,7 @@ function finishSensorTraveler(event,now){
   if(fare.read?.trackId===traveler.id)fare.read.trackId=null;
   const errorKind=fare.errorKind;
   const breachUntil=breakthrough && lane.unpaidAlarm?.kind==="fare-error"?lane.unpaidAlarm.silentUntil:null;
-  if(releaseFareTraveler(fare,traveler.id,{spentAt:spent?now:null,breachUntil})){
+  if(releaseLaneTraveler(traveler.id,{spentAt:spent?now:null,breachUntil})){
     logEvent("IC","退出でエラー解除",{error:errorKind,track:traveler.id});
     passengerMessage("もう一度ICカードをタッチできます。");
   }
@@ -80,7 +92,7 @@ function recoverUnobservedPassage(now){
   for(const traveler of liveSensorTravelers()){
     if(traveler.breakthroughReturn?.track===traveler)traveler.breakthroughReturn.track=null;
     if(fare.read?.trackId===traveler.id)fare.read.trackId=null;
-    releaseFareTraveler(fare,traveler.id);
+    releaseLaneTraveler(traveler.id);
     if(fare.repeatTrack===traveler.id && !fare.repeatCredit)clearCardRepeat(fare);
   }
   if(lane.unpaidAlarm && !lane.unpaidAlarm.breached){
@@ -129,7 +141,7 @@ function processSensorFrame(blocked,results,now){
       if(track.unsupportedSince==null || now-track.unsupportedSince<350)continue;
       track.done=true;
       if(fare.read?.trackId===track.id)fare.read.trackId=null;
-      releaseFareTraveler(fare,track.id);
+      releaseLaneTraveler(track.id);
       if(fare.repeatTrack===track.id && !fare.repeatCredit)clearCardRepeat(fare);
       if(activeLane().unpaidAlarm?.track===track && !activeLane().unpaidAlarm.breached)activeLane().unpaidAlarm=null;
     }
@@ -137,13 +149,13 @@ function processSensorFrame(blocked,results,now){
   // The optical test object feeds the same tracker without running a fare transaction.
   if(!passenger && !stationLaneContext){recoverUnobservedPassage(now);return;}
   if(fare.read && fare.read.trackId==null){
-    fare.read.trackId=readerTrackedTraveler(fare.read.side)?.id??null;
+    fare.read.trackId=readerTrackedTraveler(fare.read.side,fare.read.magneticOwner)?.id??null;
   }
   if((tracksIcError(fare) || hasMagneticFareError(fare)) && fare.errorTrack===null && !fare.errorTravelerLeft){
-    fare.errorTrack=readerTrackedTraveler(fare.errorSide)?.id??null;
+    fare.errorTrack=readerTrackedTraveler(fare.errorSide,fare.errorOwner)?.id??null;
   }
   const pending=pendingUnfinished(fare);
-  if(pending && pending.trackId==null)pending.trackId=readerTrackedTraveler(pending.side)?.id??null;
+  if(pending && pending.trackId==null)pending.trackId=readerTrackedTraveler(pending.side,pending.magneticOwner)?.id??null;
   checkAdmissionRetreat(blocked,now);
   for(const event of events){
     if(event.type==="enter"){
@@ -173,6 +185,7 @@ function processSensorFrame(blocked,results,now){
       if(returningAfterBreach || returningFromError){
         continue;
       }
+      if(person && insideGateHousing(person,activeLane()))traveler.readerOwner??=person.magneticOwner;
       const credit=availableFareCredit(traveler,event.side,departing);
       const hasCredit=!!credit;
       // Available credits are FIFO. Ownership of the paper being returned

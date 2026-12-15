@@ -125,6 +125,8 @@ function eg40MonitorContent(lane,side,time){
     const [title,caption]=eg40MonitorErrors[diagnostic?.error??error]??["エラー","係員へお知らせください"];
     return {title,caption,background:"#791b22"};
   }
+  if(!lane.reset && lane.ticketOutlets?.[side]?.pickupInterlock)
+    return {title:"乗車券を",caption:"お確かめください",background:"#791b22"};
   if(state?.side!==side)return null;
   const credit=displayedFareCredit(state,time);
   if(!credit)return null;

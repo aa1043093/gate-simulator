@@ -904,21 +904,93 @@ module.exports=({context,assert,assertRecording,advance})=>{
    assert.notEqual(e.result().track,null);e.retreat(side);
    assert.equal(e.result().kind,null,"An IC fare error originating inside clears on exit");
   }
+  for(const response of ["balance","unfinished"])for(const exit of ["through","retreat","gap"]){
+   e.fixture(side);
+   context.runTrafficTest(`
+    const side=${JSON.stringify(side)},kind=${JSON.stringify(response)},now=performance.now();
+    const lane=activeLane();
+    fare.side=side;addFareRight(fare);markFareSurplus(fare);
+    Object.assign(passenger,{x:side==="tx"?.18:-.18,z:0});
+    if(${exit!=="gap"})errorTest.decide(side);
+    assert(beginCardRead(fare,side,"adult",now,kind==="unfinished"?"sf":kind,"A"));
+    fare.read.magneticOwner=passenger.magneticOwner;
+    associateGateCardRead(fare.read);
+    if(kind==="unfinished")releaseGateCardRead(now+50);
+   `);
+   advance(500);
+   assert.equal(e.result().track==null,exit==="gap");
+   advance(5100);
+   assert.equal(e.result().kind,response,"The surplus holder is still in the aisle");
+   assert.equal(e.result().sound,undefined);
+   context.runTrafficTest(`
+    const side=${JSON.stringify(side)},through=${exit==="through"};
+    const to=through?oppositeSide(side):side;
+    passenger.x=to==="tx"?.8:-.8;
+    assert.equal(fare.credits.length,1);
+    if(${exit!=="gap"}){
+      errorTest.frame([boundaryBeams[to]]);
+      errorTest.frame([]);
+    }
+    handleFareClock(performance.now());
+    assert.equal(fare.credits.length,through?0:1);
+   `);
+   if(exit==="through"){
+    context.runTrafficTest(`
+      const pair=farPair(${JSON.stringify(side)}),now=performance.now();
+      assert.equal(flapPositions[pair].to,1);
+      advanceFlaps(now);advanceFlaps(now+650);
+      assert.equal(flapPositions[pair].value,1);
+    `);
+    advance(1999);assert.equal(e.result().kind,response);
+    advance(1);
+   }
+   assert.equal(e.result().kind,null);
+  }
+  // A disappearing track alone is not an exit. The owner remains inside
+  // even if the leader leaves or the player's body is briefly unobserved.
+  e.fixture(side);e.enter(side);
+  context.runTrafficTest(`
+    const side=${JSON.stringify(side)},now=performance.now();
+    Object.assign(passenger,{x:side==="tx"?.22:-.22,z:0});
+    fare.side=side;addFareRight(fare);markFareSurplus(fare);
+    assert(beginCardRead(fare,side,"adult",now,"sf","A"));
+    fare.read.magneticOwner=passenger.magneticOwner;
+    associateGateCardRead(fare.read);
+    releaseGateCardRead(now+50);
+  `);
+  advance(500);
+  e.frame([]);
+  advance(3100);
+  assert.equal(e.result().kind,"unfinished");
+  context.runTrafficTest(`
+    const now=performance.now(),pair=farPair(${JSON.stringify(side)});
+    assert.equal(flapPositions[pair].to,0);
+    consumeFareCredit(fare,fare.credits[0],now);
+    handleFareClock(now);
+    assert.equal(flapPositions[pair].to,1);
+    advanceFlaps(now);advanceFlaps(now+650);
+    assert.equal(flapPositions[pair].value,1);
+  `);
+  advance(2100);assert.equal(e.result().kind,"unfinished");
+  context.runTrafficTest('passenger.x=.8');
+  advance(1);assert.equal(e.result().kind,null);
   for(const outcome of ["exit","retreat","retry"]){
    e.fixture(side);
    const first=e.predecessor(),second=e.predecessor();
-   e.enter(side);e.read(side,"unfinished");advance(500);
+   e.enter(side);e.read(side,"unfinished");advance(499);
+   assert.equal(e.result().electronic,0);
+   advance(1);
    assert.equal(e.result().kind,"unfinished");
    assert.equal(e.result().sound,undefined);
-   assert.equal(e.result().electronic,0);
+   assert.equal(e.result().electronic,1,"IC feedback is independent of the two preceding credits");
    e.predecessorExits(first);
    advance(2600);
    assert.equal(e.result().sound,undefined);
-   assert.equal(e.result().electronic,0);
+   assert.equal(e.result().electronic,1);
    if(outcome==="retreat")e.retreat(side);
    if(outcome==="retry"){e.read(side,"sf");advance(150);}
    e.predecessorExits(second);
-   assert.equal(e.result().electronic,outcome==="exit"?1:0);
+   assert.equal(e.result().electronic,1,"Do not replay the reader buzzer on credit consumption");
    assert.equal(e.result().sound,outcome==="exit" && family?"error":undefined);
    if(outcome==="exit" && family){
     context.runTrafficTest("gateAudio().system.source.onended()");
@@ -1663,6 +1735,72 @@ module.exports=({context,assert,assertRecording,advance})=>{
     `);
    }
   }
+ }
+ if(!family)for(const side of ["tx","rx"]){
+   e.fixture(side);
+   context.runTrafficTest(`
+     const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
+     lane.ticketOutlets={};
+     const feed=(type,owner,at)=>{
+       const media={type,entry:side==="rx"?{}:null,count:1,kind:"adult"};
+       const item=lane.ticketHandler={side,owner,media,phase:"reading",readyAt:at};
+       advanceMagneticHandlers(at,[lane]);
+       return item;
+     };
+     const receipt=feed("receipt",Symbol(),now);
+     advanceMagneticHandlers(receipt.readyAt,[lane]);
+     assert.equal(receipt.phase,"ready");
+     assert(!hasMagneticWarning(lane));
+     const next=feed("pass",passenger.magneticOwner,now+7500);
+     assert.equal(next.phase,"waiting-outlet");
+     assert.equal(receipt.phase,"retracting");
+     advanceMagneticHandlers(receipt.readyAt,[lane]);
+     assert.equal(next.phase,"returning");
+     advanceMagneticHandlers(next.readyAt,[lane]);
+     assert.equal(lane.ticketOutlets[side],next);
+     assert.equal(lane.ticketHandler,null);
+     assert.equal(fare.credits.length,1);
+     assert.equal(gateAudio().system,null);
+     lane.ticketPickup={traveler:passenger,ticket:next,at:next.readyAt+100};
+     advanceMagneticHandlers(now+31000,[lane]);
+     assert.equal(next.phase,"taken");
+     assert.equal(fare.errorKind,null);
+     assert(!hasMagneticWarning(lane));
+   `);
+   for(const take of [false,true]){
+     e.fixture(side);
+     context.runTrafficTest(`
+       const lane=activeLane(),side=${JSON.stringify(side)},now=performance.now();
+       const ticket={side,owner:passenger.magneticOwner,phase:"ready",slot:"return",readyAt:now,
+         media:{type:"pass",kind:"adult",count:1}};
+       lane.ticketOutlets={[side]:ticket};
+       assert(flagDepartedMagnetic(lane,passenger,side,now));
+       assert(!flagDepartedMagnetic(lane,passenger,side,now+10));
+       assert.equal(monitorLaneState(lane,activeLaneIndex).status,"取り忘れ");
+       assert.equal(eg40MonitorContent(lane,side,now).caption,"お確かめください");
+       assert.equal(eg40MonitorContent(lane,oppositeSide(side),now),null);
+       assert.equal(gateAudio().system.kind,"error");
+       assert.equal(gateAudio().announcements.length,0);
+       if(${take}){
+         lane.ticketPickup={traveler:passenger,ticket,at:now+85};
+         advanceMagneticHandlers(now+85,[lane]);
+       }
+       gateAudio().system.source.onended();
+     `);
+     advance(500);
+     assert.equal(e.result().sound,take?undefined:"ticket-check-announcement");
+     if(!take)context.runTrafficTest(`
+       assert.match(window.speechSynthesis.current.text,/乗車券をお確かめください/);
+       gateAudio().system.speech.onend({type:"end"});
+     `);
+     advance(1700);
+     context.runTrafficTest(`
+       const lane=activeLane();
+       assert(!magneticPickupLocked(lane));
+       assert.equal(monitorLaneState(lane,activeLaneIndex).status,"");
+       assert.equal(eg40MonitorContent(lane,${JSON.stringify(side)},performance.now()),null);
+     `);
+   }
  }
  if(!family)context.runTrafficTest('delete window.SpeechSynthesisUtterance;delete window.speechSynthesis;');
  console.log('両方向のICエラー発生から2秒、本人の退出、先行者の通過と券のみの抜き取り、号機切替、閉扉後の再タッチを確認');
