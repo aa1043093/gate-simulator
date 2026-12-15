@@ -31,6 +31,17 @@ const magneticWaitingForPickup=lane=>lane.returnTicketGate && [lane.ticketHandle
 const admissionShutterMode=(lane,side)=>side==="tx"?lane.admissionShutterEntry:lane.admissionShutterExit;
 const admissionShutterHeld=(lane,side)=>!!admissionShutterMode(lane,side) &&
   !!lane.fare?.credits.some(credit=>credit.side===side && credit.ticketType==="admission" && !credit.admissionPassageEnded);
+// The paper releases the motor first. The reader and shutter follow the
+// actual opening of the exit leaves, even if the motor was interrupted.
+function pickupReaderHeld(lane,side){
+  if(!lane.returnTicketGate)return false;
+  if(magneticWaitingForPickup(lane))return true;
+  const pair=farPair(side);
+  if(!hasPhysicalFlap(lane,pair) || !lane.fare?.credits.some(c=>c.side===side && c.returnedTicketCount))return false;
+  const leaf=laneFlapMotion(lane)?.[pair];
+  return !!(leaf && (leaf.value>0 || leaf.to>0));
+}
+const magneticReaderHeld=(lane,side)=>admissionShutterHeld(lane,side) || pickupReaderHeld(lane,side);
 const returnsMagneticTicket=(media,side,transfer=false)=>media.sheets?
   media.sheets.some(sheet=>returnsMagneticTicket(sheet,side,transfer)):
   side==="tx" || (transfer && media.type==="admission") || !collectedTicketTypes.has(media.type) || !!media.continuesLocally;
@@ -177,7 +188,7 @@ function ticketShutterClosed(lane,side){
   if(lane===activeLane() && !isOperating())return inspectValue(side,"shutter")==="closed";
   if(!lane.valid || !gateHumanDetectionEnabled(lane) || lane.reset || lane.unpaidAlarm || magneticPickupLocked(lane) || ticketTransportBusy(lane))return true;
   const state=lane.fare;
-  if(magneticWaitingForPickup(lane) || admissionShutterHeld(lane,side))return true;
+  if(magneticReaderHeld(lane,side))return true;
   // Reserve the whole lane as soon as its reader starts a transaction.
   if(state?.read || pendingUnfinished(state))return true;
   if(state?.errorSide===side)return true;

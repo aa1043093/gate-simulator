@@ -462,7 +462,8 @@ function handleFareClock(now){
   const unfinished=fare.timedUnfinished;
   if(unfinished && unfinished.trackId==null)unfinished.trackId=readerTrackedTraveler(unfinished.side)?.id??null;
   const previousError=fare.errorKind;
-  const events=advanceFare(fare,now,fareOccupied() || magneticErrorTravelerPresent(activeLane(),fare.magneticErrorTicket));
+  const events=advanceFare(fare,now,fareOccupied() || magneticErrorTravelerPresent(activeLane(),fare.magneticErrorTicket),
+    activeLane().ticketHandler?.phase==="reading");
   if(request && events.some(event=>["read","declined","sequence","balance"].includes(event))){
     for(const lane of layoutLanes){
       if(lane!==activeLane() && lane.fare?.repeatCard===request.cardId)clearCardRepeat(lane.fare);

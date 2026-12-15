@@ -701,12 +701,11 @@ function showPartyDoorOptions(sets){
   const field=byId("party-door-options"),list=byId("party-door-list");
   field.hidden=!sets.length;
   if(!sets.length)return;
-  const enabled=sets.filter(stationPartyRouteEnabled).length;
   const markup=sets.map(line=>{
     const checked=stationPartyRouteEnabled(line);
     const ids=line.doors.map(({id})=>id);
     const label=ids.map(stationFixtureLabel).join(" ＋ ");
-    return `<label><input type="checkbox" data-door-ids="${ids.join(",")}" ${checked?"checked":""} ${checked && enabled===1?"disabled":""}>
+    return `<label><input type="checkbox" data-door-ids="${ids.join(",")}" ${checked?"checked":""}>
       <span>${label}</span></label>`;
   }).join("");
   if(list.dataset?.markup!==markup){
@@ -723,10 +722,6 @@ function choosePartyDoors(event){
     const item=next[id]={...next[id]};
     if(field.checked)delete item.partyAllowed;
     else item.partyAllowed=false;
-  }
-  if(!field.checked && !stationPartyDoorSets(next).some(stationPartyRouteEnabled)){
-    field.checked=true;
-    return;
   }
   rememberStationPlacement();
   stationFixtureDraft=next;
@@ -751,7 +746,7 @@ function renderStationPlan(){
   byId("station-placement-undo").disabled=!stationPlacementHistory.length;
   byId("station-width-layout").disabled=changed;
   const status=byId("station-cabinet-state");
-  const note=!doorsValid?"団体用の扉を1経路以上選んでください。二重扉は両方の指定が必要です。":!decor?"天井高は3.5〜18 mの範囲、または空欄で自動です。":!world?"前後の奥行きは3〜60 m、左右の余白は1〜45 mで指定できます。空欄は自動です。":
+  const note=!doorsValid?"前後の二重扉は、両方をまとめて選択または解除してください。":!decor?"天井高は3.5〜18 mの範囲、または空欄で自動です。":!world?"前後の奥行きは3〜60 m、左右の余白は1〜45 mで指定できます。空欄は自動です。":
     stationPlacementBusy()?"改札機の位置と向きは、旅客操作・駅運用を終了してから反映できます。":
     overlapping?"改札機が重なっています。セットを離してから適用してください。":
       stationPlanPan?"ドラッグで表示範囲を移動":"";

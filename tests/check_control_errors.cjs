@@ -206,22 +206,62 @@ module.exports=({context,assert,assertRecording,advance})=>{
     assert.equal(operatingRoofLamp(side,"top-white",now),false);
     assert.equal(operatingWindowIndicator(lane,side,"window-led-low",now),"off");
 
+    laneType.value="transfer";
+    const product=shinkansenOperator==="east"?"eticket":"ex";
+    const previous=addFareCredit(fare,"adult","ICカード");
+    Object.assign(previous,{transfer:true,side});
+    applyShinkansenCredit(previous,{product,debit:0},{balance:1534},null,now);
+    assert.equal(screen("out"),"balance-ticketless");
+    assert.equal(eg7000MonitorContent(lane,side,"out",now).balance,"1534");
+    assert(eg7000LcdMarkup({art:"ticket-collected"}).includes("回収しました"));
+    if(side==="rx"){
+      assert.equal(eg7000CreditContent({ticketType:"single",transfer:false},side).art,"ticket-collected");
+      assert.equal(eg7000CreditContent({transfer:true},side).art,"ic-result");
+    }
+    lane.mode=side==="tx"?"entry":"exit";
+    consumeFareCredit(fare,previous,now+3);
+    const retained=fare.closeAt;
+    assert.equal(screen("out"),"balance-ticketless");
     const media={type:"pass",kind:"adult",count:1,entry:side==="rx"?{}:null};
     const ticket=lane.ticketHandler={phase:"reading",side,media};
+    track.credit=null;
+    requestUnpaidAlarm({side,traveler:track},now+4);
     assert.equal(screen("in"),"processing");
-    assert.equal(screen("out"),null);
+    assert.equal(screen("out"),"balance-ticketless","Provisional closure retains the previous result");
+    handleFareClock(retained+1);
+    assert.equal(screen("out"),"balance-ticketless","The previous timer cannot blank a new read");
+    lane.returnTicketGate=true;
+    const motor=laneFlapMotion(lane)[farPair(side)];
+    commandFlap(motor,1,true);
     magneticReadResult(lane,ticket,now+10);
-    assert.equal(screen("in"),"take-ticket");
+    lane.unpaidAlarm=null;
+    track.violation=null;
+    lane.mode="both";
+    assert.equal(screen("in"),"processing","A paid track already beyond the entrance is still waiting for pickup");
     assert.equal(screen("out"),"ticket-1");
     track.credit=ticket.credit;
     track.session.paid=false;
     assert.equal(screen("in"),"take-ticket");
     track.session.paid=true;
-    assert.equal(screen("in"),"insert-fare-and-express");
+    assert.equal(screen("in"),"processing");
     assert.equal(screen("out"),"ticket-1");
     advanceMagneticHandlers(ticket.readyAt,[lane]);
     assert.equal(lane.ticketOutlets[side],ticket);
+    assert(!canRead(side) && ticketShutterClosed(lane,side));
     assert(removeReadyMagneticFromOutlet(lane,ticket));
+    commandFlap(motor,0);
+    assert(!restingFlapClosed(lane,farPair(side)));
+    assert(!canRead(side) && ticketShutterClosed(lane,side),"Pickup initiates opening but does not unlock the reader");
+    assert.equal(screen("in"),"processing");
+    for(let frame=0;frame<120 && motor.value;frame++){
+      assert(!canRead(side) && ticketShutterClosed(lane,side));
+      advanceFlapMotor(motor,ticket.readyAt+frame*16);
+    }
+    assert.equal(motor.value,0);
+    assert(canRead(side) && !ticketShutterClosed(lane,side));
+    assert.equal(screen("in"),"insert-all");
+    lane.returnTicketGate=false;
+    laneType.value="direct";
     assert.equal(screen("out"),"ticket-1","Removing the paper leaves the returned count on the LCD");
     consumeFareCredit(fare,ticket.credit,now+11);
     assert.equal(screen("out"),null);
@@ -1165,7 +1205,7 @@ module.exports=({context,assert,assertRecording,advance})=>{
    assert.equal(gateBlockedSide(lane),null);
    if(stationUseShinkansen){
      assert.equal(eg7000MonitorContent(lane,"tx","in",fault).art,"other-lane");
-     assert.equal(eg7000MonitorContent(lane,"tx","out",fault).art,"advance");
+     assert.equal(eg7000MonitorContent(lane,"tx","out",fault).art,"ic-result");
      assert.equal(eg7000MonitorContent(lane,"rx","in",fault),null);
    }
    consumeFareCredit(fare,fare.credits[0],fault+1000);

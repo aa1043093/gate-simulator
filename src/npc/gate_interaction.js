@@ -29,8 +29,9 @@ function applyShinkansenCredit(credit,journey,card,traveler,now){
   credit.display=shinkansenProducts[journey.product].split("（")[0];
   credit.journeyProduct=journey.product;
   credit.debit=journey.debit;
-  if(journey.debit || journey.product==="go" || journey.product==="commuter")
-    credit.balanceText=balanceLabel(card.balance,card.balanceMode??"normal");
+  // A prepaid trip (including a zero-debit EX or e-ticket) still has a
+  // card balance. Keep the amount at read time, not the next card's value.
+  credit.balanceText=balanceLabel(card.balance,card.balanceMode??"normal");
   if(journey.product==="ex" && credit.side==="tx" && traveler){
     issueStationExSlip(activeLane(),traveler,now,credit.side,credit);
   }

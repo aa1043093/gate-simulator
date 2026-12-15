@@ -250,11 +250,15 @@ function restingArm(p,shape,upper,shoulder,side,armSwing){
     const run=p.gaitRun??0;
     const fold=Math.abs(p.twist??0);
     const lift=clamp((p.gaitStep??0)/(p.height*.34),0,1);
-    const lag=side*Math.sin(p.walk)*lift*.095;
-    const arc=swing*(.67+.5*run)*(1-fold);
-    const abduction=.13+.042*lift-.16*fold;
-    const upperAngle=arc-.10-.09*run;
-    const lowerAngle=arc+.18+lag+.76*run+.65*fold+.16*Math.max(0,arc);
+    // The forearm trails the shoulder on the backswing. Weight on the
+    // supporting foot softens the free elbow while the loaded arm hangs.
+    const load=side===(p.idleSide??1)?1:-1;
+    const rest=(p.idleStance??0)*(1-lift);
+    const lag=side*Math.sin(p.walk)*lift*.13;
+    const arc=swing*(.81+.46*run)*(1-fold);
+    const abduction=.142+.038*lift-.14*fold+.032*load*rest;
+    const upperAngle=arc-.116-.09*run+.04*load*rest;
+    const lowerAngle=arc+.23+lag+.76*run+.65*fold+.18*Math.max(0,arc)+(.10-.14*load)*rest;
     const armAxis=(a,b)=>upper.vector(unit([side*b,-Math.cos(a),-Math.sin(a)]));
     const upperAxis=armAxis(upperAngle,abduction);
     const lowerAxis=armAxis(lowerAngle,-.03-.17*run-.22*fold);

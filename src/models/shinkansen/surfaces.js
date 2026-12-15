@@ -158,8 +158,12 @@ function eg7000CreditContent(credit,side){
   if(credit.returnedTicketCount)return eg7000ReturnedTicketContent(credit.returnedTicketCount,credit);
   const balance=eg7000Balance(credit),debit=credit.debit??0;
   if(!balance){
-    if(side==="rx" && !(credit.transfer??stationIsTransfer()))return lcdScreen("thank-you");
-    return credit.ticketType?null:lcdScreen("advance");
+    const transfer=stationIsTransfer() || credit.transfer;
+    if(side==="rx" && !transfer)return lcdScreen("thank-you");
+    // Entry media are always returned. A partial entry record without
+    // a return count is not evidence that the machine kept the ticket.
+    if(credit.ticketType)return side==="rx"?lcdScreen("ticket-collected"):null;
+    return lcdScreen("ic-result");
   }
   return credit.journeyProduct==="eticket" || credit.journeyProduct==="ex" && debit===0?
     {art:"balance-ticketless",balance}:{art:"balance-only",debit,balance};
@@ -300,8 +304,11 @@ function eg7000MonitorContent(lane,side,position,time){
     if(handler?.side===side && handler.phase==="reading")return lcdScreen("processing");
     if(!credits.length)return standby();
     const tracks=eg7000MonitorTracks(lane);
-    if(admissionShutterHeld(lane,side) && tracks.some(track=>track.credit?.ticketType==="admission" &&
-      credits.includes(track.credit) && eg7000PassedEntranceNotice(track,side)))return lcdScreen("processing");
+    const pickup=pickupReaderHeld(lane,side),admission=admissionShutterHeld(lane,side);
+    if((pickup || admission) && tracks.some(track=>eg7000PassedEntranceNotice(track,side) &&
+      (pickup && (!track.credit || track.credit.returnedTicketCount) ||
+       admission && track.credit?.ticketType==="admission" && credits.includes(track.credit))))
+      return lcdScreen("processing");
     const next=credits.find(credit=>!eg7000PassedEntranceNotice(tracks.find(track=>track.credit===credit),side));
     return next?lcdScreen(next.ticketType?"take-ticket":"advance"):standby();
   }
@@ -316,8 +323,19 @@ function eg7000MonitorContent(lane,side,position,time){
   return credit?eg7000CreditContent(credit,side):null;
 }
 
+// Simulated result panels for cases without a matching photographed screen.
+// Reuse the actual LCD pictograms, with no invented amount or return count.
+const eg7000ResultPanels={
+  "ticket-collected":['<rect width="320" height="424" class="lcd"/>'+
+    '<g text-anchor="middle" class="ink" font-family="sans-serif" font-size="32">'+
+    '<text x="160" y="62">きっぷを</text><text x="160" y="104">回収しました</text></g>'+
+    '<use xlink:href="#fare" transform="translate(48 183) scale(1.25)"/>',["fare","fare-fill","fare-label"]],
+  "ic-result":['<rect width="320" height="424" class="lcd"/>'+
+    '<use xlink:href="#ic-card-metal" transform="translate(30 124) scale(1 1.025)"/>',
+    ["ic-card-metal","ic-card-rim","ic-card-face","card-metal","ic-mark"]]
+};
 function eg7000LcdMarkup({art,balance,debit}){
-  const [panel,required]=eg7000Lcd.screens[art];
+  const [panel,required]=eg7000Lcd.screens[art]??eg7000ResultPanels[art];
   const defs=new Set(required);
   const figures=(value,center,color)=>{
     return Array.from(String(value)).reverse().map((digit,index)=>{
@@ -401,12 +419,24 @@ function eg7000ScreenTexture(content){
   return uploadEg7000Lcd(key,bitmap);
 }
 
+// SVG decoding may finish on the next frame. Retain a valid texture only
+// across a change of artwork, never across an explicit power-off.
+const eg7000PaintedScreens=new WeakMap();
 function drawEg7000PassengerScreens(lane,time){
+  let painted=eg7000PaintedScreens.get(lane);
+  if(!painted)eg7000PaintedScreens.set(lane,painted=new Map());
   for(const {side,position,accessor,mesh} of passengerScreens){
     const face=lane.faceData[side];
     if(!face?.readerEnd)continue;
     const content=eg7000MonitorContent(lane,side,position,time);
-    const texture=content && eg7000ScreenTexture(content);
+    const slot=side+position;
+    let texture=content && eg7000ScreenTexture(content);
+    if(!content)painted.delete(slot);
+    else if(texture)painted.set(slot,texture);
+    else if(painted.has(slot)){
+      const previous=painted.get(slot);
+      for(const cached of eg7000ScreenTextures.values())if(cached===previous){texture=previous;break;}
+    }
     let artwork=null;
     if(texture){
       const {min,max}=accessor, sign=side==="tx"?1:-1;
@@ -419,6 +449,6 @@ function drawEg7000PassengerScreens(lane,time){
 }
 
 for(const art of ["insert-fare-and-express","insert-all","ic-only","processing","advance","take-ticket","thank-you",
-    "ticket-1","ticket-2","ticket-3","ticket-4","other-lane","take-and-check","check-display","check-ticket"]){
+    "ticket-1","ticket-2","ticket-3","ticket-4","ic-result","ticket-collected","other-lane","take-and-check","check-display","check-ticket"]){
   eg7000ScreenTexture(lcdScreen(art));
 }

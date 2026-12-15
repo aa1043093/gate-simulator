@@ -40,7 +40,10 @@ function makeIcRouteLabel({min,max}){
 }
 
 function appendQuad(out, corners, normal) {
-  for(const index of [0,1,2,0,2,3])out.push(...corners[index],...normal);
+  for(const index of [0,1,2,0,2,3]){
+    const v=corners[index];
+    out.push(v[0],v[1],v[2],normal[0],normal[1],normal[2]);
+  }
 }
 
 const resetLedState=model.extras.reset_led??"stop";

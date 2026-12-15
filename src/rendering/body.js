@@ -10,6 +10,7 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
   const overcoat=drape && p.clothing==="coat";
   const drop=overcoat && !p.seated?p.figure?.coatLength??0:0;
   const torsoBase=hip-h*(.023+(drape?(garment.hem??0)+drop:0));
+  const skirt=drape && p.figure?.skirt && !p.seated && !p.uniform;
   const legFit=drape && p.figure?.looseFit && !p.uniform?1.27:1;
   const uniformHem=drape && p.uniform && p.uniformStyle!=="summer";
   const torso=[
@@ -55,18 +56,25 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
       const front=dot(sub(thighAtHem,hem.point),upperBody.vector([0,0,1]));
       hem.radius[0]=Math.max(hem.radius[0],(Math.abs(front)+thigh)*1.15);
     }
-    const skirt=drape && p.figure?.skirt && !p.seated && !p.uniform;
     if(skirt && side<0){
       // Fit the hem to both knees so the cloth opens along the stride.
       const other=passengerLeg(p,shape,1,passengerFootfall(p,1));
       const pelvis=between(base,other.base,.5),knees=between(knee,other.knee,.5);
       const delta=Math.abs(knee[2]-other.knee[2])*.60;
-      const hipPoint=between(pelvis,knees,.19),hem=between(pelvis,knees,.94);
-      limbs.push({mesh:"trousers",rings:[
-        ring(pelvis,depth*.92,shoulder*.88),
-        ring(hipPoint,depth*1.07+delta*.2,shoulder*1.06),
-        ring(between(pelvis,knees,.56),depth*1.06+delta*.67,shoulder*1.11),
-        ring(hem,depth*1.05+delta,shoulder*1.18),
+      // Sew the waist to the actual garment hem. Independent ellipses
+      // at the pelvis intersected visibly when turning or taking a step.
+      const waist=torso[0],skirtEnd=between(pelvis,knees,.99);
+      const flare=p.clothing==="coat"?1.09:1.21;
+      const hipPoint=between(waist.point,skirtEnd,.23);
+      const width=Math.max(shoulder*flare,waist.radius[1]*1.08);
+      const hemDepth=Math.max(depth*1.12+delta,waist.radius[0]*1.03);
+      const bias=clamp((p.strideSide??0)*.27+(p.bank??0),-.22,.22);
+      skirtEnd[0]-=h*bias*.065;
+      limbs.push({mesh:"trousers",axes:upperBody,rings:[
+        ring(waist.point,waist.radius[0]*.993,waist.radius[1]*.993),
+        ring(hipPoint,mix(waist.radius[0],hemDepth,.31),mix(waist.radius[1],width,.28)),
+        ring(between(hipPoint,skirtEnd,.52),mix(waist.radius[0],hemDepth,.67),mix(waist.radius[1],width,.64)),
+        ring(skirtEnd,hemDepth,width),
       ]});
     }
     limbs.push({mesh:skirt?"skin":"trousers",rings:skirt?[
@@ -139,8 +147,9 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     // Round the sleeve cap over the shoulder joint. Its top stays
     // attached to the clavicle even when the hand reaches forward.
     const upperRings=[
-      profile(lean([side*shoulder*.802,collar-h*.021,0]),upperBody.vector([side*.62,-.785,0]),upperArm*.55),
-      profile(lean([side*shoulder*.895,collar-h*.030,0]),upperBody.vector([side*.375,-.927,0]),upperArm*.98),
+      profile(lean([side*shoulder*.752,collar-h*.021,0]),upperBody.vector([side*.72,-.694,0]),upperArm*.50),
+      profile(lean([side*shoulder*.863,collar-h*.026,0]),upperBody.vector([side*.46,-.888,0]),upperArm*.86),
+      profile(lean([side*shoulder*.895,collar-h*.041,0]),upperBody.vector([side*.13,-.992,0]),upperArm*1.045),
       profile(along(upperArmStart,elbow,.14),upperAxis,upperArm),
     ];
     const elbowRing=profile(elbow,elbowAxis,forearm*(garment.longSleeves?1.12:.89));
@@ -165,12 +174,17 @@ function passengerLimbs(p,time,upperBody=upperBodyTransform(p,passengerContactMo
     const span=hold?fingers:shape.handLength*mix(relaxed?.84:.61,.27,arm?.gripWeight??gesture?.gripClosed??0);
     const start=garment.longSleeves?cuff:wrist.map((v,i)=>v-wristSpan[i]*forearm*.2);
     const tip=wrist.map((v,i)=>v+wristSpan[i]*span);
-    if(relaxed)tip[0]-=side*h*.009;
+    if(relaxed){
+      tip[0]-=side*h*.016;
+      tip[2]+=h*.010;
+    }
     const palm=along(wrist,tip,.43),knuckles=along(wrist,tip,.70);
     if(hold)tip[2]-=shape.handLength*.16*hold;
     if(relaxed){
-      palm[0]+=side*h*.005;
-      knuckles[0]+=side*h*.006;
+      palm[0]+=side*h*.009;
+      palm[2]-=h*.006;
+      knuckles[0]+=side*h*.010;
+      knuckles[2]-=h*.004;
     }
     limbs.push({start,end:tip,radius:forearm*.70,mesh:"skin",
       armJoints:{side,elbow,wrist,palm,tip,radius:forearm,offer:showing?gesture.weight:0},
@@ -204,6 +218,7 @@ function reuseStationPose(p,pose,time,cache){
   return Math.floor(cache.built/interval+phase)===Math.floor(time/interval+phase);
 }
 function pruneStationPassengerMeshes(time){
+  prunePassengerHeads(time===Infinity);
   for(const [actor,entry] of stationPassengerMeshes){
     if(time-entry.seen<1500)continue;
     if(entry.buffer)gl.deleteBuffer(entry.buffer);
@@ -255,11 +270,12 @@ function drawPassenger(time,firstPerson=false,p=passenger,offset=activeLane().of
   const distant=gpuHead && !replay.frame && stationRenderEye!=null &&
     Math.hypot(stationRenderEye[0]-pose[2],stationRenderEye[2]-pose[3],
       stationRenderEye[1]-p.height*.65-(pose[4]??0))>5.5*stationMeters;
-  meshState.push(distant);
+  const blink=gpuHead && !distant?passengerBlink(p,time):0;
+  meshState.push(distant,blink,distant?0:p.eyeTurn);
   const previous=cached?cached.state:lastPassengerMesh;
   if(!previous || meshState.length!==previous.length ||
     meshState.some((value,index)=>value!==previous[index])){
-    updatePassengerMeshes(time,firstPerson,p,null,meshes,gpuHead,cached,distant);
+    updatePassengerMeshes(time,firstPerson,p,null,meshes,gpuHead,cached,distant,blink);
     if(cached){cached.state=meshState;cached.built=time;}
     else lastPassengerMesh=meshState;
   }
@@ -275,8 +291,10 @@ function drawPassengerAppearance(p,pose,meshes=humanMeshes){
   const outfit=p.uniform?null:stationWardrobe[p.outfit];
   const cloth=outfit?garment.color.map((value,index)=>index===3?1:value*.25+outfit.tone[index]*.75):garment.color;
   const trim=outfit && p.clothing!=="stripe"?garment.trim.map((value,index)=>index===3?1:value*.54+outfit.tone[index]*.46):garment.trim;
-  const colors={lips:[.738,.431,.367,1],clothing:cloth,garmentTrim:trim,shoes:p.uniform?[.069,.071,.075,1]:outfit?.shoes??[.13,.105,.090,1],
-    hair:p.figure?.hairColor??[.12,.085,.066,1],skin:p.figure?.skinColor??[.95,.72,.56,1],
+  const skin=p.figure?.skinColor??[.95,.72,.56,1];
+  const colors={lips:[skin[0]*.99,skin[1]*.79,skin[2]*.82,1],eyes:[.86,.851,.82,1],pupils:[.135,.092,.073,1],
+    facialHair:[.235,.172,.154,1],clothing:cloth,garmentTrim:trim,shoes:p.uniform?[.069,.071,.075,1]:outfit?.shoes??[.13,.105,.090,1],
+    hair:p.figure?.hairColor??[.12,.085,.066,1],skin,
     trousers:p.uniform?[.086,.098,.136,1]:outfit?.trousers??p.figure?.trousers??[.14,.19,.30,1]};
   if(outfit)colors.uniformTie=p.figure?.scarf?[.67,.27,.22,1]:p.figure?.style==="school"?[.51,.18,.19,1]:[.14,.26,.44,1];
   for(const [name,mesh] of Object.entries(meshes)){
@@ -396,12 +414,21 @@ function appendPackStraps(out,{rings,axes}){
 function appendGarmentDetails(out,torso,kind){
   const {rings,axes}=torso;
   const forward=axes.vector([0,0,-1]),right=axes.vector([1,0,0]);
-  function onCloth(ringIndex,x){
-    const lower=Math.floor(ringIndex),upper=Math.min(lower+1,rings.length-1),fraction=ringIndex-lower;
-    const project=({point,radius:[depth,width]})=>point.map((value,i)=>
-      value+right[i]*width*x+forward[i]*(depth*Math.sqrt(1-x*x)+.0011));
-    const a=project(rings[lower]),b=project(rings[upper]);
-    return a.map((value,index)=>value+(b[index]-value)*fraction);
+  // Interpolate the garment section once before projecting it onto the
+  // body. Shared edges use the same points at seams and around stripes.
+  function clothSection(level){
+    const i=Math.floor(level),a=rings[i],b=rings[Math.min(i+1,rings.length-1)],t=level-i;
+    if(!t)return a;
+    return {point:a.point.map((v,j)=>v+(b.point[j]-v)*t),
+      radius:a.radius.map((v,j)=>v+(b.radius[j]-v)*t)};
+  }
+  function clothPoint(point,x,z){
+    return [point[0]+right[0]*x+forward[0]*z,point[1]+right[1]*x+forward[1]*z,
+      point[2]+right[2]*x+forward[2]*z];
+  }
+  function onCloth(level,x){
+    const {point,radius}=clothSection(level);
+    return clothPoint(point,radius[1]*x,radius[0]*Math.sqrt(1-x*x)+.0011);
   }
   function strip(from,to,x,width){
     for(let ring=from+1;ring<=to;ring++){
@@ -425,17 +452,15 @@ function appendGarmentDetails(out,torso,kind){
     }
   }
   function around(from,to){
-    const at=(level,angle)=>{
-      const lower=Math.floor(level),upper=Math.min(lower+1,rings.length-1),fraction=level-lower;
-      const position=({point,radius:[depth,width]})=>point.map((value,i)=>value+
-        right[i]*(width+.001)*Math.cos(angle)+forward[i]*(depth+.001)*Math.sin(angle));
-      const a=position(rings[lower]),b=position(rings[upper]);
-      return a.map((value,i)=>value+(b[i]-value)*fraction);
-    };
-    for(let part=0;part<16;part++){
-      const a=part*Math.PI/8,b=(part+1)*Math.PI/8,mid=(a+b)/2;
-      const normal=right.map((value,i)=>value*Math.cos(mid)+forward[i]*Math.sin(mid));
-      appendQuad(out,[at(from,a),at(from,b),at(to,b),at(to,a)],normal);
+    const circle=passengerProfileCircles.get(16);
+    const rim=({point,radius})=>circle.map(([x,z])=>
+      clothPoint(point,(radius[1]+.001)*x,(radius[0]+.001)*z));
+    const bottom=rim(clothSection(from)),top=rim(clothSection(to));
+    const angles=passengerProfileCircles.get(32);
+    for(let i=0;i<16;i++){
+      const j=(i+1)%16,[x,z]=angles[2*i+1];
+      const normal=[right[0]*x+forward[0]*z,right[1]*x+forward[1]*z,right[2]*x+forward[2]*z];
+      appendQuad(out,[bottom[i],bottom[j],top[j],top[i]],normal);
     }
   }
   if(kind==="fieldJacket" || kind==="gilet"){

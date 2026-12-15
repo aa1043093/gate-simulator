@@ -271,7 +271,10 @@ function advancePassengerGait(p,distance,elapsed){
     const routeLook=route?.until>now?route.angle*Math.sin(Math.PI*clamp((now-route.at)/(route.until-route.at),0,1)):0;
     const traffic=p.trafficLook?.until>now?p.trafficLook:null;
     const attention=traffic?traffic.angle:(p.lookTarget??0)+glance+bump+routeLook;
-    p.headTurn=look+(clamp(attention,-1,1)-look)*(1-Math.exp(-elapsed*7));
+    // Eyes orient before the head catches up, then settle back toward center.
+    const targetLook=clamp(attention,-1,1);
+    p.headTurn=look+(targetLook-look)*(1-Math.exp(-elapsed*7));
+    p.eyeTurn=Math.round(4*clamp(1.25*(targetLook-p.headTurn)+.34*targetLook,-1,1));
     const stance=p.stillFor>.45?(p.idleWidth??0)*(cue?.kind==="behind"?.79:1):0;
     const next=(p.idleStance??0)+(stance-(p.idleStance??0))*(1-Math.exp(-elapsed*4));
     p.idleStance=Math.abs(stance-next)<.002?stance:next;

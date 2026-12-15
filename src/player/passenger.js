@@ -440,7 +440,7 @@ function unfinishedRetryAlarm(lane,side){
     (state.errorTrack==null || state.errorTrack===alarm.track.id)?alarm:null;
 }
 const canRead=side=>gateHumanDetectionEnabled(activeLane())&&!activeLane().reset&&(!activeLane().unpaidAlarm||!!unfinishedRetryAlarm(activeLane(),side))&&
-  !magneticPickupLocked(activeLane())&&!magneticWaitingForPickup(activeLane())&&!admissionShutterHeld(activeLane(),side)&&
+  !magneticPickupLocked(activeLane())&&!magneticReaderHeld(activeLane(),side)&&
   !ticketTransportBusy(activeLane())&&hasLaneReader(activeLane(),side)&&allows(side)&&fareAllowsNewRead(fare,side)&&
   (!fare.credits.length || side===fare.side);
 const insideGateHousing=(person,lane)=>Math.abs(person.x)<=.5 && inLane(person.z,lane);

@@ -484,7 +484,7 @@ __MOBILE_CSS__
 <output id="settings-file-status" role="status" hidden></output>
 </div>
 <button id="monitor-open" type="button" aria-controls="gate-monitor" aria-expanded="false">監視盤</button>
-<button id="layout-open" type="button" aria-haspopup="dialog">改札口レイアウト</button>
+<button id="layout-open" type="button" aria-haspopup="dialog">改札機構成</button>
 
 <button id="station-layout-open" type="button" aria-haspopup="dialog">駅レイアウト編集</button>
 </div>
@@ -964,7 +964,7 @@ __MONITOR_HTML__
 <section id="party-door-options" class="station-world-options" aria-labelledby="party-door-title" hidden>
 <h3 id="party-door-title">団体旅客が通る扉</h3>
 <div id="party-door-list"></div>
-<p class="model-note">1経路以上を選択。二重扉は両方を開けます。</p>
+<p class="model-note">複数選択可。二重扉は1組で指定します。未選択なら端の改札機を優先し、団体通行中だけ人間検知を切ります。</p>
 </section>
 <h3>配置対象</h3>
 <div class="station-kinds" aria-label="配置対象">
@@ -994,8 +994,8 @@ __MONITOR_HTML__
 <label><span id="station-row-angle-title">セットの向き（度）</span><input id="station-row-angle" type="number" step="any"></label>
 <label class="full"><span><input id="station-move-row" type="checkbox"> 改札列全体を一緒に移動・回転</span></label>
 </div>
-<p class="model-note">通路幅は改札口レイアウトで設定します。</p>
-<div class="station-fixture-actions"><button id="station-width-layout" type="button">改札口レイアウトを開く</button></div>
+<p class="model-note">通路幅は改札機構成で設定します。</p>
+<div class="station-fixture-actions"><button id="station-width-layout" type="button">改札機構成を開く</button></div>
 </section>
 <section class="station-inspector" id="station-fixture-inspector">
 <div class="station-inspector-head">
@@ -1079,7 +1079,7 @@ __MONITOR_HTML__
 </footer>
 </dialog>
 <dialog id="layout-editor" aria-labelledby="layout-title">
-<header><h2 id="layout-title">改札口レイアウト</h2>
+<header><h2 id="layout-title">改札機構成</h2>
 <button id="layout-close" type="button">閉じる</button></header>
 <div class="layout-tools">
 <span>標準配置</span>
@@ -1187,6 +1187,8 @@ uniform bool stationMonitorAperture;
 uniform vec4 finishEye;
 uniform vec4 hallLightGrid;
 uniform int finishKind;
+uniform bool headTransformEnabled;
+uniform vec4 portraitBounds;
 varying mediump vec3 finishPosition,localPosition;
 varying vec3 surfaceNormal;
 void main() {
@@ -1230,7 +1232,16 @@ void main() {
       if(finishKind==6){
         // Broad, soft highlights over the cheekbones and nose.
         float sheen=max(dot(reflect(-view,N),key),0.);
-        base+=vec3(.085,.052,.036)*pow(sheen,12.)+vec3(.065,.023,.014)*(1.-hemi);
+        base+=vec3(.051,.035,.026)*pow(sheen,10.)+vec3(.051,.019,.014)*(1.-hemi);
+        if(headTransformEnabled && nearWeight>.01){
+          vec3 face=(localPosition-vec3(0.,portraitBounds.x,0.))*portraitBounds.yzw;
+          vec2 p=vec2(abs(face.x),face.y);
+          float front=smoothstep(.16,.62,-face.z)*nearWeight;
+          float orbital=1.-smoothstep(.04,.255,length((p-vec2(.39,.021))*vec2(.76,1.58)));
+          float cheek=1.-smoothstep(.02,.38,length((p-vec2(.55,-.27))*vec2(1.,1.5)));
+          float shade=.09*smoothstep(.56,1.,p.x)+.12*smoothstep(.31,.76,p.y)+.08*smoothstep(.67,.99,-p.y);
+          base*=1.-front*(vec3(shade)+vec3(.080,.105,.124)*orbital+vec3(.0,.062,.044)*cheek);
+        }
       }else if(finishKind==8){
         float band=dot(reflect(-view,N),normalize(vec3(.13,1.,.05)));
         float gloss=smoothstep(.12,.96,band);
@@ -1307,6 +1318,7 @@ const pose=gl.getUniformLocation(program,"partPose");
 const partLift=gl.getUniformLocation(program,"partLift");
 const partScale=gl.getUniformLocation(program,"partScale");
 const headTransformEnabled=gl.getUniformLocation(program,"headTransformEnabled");
+const portraitBounds=gl.getUniformLocation(program,"portraitBounds");
 const headTransformMatrix=gl.getUniformLocation(program,"headTransform");
 const emissive=gl.getUniformLocation(program,"luminous");
 const finishEye=gl.getUniformLocation(program,"finishEye");

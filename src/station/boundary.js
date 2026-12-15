@@ -60,8 +60,7 @@ function stationPartyDoorSets(fixtures){
   return sets;
 }
 const stationPartyRouteEnabled=line=>line.doors.every(({door})=>door.partyAllowed!==false);
-const validStationPartyDoors=sets=>!sets.length || sets.some(stationPartyRouteEnabled) &&
-  sets.every(line=>stationPartyRouteEnabled(line) || line.doors.every(({door})=>door.partyAllowed===false));
+const validStationPartyDoors=sets=>sets.every(line=>stationPartyRouteEnabled(line) || line.doors.every(({door})=>door.partyAllowed===false));
 
 function stationFenceLeafObstacle(id,door,radius,angle){
   const thickness=.021*stationMeters,length=door.length*stationMeters;

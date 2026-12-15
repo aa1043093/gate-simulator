@@ -333,7 +333,9 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const customFigure=purpose==="pupil"?"child":purpose==="senior"?(woman?"olderWoman":"olderMan"):purpose?(woman?"woman":"man"):null;
   const baseFigure=stationFigures[options.figure??customFigure??(age<profile.children*.22?"schoolChild":
     age<profile.children+profile.older?(woman?"olderWoman":"olderMan"):(woman?"woman":"man"))];
-  const hairstyles=baseFigure.longHair?["bob","ponytail","layered","part","bun","fringe","curtain"]:["cropped","part","wavy","side-swept","quiff","fringe","curtain"];
+  const hairstyles=!baseFigure.longHair?["cropped","part","wavy","side-swept","quiff","fringe","curtain"]:
+    baseFigure.stoop?["short-wave","bob","part","bun","short-wave","swept-bob"]:
+    ["swept-bob","ponytail","layered","part","bun","fringe","curtain","lob","wave","bob","low-tail","long-part"];
   const hairStyle=hairstyles[(behaviorKey>>>19)%hairstyles.length];
   // Cosmetic choices have a separate stream. Changing a palette must not
   // change a trip, a fare, the person's habits or subsequent arrivals.
@@ -348,7 +350,7 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const shade=.80+appearance()*.45;
   const tone=appearance(),warmth=(appearance()-.5)*.064;
   const complexion=tone<.86?.77+appearance()*.21:tone<.965?.64+appearance()*.15:.39+appearance()*.27;
-  const figure={...baseFigure,hairStyle,jaw:.84+((behaviorKey>>>28)%3)*.16,
+  const figure={...baseFigure,hairStyle,
     hairColor:[...hair.map(value=>value*shade),1],
     skinColor:[complexion,complexion*(.67+complexion*.12)+warmth,complexion*(.45+complexion*.21)+warmth,1],
     mask:appearance()<(profile.transfer?.24:.15),coatLength:appearance()*.068,
@@ -413,6 +415,19 @@ function makeStationActor(side,options={},profile=readStationProfile(),arrivalMa
   const skirt=!seated && baseFigure.longHair && kind==="adult" && !running && !passagePosture && appearance()<(purpose==="teen"?.65:season==="winter"?.24:.38);
   Object.assign(figure,{skirt,curvature:figure.stoop?.18+.53*appearance():0});
   const outfit=appearance()<(layered?.74:.47)?Math.floor(appearance()*5):Math.floor(appearance()*stationWardrobe.length);
+  // Vary the proportions of the face independently of fares and behaviour.
+  const feminine=baseFigure.longHair;
+  Object.assign(figure,{
+    skullWidth:(feminine?.923:.955)+appearance()*.092,
+    jaw:(feminine?1.035:.89)+appearance()*.255,
+    nose:(feminine?.73:.84)+appearance()*.235,
+    eyeSpacing:.37+appearance()*.048,
+    eyeHeight:(feminine?.042:.037)+appearance()*.011-(baseFigure.stoop?.004:0),
+    browWidth:(feminine?.017:.023)+appearance()*.009,
+    browArch:.012+appearance()*.030,
+    lipWidth:.265+appearance()*.062,
+    expression:-.010+appearance()*.035,
+  });
   const variation=((behaviorKey>>>4)%101)/100;
   Object.assign(figure,{style,turnRate:attire.turn*(.94+variation*.12),swing:attire.arm*(.85+variation*.3),
     spacing:attire.spacing,glasses:(behaviorKey>>>17)%100<(figure.stoop?56:style==="office"?32:13),

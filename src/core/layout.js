@@ -477,7 +477,7 @@ function advanceIdleLanes(now){
   for(const [index,lane] of layoutLanes.entries()){
     if(lane===activeLane() || !lane.fare || lane.reset)continue;
     const before=lane.fare.credits.length;
-    const events=advanceFare(lane.fare,now,false);
+    const events=advanceFare(lane.fare,now,false,lane.ticketHandler?.phase==="reading");
     const sounded=serviceFareErrorSound(lane);
     if(lane.unpaidAlarm?.breached)advancePassageWarning(lane,now);
     if(events.includes("expired"))logEvent("正券",`通路が空いて${lane.fare.surplusDelayMs/1000}秒経過`,{

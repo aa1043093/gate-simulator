@@ -260,11 +260,6 @@ function requestUnpaidAlarm(event,now,kind="no-ticket",departingCredit=null){
     lane.unpaidAlarm.side=event.side;
     lane.unpaidAlarm.kind=kind;
     if(departingCredit)lane.unpaidAlarm.departingCredit=departingCredit;
-    if(model.extras.station_shinkansen && lane.mode!=="both" && kind==="no-ticket" &&
-      !fare.credits.length && shinkansenDisplayedCredit(lane) && fare.side===event.side){
-      lane.unpaidAlarm.extinguishedResult=true;
-      fare.lastPassedCredit=fare.closeAt=null;
-    }
   }
   if(stationLaneContext && newViolation && (kind==="no-ticket" || kind==="direction")){
     const incident=stationObserveAlarm({...event,entrySide},"no-ticket",now,{reason:kind});
@@ -377,6 +372,13 @@ function advanceUnpaidAlarm(now){
       updateCreditDisplay();
       return;
     }
+  }
+  // A provisional stop while paper is in transit is not a confirmed
+  // no-ticket alarm. Clear a held one-way result only after reconciliation.
+  if(model.extras.station_shinkansen && lane.mode!=="both" && alarm.kind==="no-ticket" &&
+     !fare.read && !fare.credits.length && shinkansenDisplayedCredit(lane) && fare.side===alarm.side){
+    alarm.extinguishedResult=true;
+    fare.lastPassedCredit=fare.closeAt=null;
   }
   advancePassageWarning(lane,now);
 }

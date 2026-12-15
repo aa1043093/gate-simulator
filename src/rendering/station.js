@@ -1216,6 +1216,11 @@ function stationViewPlanes(matrix){
   }));
 }
 
+// The shaft above and below the concourse is outside the visible floor.
+// Cabin occupants still board and alight in the doorway at floor level.
+function inLiftShaft(p){
+  return p?.liftPosition==="car" && Math.abs(p.sceneLift)>0;
+}
 function stationTravelerVisible(planes,p,x,z){
   const center=p.height*.50+(p.sceneLift??0),radius=p.height+.85*stationMeters;
   return planes.every(plane=>plane.x*x+plane.y*center+plane.z*z+plane.offset>=-radius*plane.scale);
@@ -1274,12 +1279,12 @@ function drawStation(time,cameraMatrix,eye){
       }
     }else{
       const staff=stationStaff.get(id);
-      if(!staff?.portalJourney?.edgeReturnAt)drawPassenger(stationStaffPausedAt??time,false,staff,0);
+      if(!staff?.portalJourney?.edgeReturnAt && !inLiftShaft(staff))drawPassenger(stationStaffPausedAt??time,false,staff,0);
     }
   }
   const viewPlanes=replay.frame?null:stationViewPlanes(cameraMatrix);
   const shadows=byId("station-environment").value==="interior"?[]:null;
-  if(shadows)for(const staff of stationStaff.values())appendStationShadow(shadows,staff.x,staff.z,staff);
+  if(shadows)for(const staff of stationStaff.values())if(!inLiftShaft(staff))appendStationShadow(shadows,staff.x,staff.z,staff);
   for(const station of stationTraffic.values()){
     const offset=station.lane.offset;
     for(const line of [station.actors,station.queues.tx,station.queues.rx])for(const actor of line){
@@ -1292,7 +1297,7 @@ function drawStation(time,cameraMatrix,eye){
     }
   }
   for(const {p} of stationDestinations){
-    if(viewPlanes && !stationTravelerVisible(viewPlanes,p,p.x,p.z))continue;
+    if(inLiftShaft(p) || (viewPlanes && !stationTravelerVisible(viewPlanes,p,p.x,p.z)))continue;
     if(shadows)appendStationShadow(shadows,p.x,p.z,p);
     drawPassenger(time,false,p,0);
     drawStationBaggage(p,0);

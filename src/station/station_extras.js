@@ -43,10 +43,26 @@ function* stationPartyRoutes(side){
       yield {id,key,door,doors,axis,point:(x,z)=>point(x,z+offset),routeOffset:offset,half,extent};
     }
   }
-  const eligible=[...stationTraffic.values()].filter(({lane})=>stationLaneDirection(lane,side) && lane.pendingMode==null);
-  eligible.sort((a,b)=>Number(laneDetectionChangeBusy(a.lane))-Number(laneDetectionChangeBusy(b.lane)) ||
-    a.actors.length-b.actors.length || b.lane.width-a.lane.width);
-  for(const station of eligible){
+  // Rank physical ends in each bank, including neighbouring gates facing
+  // the other way. A rotated bank need not follow the lane numbering.
+  const stations=[...stationTraffic.values()];
+  const centers=stations.map(({lane})=>gateLocalPoint(lane,0,0));
+  const eligible=[];
+  for(const station of stations){
+    const {lane,actors}=station;
+    if(!stationLaneDirection(lane,side) || lane.pendingMode!=null)continue;
+    let left=0,right=0;
+    for(const center of centers){
+      const {x,z}=gateRelativePoint(lane,center.x,center.z);
+      if(Math.abs(x)>.5)continue;
+      if(z<-.01)left++;
+      if(z>.01)right++;
+    }
+    eligible.push({station,depth:Math.min(left,right),busy:laneDetectionChangeBusy(lane) || actors.length>0});
+  }
+  eligible.sort((a,b)=>Number(a.busy)-Number(b.busy) || a.depth-b.depth ||
+    a.station.actors.length-b.station.actors.length || b.station.lane.width-a.station.lane.width);
+  for(const {station} of eligible){
     const {lane}=station;
     yield {lane,station,point:(x,z)=>gateLocalPoint(lane,x*direction,z),half:lane.width/2,extent:.70};
   }

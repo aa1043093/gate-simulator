@@ -283,7 +283,7 @@ function idleOperationIndicator(lane,side,part,time){
     !magneticPickupLocked(lane) && (!state?.errorKind || state.errorKind==="unfinished" && state.errorSide===side) &&
     !lane.unpaidAlarm && (!state?.credits.length || state.side===side);
   if(part==="led")return allowed?"arrow":"stop";
-  if(!allowed || ticketTransportBusy(lane) || magneticWaitingForPickup(lane) || admissionShutterHeld(lane,side) ||
+  if(!allowed || ticketTransportBusy(lane) || magneticReaderHeld(lane,side) ||
     (state?.read??pendingUnfinished(state))?.side===side)return "off";
   return "blue";
 }

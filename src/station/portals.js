@@ -15,6 +15,7 @@ function stationLiftReservation(portal,arriving,now){
     // A late boarder still needs a full walk through the doorway.
     const start=Math.max(previous.boardAt+previous.hold+previous.riders*720,now);
     previous.moveAt=Math.max(previous.moveAt,start+2300);
+    previous.closeLimit=null;
     previous.exitAt=previous.moveAt+3700;
     previous.endsAt=previous.exitAt+1800+previous.riders*720;
     previous.riders++;

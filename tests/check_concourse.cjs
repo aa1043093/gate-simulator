@@ -70,6 +70,18 @@ module.exports=({context,assert})=>{
       const profile=passengerHeadDetailVertices(head,person.figure,true);
       assert.equal(profile,passengerHeadDetailVertices(head,person.figure,true));
       for(const part of profile.geometry)assert(part.vertices.every(Number.isFinite));
+      const outlines=new Set();
+      const traveler={...person,uniform:false,figure:{...person.figure,longHair:true,mask:false,glasses:false}};
+      for(const hairStyle of Object.keys(stationHaircuts)){
+        const [,hair]=passengerHeadDetailVertices(head,{...traveler.figure,hairStyle},false).geometry;
+        assert(hair.vertices.every(Number.isFinite));
+        assert(hair.triangles.every(i=>6*i<hair.vertices.length));
+        outlines.add(hair.vertices.reduce((sum,v,i)=>sum+v*(i%6<3?i:0),0));
+      }
+      assert.equal(outlines.size,Object.keys(stationHaircuts).length);
+      const open=passengerFacialFeatures(traveler,head,false,0);
+      assert(open[1].length && !passengerFacialFeatures(traveler,head,false,0,1)[1].length);
+      assert.equal(open,passengerFacialFeatures(traveler,head,false,0));
       const depth=y=>-passengerFaceDepth(head,0,head.center+head.ry*y);
       assert(depth(-.25)>depth(-.5) && depth(-.5)>depth(-.84));
     }
@@ -371,6 +383,9 @@ module.exports=({context,assert})=>{
         }
         if(stationTime===3000){
           const head=waiting[0].p,other=waiting[1].p;
+          const waitingOffsets=waiting.slice(1).map(item=>(item.p.hallExit.waitPoint.z-fixture.z)/m);
+          assert(waitingOffsets.every(z=>Math.abs(z)>.64),"昇降口の正面を降車客に空ける");
+          assert(Math.max(...waitingOffsets)-Math.min(...waitingOffsets)>1.3,"左右に分散して待つ");
           assert.equal(head.liftPosition,"landing");
           assert(stationWalkingPeople(other,true).includes(head));
           assert(stationPeopleInBounds(other,head.x,head.z,head.x,head.z,.1).some(e=>e.person===head));

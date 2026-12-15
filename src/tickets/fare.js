@@ -155,7 +155,7 @@ function beginCardRead(state,side,kind,now,response="sf",cardId=null,debit=0){
   return true;
 }
 
-function advanceFare(state,now,occupied){
+function advanceFare(state,now,occupied,readingTicket=false){
   const events=[];
   if(state.read && now>=state.read.readyAt){
     const {side,kind,response,cardId,debit,retry,trackId,magneticOwner,journey}=state.read;
@@ -219,7 +219,7 @@ function advanceFare(state,now,occupied){
     activateDeferredMagneticError(state);
     events.push("expired");
   }
-  if(state.closeAt!==null && now>=state.closeAt && !occupied){
+  if(state.closeAt!==null && now>=state.closeAt && !occupied && !(model.extras.station_shinkansen && (readingTicket || state.read))){
     state.closeAt=null;
     state.lastPassedCredit=null;
     events.push("closed");

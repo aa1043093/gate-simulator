@@ -35,16 +35,22 @@ module.exports=({context,assert})=>{
         field.value=String(value);
         field.checkValidity=()=>true;
       }
-      if(useFence){
+      if(useFence || side==="rx"){
         const [low]=layoutBounds();
         const z=low-.66*stationMeters;
-        stationFixtures.fenceDoor={...defaultStationFixture("fenceDoor"),x:stationBoundaryX(z),z,length:1.18};
+        stationFixtures.fenceDoor={...defaultStationFixture("fenceDoor"),x:stationBoundaryX(z),z,length:1.18,partyAllowed:useFence};
         stationNavigationCache.clear();
       }
       stationExtrasSeed=16179911;
       stationAccepting=false;
       assert(beginStationParty(side,true,false));
       const group=stationParty;
+      if(!useFence){
+        assert(group.lane);
+        const ordered=[...stationTraffic.values()].map(station=>station.lane).sort((a,b)=>a.offset-b.offset);
+        const ends=[ordered[0],ordered.at(-1)].filter(lane=>stationLaneDirection(lane,side));
+        if(ends.length)assert(ends.includes(group.lane),"Use a bank end when it serves the party's direction");
+      }
       group.intruderAt=null;
       assert.equal(Boolean(group.door),useFence);
       stationTime??=0;
@@ -81,6 +87,8 @@ module.exports=({context,assert})=>{
         assert(!group.lane.stationGroupReserved);
         for(let i=0;i<500 && stationPartyClearances.size;i++)stepStationSlice(stationTime+40);
         assert(!group.lane.stationGroupOpening);
+        assert(gateHumanDetectionEnabled(group.lane));
+        delete stationFixtures.fenceDoor;
       }
       finishStation();
       stationNavigationCache.clear();
@@ -207,7 +215,7 @@ module.exports=({context,assert})=>{
       sets[1].doors[0].door.partyAllowed=false;
       assert(!validStationPartyDoors(sets),"Cannot select half of a double fence");
       sets[1].doors[1].door.partyAllowed=false;
-      assert(!validStationPartyDoors(sets),"At least one route must remain");
+      assert(validStationPartyDoors(sets),"No enabled doors means automatic lane passage");
       stationExtrasSeed=16179911;
       stationAccepting=false;
       byId("station-group-count").value="10";
